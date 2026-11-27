@@ -282,43 +282,6 @@ describe("authentication matrix", () => {
     }
   });
 
-  it("does not accept a valid Clerk session on CLI-token routes", async () => {
-    authenticateRequest.mockResolvedValue(signedIn());
-
-    for (const route of routes.filter((r) => CLI_TOKEN_ROUTES.has(keyOf(r)))) {
-      const { statusCode } = await inject(route, {
-        authorization: "Bearer a-valid-session-token",
-      });
-      expect(statusCode, keyOf(route)).toBe(401);
-    }
-    expect([...touched]).toEqual([]);
-  });
-
-  it("looks a CLI token up only on the routes that opted in", async () => {
-    authenticateRequest.mockResolvedValue(signedOut("token-invalid"));
-    const lookedUp: string[] = [];
-
-    for (const route of protectedRoutes()) {
-      touched.clear();
-      const { statusCode } = await inject(route, {
-        authorization: "Bearer 4mica_cli_not-a-real-token",
-      });
-      expect(statusCode, keyOf(route)).toBe(401);
-      if (touched.has("cliSession")) {
-        lookedUp.push(keyOf(route));
-      }
-    }
-
-    expect(lookedUp.sort()).toEqual([
-      "DELETE /me/wallets/:id",
-      "DELETE /v1/cli/session",
-      "GET /me/wallets",
-      "GET /v1/cli/session",
-      "POST /me/wallets",
-      "POST /me/wallets/siwe-nonce",
-    ]);
-  });
-
   it("lets an organization the caller does not belong to reach no tenant data", async () => {
     authenticateRequest.mockResolvedValue(signedIn());
     userRow.current = {
@@ -374,6 +337,45 @@ describe("authentication matrix", () => {
     }
 
     expect(failures).toEqual([]);
+  });
+
+  it("does not accept a valid Clerk session on CLI-token routes", async () => {
+    authenticateRequest.mockResolvedValue(signedIn());
+
+    for (const route of routes.filter((r) => CLI_TOKEN_ROUTES.has(keyOf(r)))) {
+      const { statusCode } = await inject(route, {
+        authorization: "Bearer a-valid-session-token",
+      });
+      expect(statusCode, keyOf(route)).toBe(401);
+    }
+    expect([...touched]).toEqual([]);
+  });
+
+  it("looks a CLI token up only on the routes that opted in", async () => {
+    authenticateRequest.mockResolvedValue(signedOut("token-invalid"));
+    const lookedUp: string[] = [];
+
+    for (const route of protectedRoutes()) {
+      touched.clear();
+      const { statusCode } = await inject(route, {
+        authorization: "Bearer 4mica_cli_not-a-real-token",
+      });
+      expect(statusCode, keyOf(route)).toBe(401);
+      if (touched.has("cliSession")) {
+        lookedUp.push(keyOf(route));
+      }
+    }
+
+    expect(lookedUp.sort()).toEqual([
+      "DELETE /me/wallets/:id",
+      "DELETE /v1/cli/session",
+      "GET /me/organizations",
+      "GET /me/projects",
+      "GET /me/wallets",
+      "GET /v1/cli/session",
+      "POST /me/wallets",
+      "POST /me/wallets/siwe-nonce",
+    ]);
   });
 
   it("lets a disabled account reach no data on any session route", async () => {
