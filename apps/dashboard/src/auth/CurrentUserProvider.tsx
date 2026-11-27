@@ -1,10 +1,15 @@
 import { setAuthTokenProvider, setUnauthorizedHandler } from "@api/client";
 import { useAuth, useClerk } from "@clerk/clerk-react";
 import { fetchConfig } from "@stores/config/actions";
-import { useAppDispatch } from "@stores/hooks";
+import { useAppDispatch, useAppSelector } from "@stores/hooks";
+import { fetchOrganizations } from "@stores/organization/actions";
+import {
+  selectActiveOrganizationId,
+  selectHasResolvedOrganizations,
+} from "@stores/organization/selector";
 import { resetSession } from "@stores/session";
 import { fetchUser } from "@stores/user/actions";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { Fragment, type ReactNode, useEffect, useRef, useState } from "react";
 import { FullScreenLoader } from "@/auth/FullScreenLoader";
 import { clearVerifyToken } from "@/lib/verifyToken";
 
@@ -14,6 +19,8 @@ export function CurrentUserProvider({ children }: { children: ReactNode }) {
   const dispatch = useAppDispatch();
   const [tokenReady, setTokenReady] = useState(false);
   const [sessionUserId, setSessionUserId] = useState<string | null>(null);
+  const organizationsResolved = useAppSelector(selectHasResolvedOrganizations);
+  const activeOrganizationId = useAppSelector(selectActiveOrganizationId);
 
   const getTokenRef = useRef(getToken);
   getTokenRef.current = getToken;
@@ -50,6 +57,7 @@ export function CurrentUserProvider({ children }: { children: ReactNode }) {
       return;
     }
     dispatch(resetSession());
+    dispatch(fetchOrganizations());
     dispatch(fetchUser());
     setSessionUserId(userId);
     return () => {
@@ -75,9 +83,15 @@ export function CurrentUserProvider({ children }: { children: ReactNode }) {
     };
   }, [dispatch, isSignedIn, tokenReady]);
 
-  if (!tokenReady || (isSignedIn && sessionUserId !== userId)) {
+  if (
+    !tokenReady ||
+    (isSignedIn && sessionUserId !== userId) ||
+    !organizationsResolved
+  ) {
     return <FullScreenLoader />;
   }
 
-  return <>{children}</>;
+  return (
+    <Fragment key={activeOrganizationId ?? "default"}>{children}</Fragment>
+  );
 }
