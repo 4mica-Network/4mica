@@ -476,6 +476,7 @@ export const reportPayment = async (
   projectId: string,
   data: ReportPaymentInput,
   targets: ReportResolution,
+  apiKeyId: string | null = null,
   { decimals, verified }: ReportAmount = { decimals: null, verified: false },
 ): Promise<ReportOutcome> => {
   const identity = {
@@ -516,6 +517,7 @@ export const reportPayment = async (
           data: {
             organizationId: orgId,
             projectId,
+            apiKeyId,
             reqId: data.reqId,
             ...identity,
             ...detail,
