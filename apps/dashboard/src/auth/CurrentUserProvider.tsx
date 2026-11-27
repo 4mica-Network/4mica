@@ -7,6 +7,11 @@ import {
   selectActiveOrganizationId,
   selectHasResolvedOrganizations,
 } from "@stores/organization/selector";
+import {
+  selectActiveProjectId,
+  selectEnvironment,
+  selectHasResolvedProjects,
+} from "@stores/project/selector";
 import { resetSession } from "@stores/session";
 import { fetchUser } from "@stores/user/actions";
 import { Fragment, type ReactNode, useEffect, useRef, useState } from "react";
@@ -21,6 +26,9 @@ export function CurrentUserProvider({ children }: { children: ReactNode }) {
   const [sessionUserId, setSessionUserId] = useState<string | null>(null);
   const organizationsResolved = useAppSelector(selectHasResolvedOrganizations);
   const activeOrganizationId = useAppSelector(selectActiveOrganizationId);
+  const projectsResolved = useAppSelector(selectHasResolvedProjects);
+  const activeProjectId = useAppSelector(selectActiveProjectId);
+  const environment = useAppSelector(selectEnvironment);
 
   const getTokenRef = useRef(getToken);
   getTokenRef.current = getToken;
@@ -86,12 +94,17 @@ export function CurrentUserProvider({ children }: { children: ReactNode }) {
   if (
     !tokenReady ||
     (isSignedIn && sessionUserId !== userId) ||
-    !organizationsResolved
+    !organizationsResolved ||
+    (activeOrganizationId && !projectsResolved)
   ) {
     return <FullScreenLoader />;
   }
 
   return (
-    <Fragment key={activeOrganizationId ?? "default"}>{children}</Fragment>
+    <Fragment
+      key={`${activeOrganizationId ?? "default"}:${activeProjectId ?? "default"}:${environment}`}
+    >
+      {children}
+    </Fragment>
   );
 }
