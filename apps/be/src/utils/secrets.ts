@@ -64,6 +64,11 @@ export const generateEmailVerificationToken = (): GeneratedSecret =>
 export const generateWalletNonce = (): string =>
   randomBytes(32).toString("base64url");
 
+const INVITATION_PREFIX = "4mica_inv";
+
+export const generateInvitationToken = (): GeneratedSecret =>
+  generate(INVITATION_PREFIX);
+
 export const generateCliToken = (): GeneratedSecret =>
   generate(CLI_TOKEN_NAMESPACE);
 
@@ -91,7 +96,9 @@ export const normalizeUserCode = (value: string): string | null => {
 export const formatUserCode = (code: string): string =>
   `${code.slice(0, 4)}-${code.slice(4)}`;
 
-const INVITATION_PREFIX = "4mica_inv";
+const SCIM_TOKEN_NAMESPACE = "4mica_scim";
 
-export const generateInvitationToken = (): GeneratedSecret =>
-  generate(INVITATION_PREFIX);
+export const SCIM_TOKEN_PREFIX = `${SCIM_TOKEN_NAMESPACE}_`;
+
+export const generateScimToken = (): GeneratedSecret =>
+  generate(SCIM_TOKEN_NAMESPACE);
