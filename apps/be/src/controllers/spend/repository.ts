@@ -189,7 +189,7 @@ export const loadUsage = async (
         organizationId: orgId,
         network,
         assetAddress,
-        createdAt: { gte: since },
+        committedAt: { gte: since },
         OR: [
           { status: "CONSUMED" },
           {
@@ -227,7 +227,7 @@ export const loadUsage = async (
                       AND a.req_id = p.req_id
                       AND a.network = ${network}::"PaymentNetwork"
                       AND a.asset_address IS NOT DISTINCT FROM ${assetAddress}::varchar
-                      AND a.created_at >= ${monthStart}
+                      AND a.committed_at >= ${monthStart}
                       AND (a.status = 'CONSUMED'
                            OR (a.status IN ('RESERVED', 'PENDING_APPROVAL')
                                AND a.expires_at > ${now}))
@@ -376,6 +376,7 @@ export const AUTHORIZATION_SELECT = {
   reqIdConflict: true,
   expiresAt: true,
   consumedAt: true,
+  committedAt: true,
   createdAt: true,
   approvalRequest: { select: { status: true, expiresAt: true } },
 } satisfies Prisma.SpendAuthorizationSelect;

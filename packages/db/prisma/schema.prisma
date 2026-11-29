@@ -471,6 +471,7 @@ model SpendAuthorization {
   matchedAt         DateTime?                @map("matched_at")
   expiresAt         DateTime                 @map("expires_at")
   consumedAt        DateTime?                @map("consumed_at")
+  committedAt       DateTime                 @default(now()) @map("committed_at")
   createdAt         DateTime                 @default(now()) @map("created_at")
   updatedAt         DateTime                 @updatedAt @map("updated_at")
 
@@ -483,6 +484,7 @@ model SpendAuthorization {
   approvalRequest ApprovalRequest? @relation(fields: [approvalRequestId], references: [id], onDelete: SetNull)
 
   @@index([organizationId, network, assetAddress, createdAt])
+  @@index([organizationId, network, assetAddress, committedAt], map: "spend_authorizations_committed_usage_idx")
   @@index([organizationId, reqId])
   @@index([apiKeyId, createdAt])
   @@index([serviceAccountId, createdAt])

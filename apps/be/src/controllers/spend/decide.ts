@@ -272,6 +272,7 @@ const decideSpend = async (
       amount: input.amount,
       authorizedAmount: input.amount,
       reqId: input.reqId,
+      committedAt: now,
     };
     const alerts: AlertInput[] = [];
     const audit = (
@@ -604,6 +605,7 @@ const reviewApproval = async (
   }
   await move({
     status: "RESERVED",
+    committedAt: now,
     expiresAt: new Date(now.getTime() + RESERVATION_MS),
   });
 };

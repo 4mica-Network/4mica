@@ -54,6 +54,7 @@ export const createSpendDb = () => {
       },
       order: (a, b) =>
         (b.createdAt as Date).getTime() - (a.createdAt as Date).getTime(),
+      derive: (row) => ({ committedAt: row.createdAt }),
     },
   );
 
@@ -162,7 +163,7 @@ export const createSpendDb = () => {
     const addresses: unknown[] = list.values;
     const counted = (row: Row) =>
       row.organizationId === orgId &&
-      (row.createdAt as Date) >= monthStart &&
+      (row.committedAt as Date) >= monthStart &&
       (row.status === "CONSUMED" ||
         ((row.status === "RESERVED" || row.status === "PENDING_APPROVAL") &&
           (row.expiresAt as Date) > now));

@@ -88,6 +88,17 @@ Whenever a held payment is looked at again, every ENFORCE policy that applies to
 
 Each requirement change writes `spend.approval_requirements_changed` with the old and new quorum, the votes cast and the snapshot. Newly created policies count like any other. Policy writes take an exclusive per-organization advisory lock (`spend-policy:<org>`), and resolving or reviewing an approval takes it shared after locking the approval row and before the spend lock, so a quorum change and a final vote serialize: whichever commits first is fully seen by the other. The approval decision's own audit entry (`approval.approved`) still records the status the vote produced before the hook reopened it; the spend audit entry records the reopening.
 
+## Accounting periods
+
+Daily and monthly limits are authorization-time accounting in UTC. Days run from 00:00:00.000 to 23:59:59.999 UTC and months from the first of the month at 00:00 UTC, so a leap day is its own day of February and a payment at 23:59:59.999 on 31 December belongs to that day, month and year.
+
+- A commitment counts in the period of its `committedAt`: the moment it was reserved, or, for a payment held for approval, the moment it was requested while it is pending and the moment it became RESERVED once approved. An approval pending across midnight therefore holds budget in the day it was requested and, once approved, moves into the day it was approved; `committedAt` is the decision time passed to the engine, not the database clock.
+- A settlement updates the amount of that same commitment in its original period: a payment reported after midnight for an authorization consumed before it changes the earlier day's usage and adds nothing to the new day.
+- An unmatched reported payment counts in the period of the payment's `createdAt`.
+- Limits are per period. A reservation or pending approval from an earlier period does not count against the new period, but it keeps counting in its own period until it is consumed, released, denied or expires; an expired reservation stops counting at its `expiresAt`. A commitment never disappears from its own period while it is live.
+
+Migration `20261203121000_record_spend_commitment_period` adds `committed_at` and backfills it with `created_at` for every existing row, which is the period those rows were already counted in.
+
 ## What hard enforcement would require
 
 Hard enforcement is possible only at a boundary every payment must cross:

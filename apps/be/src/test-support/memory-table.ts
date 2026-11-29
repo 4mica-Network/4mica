@@ -85,18 +85,22 @@ export const memoryTable = <T extends Row>(
     unique?: (keyof T)[][];
     decorate?: (row: T) => T;
     order?: (a: T, b: T) => number;
+    derive?: (row: T) => Partial<T>;
   } = {},
 ): MemoryTable<T> => {
   const rows: T[] = [];
   const decorate = options.decorate ?? ((row: T) => row);
-  const build = (data: Partial<T>): T =>
-    ({
+  const derive = options.derive ?? (() => ({}));
+  const build = (data: Partial<T>): T => {
+    const row = {
       id: randomUUID(),
       createdAt: new Date(),
       updatedAt: new Date(),
       ...defaults(),
       ...data,
-    }) as unknown as T;
+    } as unknown as T;
+    return { ...derive(row), ...row };
+  };
   const clash = (row: T) =>
     (options.unique ?? []).some((fields) =>
       rows.some((other) =>
