@@ -20,6 +20,7 @@ import { fromUnits, toUnits } from "@utils/units";
 import {
   type BudgetCrossing,
   budgetCrossings,
+  type DenyReason,
   type EnginePolicy,
   evaluate,
   policyApplies,
@@ -37,17 +38,21 @@ import {
 import {
   type AuthorizationOwner,
   type AuthorizationRow,
+  approvalState,
   approvalTtlHours,
   cancelPendingApproval,
   claimReconciliation,
   expirePendingApproval,
   expireReservation,
   findAuthorization,
+  findPendingApprovals,
   findReportedPayments,
   hasEnforcingPolicy,
   isReqIdConflict,
   loadPolicies,
   loadUsage,
+  lockApprovalRequest,
+  lockPolicyReads,
   lockSpend,
   markReconciled,
   ownedBy,
@@ -366,6 +371,11 @@ const decideSpend = async (
           payloadHash: payloadHash(PAYMENT_APPROVAL_ACTION, payload),
           requestedByApiKeyId: input.apiKeyId,
           requiredApprovals: decision.requiredApprovals,
+          policySnapshot: policySnapshot(
+            decision.policies,
+            decision.requiredApprovals,
+            now,
+          ),
           expiresAt,
         },
         select: { id: true },
@@ -448,6 +458,156 @@ const subjectOf = (row: AuthorizationRow): SpendSubject => ({
   recipientAddress: row.recipientAddress,
 });
 
+const POLICY_CHANGES = new Set<DenyReason>(["frozen", "recipient_not_allowed"]);
+
+const changedReason = (reason: DenyReason) =>
+  POLICY_CHANGES.has(reason) ? "policy_changed" : "limit_changed";
+
+export const policySnapshot = (
+  policies: EnginePolicy[],
+  requiredApprovals: number,
+  now: Date,
+) => ({
+  evaluatedAt: now.toISOString(),
+  requiredApprovals,
+  policies: policies.map((policy) => ({
+    id: policy.id,
+    name: policy.name,
+    updatedAt: policy.updatedAt.toISOString(),
+    approvalThreshold:
+      policy.approvalThreshold === null
+        ? null
+        : fromUnits(policy.approvalThreshold),
+    approvalsRequired: policy.approvalsRequired,
+  })),
+});
+
+type ApprovalStage = "APPROVED" | "PENDING";
+
+const reviewApproval = async (
+  tx: Db,
+  row: AuthorizationRow,
+  stage: ApprovalStage,
+  now: Date,
+  scope: Prisma.SpendAuthorizationWhereInput,
+): Promise<void> => {
+  await lockPolicyReads(tx, row.organizationId);
+  await lockSpend(tx, row.organizationId, row.network, row.assetAddress);
+  const current = await findAuthorization(tx, row.id, scope);
+  if (current?.status !== "PENDING_APPROVAL") {
+    return;
+  }
+  const approvalId = current.approvalRequestId;
+  const approval = approvalId ? await approvalState(tx, approvalId) : null;
+
+  const subject = subjectOf(current);
+  const policies = (
+    await loadPolicies(
+      tx,
+      current.organizationId,
+      current.network,
+      current.assetAddress,
+    )
+  ).filter((policy) => policyApplies(policy, subject));
+  const usage = await usageFor(
+    tx,
+    current.organizationId,
+    current.network,
+    current.assetAddress,
+    policies,
+    now,
+    { excludeId: current.id },
+  );
+  const decision = evaluate(subject, policies, usage, now);
+  const move = (data: Prisma.SpendAuthorizationUncheckedUpdateManyInput) =>
+    transitionAuthorization(tx, current.id, ["PENDING_APPROVAL"], data, scope);
+  const audit = (action: string, metadata: Prisma.InputJsonValue) =>
+    writeAudit(tx, {
+      orgId: current.organizationId,
+      projectId: current.projectId,
+      actorApiKeyId: current.apiKeyId,
+      action,
+      targetType: "spend_authorization",
+      targetId: current.id,
+      metadata,
+    });
+
+  if (decision.kind === "deny") {
+    if (stage !== "APPROVED") {
+      return;
+    }
+    const reason = changedReason(decision.reason);
+    const { count } = await move({
+      status: "DENIED",
+      deniedReason: reason,
+      policyId: decision.policy.id,
+    });
+    if (count > 0) {
+      await audit("spend.denied", {
+        reason,
+        failed: decision.reason,
+        policyId: decision.policy.id,
+        approvalRequestId: approvalId,
+      });
+    }
+    return;
+  }
+
+  const votes = approval?.votes ?? 0;
+  if (decision.kind === "approval" && votes < decision.requiredApprovals) {
+    const snapshot = policySnapshot(
+      decision.policies,
+      decision.requiredApprovals,
+      now,
+    );
+    const changed =
+      stage === "APPROVED" ||
+      approval?.requiredApprovals !== decision.requiredApprovals;
+    if (approvalId && changed) {
+      await tx.approvalRequest.updateMany({
+        where: { id: approvalId, status: stage },
+        data: {
+          status: "PENDING",
+          decidedAt: null,
+          requiredApprovals: decision.requiredApprovals,
+          policySnapshot: snapshot,
+        },
+      });
+      await move({ policyId: decision.policies[0]?.id ?? null });
+      await audit("spend.approval_requirements_changed", {
+        approvalRequestId: approvalId,
+        reopened: stage === "APPROVED",
+        fromRequiredApprovals: approval?.requiredApprovals ?? null,
+        toRequiredApprovals: decision.requiredApprovals,
+        approvals: votes,
+        policySnapshot: snapshot,
+      });
+    }
+    return;
+  }
+
+  if (stage === "PENDING" && approvalId) {
+    const status = decision.kind === "approval" ? "APPROVED" : "CANCELLED";
+    await tx.approvalRequest.updateMany({
+      where: { id: approvalId, status: "PENDING" },
+      data: { status, decidedAt: now },
+    });
+    await audit("spend.approval_requirements_changed", {
+      approvalRequestId: approvalId,
+      reopened: false,
+      fromRequiredApprovals: approval?.requiredApprovals ?? null,
+      toRequiredApprovals:
+        decision.kind === "approval" ? decision.requiredApprovals : 0,
+      approvals: votes,
+      approvalStatus: status,
+    });
+  }
+  await move({
+    status: "RESERVED",
+    expiresAt: new Date(now.getTime() + RESERVATION_MS),
+  });
+};
+
 export const resolvePendingAuthorization = async (
   tx: Db,
   row: AuthorizationRow,
@@ -487,53 +647,52 @@ export const resolvePendingAuthorization = async (
     return;
   }
 
-  await lockSpend(tx, row.organizationId, row.network, row.assetAddress);
-  const subject = subjectOf(row);
-  const policies = (
-    await loadPolicies(tx, row.organizationId, row.network, row.assetAddress)
-  ).filter((policy) => policyApplies(policy, subject));
-  const usage = await usageFor(
-    tx,
-    row.organizationId,
-    row.network,
-    row.assetAddress,
-    policies,
-    now,
-    { excludeId: row.id },
-  );
-  const decision = evaluate(subject, policies, usage, now, {
-    ignoreApprovalThreshold: true,
-  });
+  await reviewApproval(tx, row, "APPROVED", now, scope);
+};
 
-  if (decision.kind === "deny") {
-    const { count } = await move({
-      status: "DENIED",
-      deniedReason: "limit_changed",
-      policyId: decision.policy.id,
-    });
-    if (count > 0) {
-      await writeAudit(tx, {
-        orgId: row.organizationId,
-        projectId: row.projectId,
-        actorApiKeyId: row.apiKeyId,
-        action: "spend.denied",
-        targetType: "spend_authorization",
-        targetId: row.id,
-        metadata: {
-          reason: "limit_changed",
-          failed: decision.reason,
-          policyId: decision.policy.id,
-          approvalRequestId: row.approvalRequestId,
-        },
-      });
-    }
+const reviewPendingApproval = async (
+  tx: Db,
+  row: AuthorizationRow,
+  now: Date,
+  scope: Prisma.SpendAuthorizationWhereInput,
+): Promise<void> => {
+  const approvalId = row.approvalRequestId as string;
+  await lockApprovalRequest(tx, approvalId);
+  const approval = await approvalState(tx, approvalId);
+  if (!approval) {
     return;
   }
+  if (approval.status === "PENDING" && approval.expiresAt <= now) {
+    await expirePendingApproval(tx, approvalId, now);
+    await resolvePendingAuthorization(tx, row, "EXPIRED", now, scope);
+    return;
+  }
+  if (approval.status === "PENDING") {
+    await reviewApproval(tx, row, "PENDING", now, scope);
+    return;
+  }
+  await resolvePendingAuthorization(tx, row, approval.status, now, scope);
+};
 
-  await move({
-    status: "RESERVED",
-    expiresAt: new Date(now.getTime() + RESERVATION_MS),
-  });
+const REVIEW_BATCH = 200;
+
+export const reviewPendingApprovals = async (
+  orgId: string,
+  now: Date = new Date(),
+): Promise<number> => {
+  const pending = await findPendingApprovals(orgId, now, REVIEW_BATCH);
+  let reviewed = 0;
+  for (const id of pending) {
+    await runInTransaction(async (tx) => {
+      const scope = { organizationId: orgId };
+      const row = await findAuthorization(tx, id, scope);
+      if (row?.status === "PENDING_APPROVAL" && row.approvalRequestId) {
+        await reviewPendingApproval(tx, row, now, scope);
+        reviewed++;
+      }
+    });
+  }
+  return reviewed;
 };
 
 export const refreshAuthorization = async (
@@ -566,16 +725,7 @@ export const refreshAuthorization = async (
       return row;
     }
 
-    let status = approval.status;
-    if (status === "PENDING" && approval.expiresAt <= now) {
-      await expirePendingApproval(tx, row.approvalRequestId as string, now);
-      status = "EXPIRED";
-    }
-    if (status === "PENDING") {
-      return row;
-    }
-
-    await resolvePendingAuthorization(tx, row, status, now, scope);
+    await reviewPendingApproval(tx, row, now, scope);
     return findAuthorization(tx, id, scope);
   });
 

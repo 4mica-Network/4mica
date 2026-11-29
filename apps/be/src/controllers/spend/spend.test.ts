@@ -20,7 +20,7 @@ import {
   SANDBOX_ENV_ID,
 } from "@/test-support/tenancy";
 import { onApprovalResolved } from "./approval-hook";
-import { reconcileReportedPayment } from "./decide";
+import { reconcileReportedPayment, reviewPendingApprovals } from "./decide";
 
 const h = vi.hoisted(() => {
   process.env.RATE_LIMIT_ENABLED = "false";
@@ -720,7 +720,8 @@ describe("GET /v1/spend/authorizations/:id", () => {
     expect(h.db.approvalRequest.rows[0]?.status).toBe("EXPIRED");
   });
 
-  it("leaves a still-pending approval pending", async () => {
+  it("leaves a still-pending approval pending while a policy still requires it", async () => {
+    h.db.spendingPolicy.seed(orgPolicy({ approvalThreshold: "5" }));
     const [approval] = h.db.approvalRequest.seed({
       expiresAt: new Date(NOW.getTime() + 60_000),
     });
@@ -1224,6 +1225,8 @@ describe("authorization ownership", () => {
 describe("onApprovalResolved", () => {
   const pending = (over: Record<string, unknown> = {}) => {
     const [approval] = h.db.approvalRequest.seed({
+      organizationId: ORG_ID,
+      kind: "PAYMENT",
       expiresAt: new Date(NOW.getTime() + 60_000),
       ...over,
     });
@@ -1244,11 +1247,12 @@ describe("onApprovalResolved", () => {
       status: status as never,
     });
 
-  it("reserves an approved payment, ignoring the threshold that held it", async () => {
+  it("reserves an approved payment whose votes meet the current quorum", async () => {
     h.db.spendingPolicy.seed(
       orgPolicy({ approvalThreshold: "20", dailyLimit: "100" }),
     );
-    const { approval } = pending();
+    const { approval } = pending({ status: "APPROVED" });
+    h.db.approvalDecision.seed({ approvalRequestId: approval?.id });
     await resolve(approval?.id, "APPROVED");
     expect(h.db.spendAuthorization.rows[0]).toMatchObject({
       status: "RESERVED",
@@ -1281,6 +1285,143 @@ describe("onApprovalResolved", () => {
       await resolve(approval?.id, status);
       expect(h.db.spendAuthorization.rows[0], status).toMatchObject(expected);
     }
+  });
+
+  describe("under the policy current at resolution time", () => {
+    const approvedWith = (votes: number, required = 1) => {
+      const { approval, row } = pending({
+        status: "APPROVED",
+        requiredApprovals: required,
+      });
+      for (let index = 0; index < votes; index++) {
+        h.db.approvalDecision.seed({ approvalRequestId: approval?.id });
+      }
+      return { approval, row };
+    };
+    const changes = () =>
+      h.db.auditLog.create.mock.calls
+        .map(([arg]) => (arg as { data: { action: string } }).data)
+        .filter(
+          (data) => data.action === "spend.approval_requirements_changed",
+        );
+
+    it("keeps it pending and raises the quorum when the policy now needs more votes", async () => {
+      const [policy] = h.db.spendingPolicy.seed(
+        orgPolicy({ approvalThreshold: "20", approvalsRequired: 3 }),
+      );
+      const { approval } = approvedWith(1);
+      await resolve(approval?.id, "APPROVED");
+      expect(h.db.spendAuthorization.rows[0]?.status).toBe("PENDING_APPROVAL");
+      expect(h.db.approvalRequest.rows[0]).toMatchObject({
+        status: "PENDING",
+        decidedAt: null,
+        requiredApprovals: 3,
+        policySnapshot: expect.objectContaining({
+          requiredApprovals: 3,
+          policies: [
+            expect.objectContaining({
+              id: policy?.id,
+              approvalThreshold: "20",
+              approvalsRequired: 3,
+            }),
+          ],
+        }),
+      });
+      expect(changes()).toHaveLength(1);
+    });
+
+    it("counts a newly created policy that requires a larger quorum", async () => {
+      h.db.spendingPolicy.seed(
+        orgPolicy({ approvalThreshold: "20", approvalsRequired: 1 }),
+        orgPolicy({
+          name: "New",
+          approvalThreshold: "25",
+          approvalsRequired: 2,
+        }),
+      );
+      const { approval } = approvedWith(1);
+      await resolve(approval?.id, "APPROVED");
+      expect(h.db.spendAuthorization.rows[0]?.status).toBe("PENDING_APPROVAL");
+      expect(h.db.approvalRequest.rows[0]?.requiredApprovals).toBe(2);
+    });
+
+    it("raises the quorum when a lowered threshold now catches the payment", async () => {
+      h.db.spendingPolicy.seed(
+        orgPolicy({ approvalThreshold: "20", approvalsRequired: 1 }),
+        orgPolicy({ approvalThreshold: "29", approvalsRequired: 2 }),
+      );
+      const { approval } = approvedWith(1);
+      await resolve(approval?.id, "APPROVED");
+      expect(h.db.approvalRequest.rows[0]?.requiredApprovals).toBe(2);
+    });
+
+    it("denies with policy_changed when the policy was frozen meanwhile", async () => {
+      const [policy] = h.db.spendingPolicy.seed(
+        orgPolicy({ approvalThreshold: "20", frozenAt: NOW }),
+      );
+      const { approval } = approvedWith(1);
+      await resolve(approval?.id, "APPROVED");
+      expect(h.db.spendAuthorization.rows[0]).toMatchObject({
+        status: "DENIED",
+        deniedReason: "policy_changed",
+        policyId: policy?.id,
+      });
+    });
+
+    it("reserves once a lowered quorum is met, without another vote", async () => {
+      h.db.spendingPolicy.seed(
+        orgPolicy({ approvalThreshold: "20", approvalsRequired: 1 }),
+      );
+      const { approval, row } = pending({ requiredApprovals: 3 });
+      h.db.approvalDecision.seed({ approvalRequestId: approval?.id });
+      expect(
+        (await get(`/v1/spend/authorizations/${row?.id}`)).json().status,
+      ).toBe("RESERVED");
+      expect(h.db.approvalRequest.rows[0]?.status).toBe("APPROVED");
+    });
+
+    it("lowers the quorum it still waits for", async () => {
+      h.db.spendingPolicy.seed(
+        orgPolicy({ approvalThreshold: "20", approvalsRequired: 2 }),
+      );
+      const { approval, row } = pending({ requiredApprovals: 3 });
+      h.db.approvalDecision.seed({ approvalRequestId: approval?.id });
+      expect(
+        (await get(`/v1/spend/authorizations/${row?.id}`)).json().status,
+      ).toBe("PENDING_APPROVAL");
+      expect(h.db.approvalRequest.rows[0]).toMatchObject({
+        status: "PENDING",
+        requiredApprovals: 2,
+      });
+    });
+
+    it("reserves when a raised threshold or a deleted policy no longer requires approval", async () => {
+      for (const over of [
+        { approvalThreshold: "50" },
+        { approvalThreshold: "20", deletedAt: NOW },
+      ]) {
+        h.db.spendingPolicy.rows.length = 0;
+        h.db.spendAuthorization.rows.length = 0;
+        h.db.approvalRequest.rows.length = 0;
+        h.db.spendingPolicy.seed(orgPolicy(over));
+        pending({ requiredApprovals: 2 });
+        expect(await reviewPendingApprovals(ORG_ID, NOW)).toBe(1);
+        expect(h.db.spendAuthorization.rows[0]?.status).toBe("RESERVED");
+        expect(h.db.approvalRequest.rows[0]?.status).toBe("CANCELLED");
+      }
+    });
+
+    it("still denies when the current limits fail", async () => {
+      h.db.spendingPolicy.seed(
+        orgPolicy({ approvalThreshold: "20", dailyLimit: "25" }),
+      );
+      const { approval } = approvedWith(1);
+      await resolve(approval?.id, "APPROVED");
+      expect(h.db.spendAuthorization.rows[0]).toMatchObject({
+        status: "DENIED",
+        deniedReason: "limit_changed",
+      });
+    });
   });
 
   it("ignores other kinds and other organizations", async () => {

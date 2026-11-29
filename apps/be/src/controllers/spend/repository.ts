@@ -44,6 +44,7 @@ export const ENGINE_POLICY_SELECT = {
   allowedRecipients: true,
   alertThresholds: true,
   frozenAt: true,
+  updatedAt: true,
 } satisfies Prisma.SpendingPolicySelect;
 
 type EnginePolicyRow = Prisma.SpendingPolicyGetPayload<{
@@ -73,6 +74,7 @@ export const toEnginePolicy = (row: EnginePolicyRow): EnginePolicy => ({
   allowedRecipients: row.allowedRecipients,
   alertThresholds: row.alertThresholds,
   frozen: row.frozenAt !== null,
+  updatedAt: row.updatedAt,
 });
 
 const SCOPE_ORDER = ["ORGANIZATION", "PROJECT", "AGENT", "API_KEY"];
@@ -84,6 +86,36 @@ export const lockSpend = (
   assetAddress: string | null,
 ) =>
   tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`spend:${orgId}:${network}:${assetAddress ?? "native"}`}, 0))`;
+
+const policyLockKey = (orgId: string) => `spend-policy:${orgId}`;
+
+export const lockPolicyChanges = (db: Pick<Db, "$executeRaw">, orgId: string) =>
+  db.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${policyLockKey(orgId)}, 0))`;
+
+export const lockPolicyReads = (db: Pick<Db, "$executeRaw">, orgId: string) =>
+  db.$executeRaw`SELECT pg_advisory_xact_lock_shared(hashtextextended(${policyLockKey(orgId)}, 0))`;
+
+export const lockApprovalRequest = (db: Pick<Db, "$queryRaw">, id: string) =>
+  db.$queryRaw<
+    { id: string }[]
+  >`SELECT id FROM approval_requests WHERE id = ${id} FOR UPDATE`;
+
+export const approvalState = (
+  db: Pick<Db, "approvalRequest" | "approvalDecision">,
+  id: string,
+) =>
+  Promise.all([
+    db.approvalRequest.findUnique({
+      where: { id },
+      select: { status: true, expiresAt: true, requiredApprovals: true },
+    }),
+    db.approvalDecision.findMany({
+      where: { approvalRequestId: id, vote: "APPROVE" },
+      select: { id: true },
+    }),
+  ]).then(([approval, votes]) =>
+    approval ? { ...approval, votes: votes.length } : null,
+  );
 
 export const loadPolicies = async (
   db: Pick<Db, "spendingPolicy">,
@@ -449,6 +481,37 @@ export const transitionAuthorization = (
     where: { ...scope, id, status: { in: from } },
     data,
   });
+
+export const findPendingApprovals = async (
+  orgId: string,
+  now: Date,
+  limit: number,
+): Promise<string[]> => {
+  const approvals = await prisma.approvalRequest.findMany({
+    where: {
+      organizationId: orgId,
+      kind: "PAYMENT",
+      status: "PENDING",
+      expiresAt: { gt: now },
+    },
+    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+    take: limit,
+    select: { id: true },
+  });
+  if (approvals.length === 0) {
+    return [];
+  }
+  return (
+    await prisma.spendAuthorization.findMany({
+      where: {
+        organizationId: orgId,
+        status: "PENDING_APPROVAL",
+        approvalRequestId: { in: approvals.map((approval) => approval.id) },
+      },
+      select: { id: true },
+    })
+  ).map((row) => row.id);
+};
 
 export const cancelPendingApproval = (
   db: Pick<Db, "approvalRequest">,

@@ -77,6 +77,17 @@ A payment is identified by its organization, network, asset (or the native curre
 
 Rows that held a duplicate before the index existed were resolved by migration `20261202120000_enforce_spend_req_id_uniqueness`: in each identity the earliest CONSUMED authorization (or, failing that, the earliest live one) keeps the `reqId`; every other one is marked `req_id_conflict = 'duplicate_req_id'`, and the live ones among them are RELEASED (cancelling a pending approval). Consumed duplicates stay CONSUMED, so recorded spend is unchanged, and nothing is deleted.
 
+## Pending approvals and policy changes
+
+The policy in force when an approval resolves decides it; nothing is grandfathered. When a payment is held for approval, the approval request records in `policy_snapshot` which policies triggered it (id, name, `updatedAt`, threshold and `approvalsRequired`), the quorum it asked for and when; the payload and its hash stay as they were.
+
+Whenever a held payment is looked at again, every ENFORCE policy that applies to it now is evaluated, approval thresholds included, against current usage:
+
+- on the final vote (the hook that runs when an approval becomes APPROVED) a policy that now denies the payment denies it, with `deniedReason = limit_changed` for a per-payment, daily or monthly limit and `policy_changed` for a frozen policy or a recipient no longer allowed; if the current policies require more approvals than were cast, the request goes back to PENDING with the higher `requiredApprovals` and a new snapshot, and the payment stays PENDING_APPROVAL; otherwise it is RESERVED;
+- when the payer polls the authorization and after every policy create, update, delete, freeze or unfreeze (which reviews the organization's open payment approvals once the change has committed), a payment whose current quorum is already met is approved and reserved, one that no longer needs any approval (threshold raised above it, policy deleted or disabled) is reserved and its request CANCELLED, and one that still needs approval has `requiredApprovals` set to the current quorum, raised or lowered. A pending payment is never denied by a review before its final vote, because usage can still go down.
+
+Each requirement change writes `spend.approval_requirements_changed` with the old and new quorum, the votes cast and the snapshot. Newly created policies count like any other. Policy writes take an exclusive per-organization advisory lock (`spend-policy:<org>`), and resolving or reviewing an approval takes it shared after locking the approval row and before the spend lock, so a quorum change and a final vote serialize: whichever commits first is fully seen by the other. The approval decision's own audit entry (`approval.approved`) still records the status the vote produced before the hook reopened it; the spend audit entry records the reopening.
+
 ## What hard enforcement would require
 
 Hard enforcement is possible only at a boundary every payment must cross:

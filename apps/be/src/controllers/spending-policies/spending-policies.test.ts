@@ -184,6 +184,7 @@ describe("spending policy CRUD", () => {
 
   it("creates no policy when its audit entry cannot be written", async () => {
     const tx = failAuditInTransaction(h.db.prisma, {
+      $executeRaw: vi.fn(async () => 0),
       spendingPolicy: {
         create: vi.fn(async () => ({
           id: "019fce62-0000-7000-8000-0000000000e9",

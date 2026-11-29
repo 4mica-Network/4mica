@@ -19,6 +19,11 @@ export const createSpendDb = () => {
     executedAt: null,
   }));
 
+  const approvalDecision = memoryTable<Row>(() => ({
+    vote: "APPROVE",
+    comment: null,
+  }));
+
   const spendAuthorization = memoryTable<Row>(
     () => ({
       apiKeyId: null,
@@ -227,6 +232,7 @@ export const createSpendDb = () => {
 
   const prisma: Record<string, unknown> = {
     approvalRequest,
+    approvalDecision,
     spendAuthorization,
     spendingPolicy,
     financialAlert,
@@ -252,6 +258,7 @@ export const createSpendDb = () => {
 
   const tables = [
     approvalRequest,
+    approvalDecision,
     spendAuthorization,
     spendingPolicy,
     financialAlert,
@@ -264,6 +271,7 @@ export const createSpendDb = () => {
   return {
     prisma,
     approvalRequest,
+    approvalDecision,
     spendAuthorization,
     spendingPolicy,
     financialAlert,

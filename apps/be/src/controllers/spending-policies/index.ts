@@ -9,6 +9,8 @@ import {
   requireTenant,
   withAudit,
 } from "@controllers/shared";
+import { reviewPendingApprovals } from "@controllers/spend/decide";
+import { appLogger } from "@logger/index";
 import type { FastifyReply, FastifyRequest, RouteHandler } from "fastify";
 import {
   createPolicy,
@@ -50,6 +52,17 @@ const visibleTo = (
     projectRole: project.members[0]?.role ?? null,
     restricted: project.restricted,
   }) !== null;
+
+const reviewApprovals = async (orgId: string) => {
+  try {
+    await reviewPendingApprovals(orgId);
+  } catch (error) {
+    appLogger.error("Could not review pending payment approvals", {
+      orgId,
+      error,
+    });
+  }
+};
 
 const respond = async (
   reply: FastifyReply,
@@ -267,6 +280,7 @@ export const createSpendingPolicyHandler: RouteHandler = async (
     }),
   );
 
+  await reviewApprovals(tenant.orgId);
   return respond(reply, tenant, row, 201);
 };
 
@@ -346,6 +360,7 @@ export const updateSpendingPolicyHandler: RouteHandler = async (
     return notFound(reply, "spending policy");
   }
 
+  await reviewApprovals(tenant.orgId);
   return respond(reply, tenant, updated);
 };
 
@@ -390,6 +405,7 @@ export const deleteSpendingPolicyHandler: RouteHandler = async (
     return notFound(reply, "spending policy");
   }
 
+  await reviewApprovals(tenant.orgId);
   return reply.code(204).send();
 };
 
@@ -432,6 +448,7 @@ export const freezeSpendingPolicyHandler: RouteHandler = async (
     return notFound(reply, "spending policy");
   }
 
+  await reviewApprovals(tenant.orgId);
   return respond(reply, tenant, result);
 };
 
@@ -478,5 +495,6 @@ export const unfreezeSpendingPolicyHandler: RouteHandler = async (
     return notFound(reply, "spending policy");
   }
 
+  await reviewApprovals(tenant.orgId);
   return respond(reply, tenant, updated);
 };

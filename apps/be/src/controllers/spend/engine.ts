@@ -23,6 +23,7 @@ export interface EnginePolicy {
   allowedRecipients: string[];
   alertThresholds: number[];
   frozen: boolean;
+  updatedAt: Date;
 }
 
 export interface UsageAuthorization {

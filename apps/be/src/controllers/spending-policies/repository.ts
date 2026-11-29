@@ -9,6 +9,7 @@ import { usageOf } from "@controllers/spend/engine";
 import {
   ENGINE_POLICY_SELECT,
   loadUsage,
+  lockPolicyChanges,
   toEnginePolicy,
 } from "@controllers/spend/repository";
 import { optionalAmountText } from "@utils/amount";
@@ -127,10 +128,13 @@ export const findPolicy = (orgId: string, id: string, db: Db = prisma) =>
     select: POLICY_SELECT,
   });
 
-export const createPolicy = (
+export const createPolicy = async (
   data: Prisma.SpendingPolicyUncheckedCreateInput,
   db: Db = prisma,
-) => db.spendingPolicy.create({ data, select: POLICY_SELECT });
+) => {
+  await lockPolicyChanges(db, data.organizationId);
+  return db.spendingPolicy.create({ data, select: POLICY_SELECT });
+};
 
 export const updatePolicy = async (
   orgId: string,
@@ -139,6 +143,7 @@ export const updatePolicy = async (
   where: Prisma.SpendingPolicyWhereInput = {},
   db: Db = prisma,
 ) => {
+  await lockPolicyChanges(db, orgId);
   const { count } = await db.spendingPolicy.updateMany({
     where: { id, organizationId: orgId, deletedAt: null, ...where },
     data,
@@ -150,13 +155,14 @@ export const deletePolicy = async (
   orgId: string,
   id: string,
   db: Db = prisma,
-) =>
-  (
-    await db.spendingPolicy.updateMany({
-      where: { id, organizationId: orgId, deletedAt: null },
-      data: { deletedAt: new Date() },
-    })
-  ).count > 0;
+) => {
+  await lockPolicyChanges(db, orgId);
+  const { count } = await db.spendingPolicy.updateMany({
+    where: { id, organizationId: orgId, deletedAt: null },
+    data: { deletedAt: new Date() },
+  });
+  return count > 0;
+};
 
 const visibility = (userId: string) => ({
   restricted: true,

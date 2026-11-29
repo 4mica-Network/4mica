@@ -502,6 +502,7 @@ model ApprovalRequest {
   requestedById       String?        @map("requested_by_id")
   requestedByApiKeyId String?        @map("requested_by_api_key_id")
   requiredApprovals   Int            @default(1) @map("required_approvals")
+  policySnapshot      Json?          @map("policy_snapshot")
   status              ApprovalStatus @default(PENDING)
   expiresAt           DateTime       @map("expires_at")
   decidedAt           DateTime?      @map("decided_at")

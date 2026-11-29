@@ -44,6 +44,7 @@ const policy = (over: Partial<EnginePolicy> = {}): EnginePolicy => ({
   allowedRecipients: [],
   alertThresholds: [80, 100],
   frozen: false,
+  updatedAt: NOW,
   ...over,
 });
 
