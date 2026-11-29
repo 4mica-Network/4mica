@@ -56,7 +56,6 @@ describe.skipIf(!url)("canonical payment matching on real Postgres", () => {
   let db: Db["prisma"];
   let Prisma: Db["Prisma"];
   let matching: Matching;
-  let repository: typeof import("./repository");
   let decide: typeof import("./decide");
   let finance: typeof import("@controllers/finance/repository");
   const orgs: string[] = [];
@@ -65,7 +64,6 @@ describe.skipIf(!url)("canonical payment matching on real Postgres", () => {
     process.env.DATABASE_URL = url;
     ({ prisma: db, Prisma } = await import("@4mica/db"));
     matching = await import("./matching");
-    repository = await import("./repository");
     decide = await import("./decide");
     finance = await import("@controllers/finance/repository");
   });
@@ -205,20 +203,14 @@ describe.skipIf(!url)("canonical payment matching on real Postgres", () => {
          WHERE a.id = ${authorization.id} AND p.id = ${payment.id}`,
       );
 
-      const usage = await repository.loadUsage(
-        db,
-        orgId,
-        payment.network,
-        payment.assetAddress,
-        [],
-        now,
-      );
-
       await decide.reconcileReportedPayment(
         { ...payment, amount: payment.amount.toFixed() },
         null,
         now,
       );
+      const unmatchedInUsage = await db.spendUsagePayment.count({
+        where: { organizationId: orgId, paymentId: payment.id },
+      });
       const stored = await db.spendAuthorization.findUniqueOrThrow({
         where: { id: authorization.id },
       });
@@ -253,7 +245,7 @@ describe.skipIf(!url)("canonical payment matching on real Postgres", () => {
         sql: sql?.matches,
         covers: matching.coversPayment(authorization, payment),
         coversSql: sql?.covers,
-        unmatchedInUsage: usage.payments.length,
+        unmatchedInUsage,
         linked: stored.paymentId === payment.id,
         settled:
           stored.paymentId === payment.id

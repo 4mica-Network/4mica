@@ -67,6 +67,17 @@ export interface Usage {
   reserved: bigint;
 }
 
+export type UsageSource = (policy: EnginePolicy) => Usage;
+
+const sourceOf = (
+  data: UsageData | UsageSource,
+  now: Date,
+  excludeId?: string,
+): UsageSource =>
+  typeof data === "function"
+    ? data
+    : (policy) => usageOf(policy, data, now, excludeId);
+
 export type DenyReason =
   | "frozen"
   | "recipient_not_allowed"
@@ -268,18 +279,17 @@ export interface EvaluateOptions {
 export const evaluate = (
   subject: SpendSubject,
   policies: EnginePolicy[],
-  data: UsageData,
+  data: UsageData | UsageSource,
   now: Date,
   options: EvaluateOptions = {},
 ): Decision => {
+  const usage = sourceOf(data, now, options.excludeId);
   const enforced = policies.filter(
     (policy) => policy.mode === "ENFORCE" && policyApplies(policy, subject),
   );
 
   for (const policy of enforced) {
-    const reason = failure(policy, subject, () =>
-      usageOf(policy, data, now, options.excludeId),
-    );
+    const reason = failure(policy, subject, () => usage(policy));
     if (reason) {
       return { kind: "deny", reason, policy };
     }
@@ -320,9 +330,10 @@ export interface BudgetCrossing {
 
 export const budgetCrossings = (
   policies: EnginePolicy[],
-  data: UsageData,
+  data: UsageData | UsageSource,
   now: Date,
 ): BudgetCrossing[] => {
+  const source = sourceOf(data, now);
   const periods = periodKeys(now);
   const crossings: BudgetCrossing[] = [];
 
@@ -334,7 +345,7 @@ export const budgetCrossings = (
     ) {
       continue;
     }
-    const usage = usageOf(policy, data, now);
+    const usage = source(policy);
     const windows = [
       { window: "daily" as const, limit: policy.dailyLimit, used: usage.day },
       {

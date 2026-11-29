@@ -299,6 +299,8 @@ model Organization {
   serviceAccounts       ServiceAccount[]
   spendingPolicies      SpendingPolicy[]
   spendAuthorizations   SpendAuthorization[]
+  spendUsageCounters    SpendUsageCounter[]
+  spendUsagePayments    SpendUsagePayment[]
   approvalRequests      ApprovalRequest[]
   governanceSettings    GovernanceSettings?
   financialAlerts       FinancialAlert[]
@@ -485,11 +487,61 @@ model SpendAuthorization {
 
   @@index([organizationId, network, assetAddress, createdAt])
   @@index([organizationId, network, assetAddress, committedAt], map: "spend_authorizations_committed_usage_idx")
+  @@index([organizationId, network, assetAddress, status, expiresAt], map: "spend_authorizations_live_expiry_idx")
   @@index([organizationId, reqId])
   @@index([apiKeyId, createdAt])
   @@index([serviceAccountId, createdAt])
   @@index([agentId, createdAt])
   @@map("spend_authorizations")
+}
+
+enum SpendUsageScope {
+  ORGANIZATION
+  PROJECT
+  AGENT
+  API_KEY
+  PAYER
+}
+
+enum SpendUsagePeriod {
+  DAY
+  MONTH
+}
+
+model SpendUsageCounter {
+  organizationId String           @map("organization_id")
+  scope          SpendUsageScope
+  scopeId        String           @map("scope_id") @db.VarChar(64)
+  network        PaymentNetwork
+  assetKey       String           @map("asset_key") @db.VarChar(42)
+  period         SpendUsagePeriod
+  periodStart    DateTime         @map("period_start")
+  amount         Decimal          @default(0) @db.Decimal(38, 18)
+  reserved       Decimal          @default(0) @db.Decimal(38, 18)
+  updatedAt      DateTime         @updatedAt @map("updated_at")
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@id([organizationId, scope, scopeId, network, assetKey, period, periodStart])
+  @@map("spend_usage_counters")
+}
+
+model SpendUsagePayment {
+  organizationId String         @map("organization_id")
+  network        PaymentNetwork
+  assetKey       String         @map("asset_key") @db.VarChar(42)
+  payerAddress   String         @map("payer_address") @db.VarChar(42)
+  reqId          String         @map("req_id") @db.VarChar(66)
+  paymentId      String         @map("payment_id")
+  amount         Decimal        @db.Decimal(38, 18)
+  countedAt      DateTime       @map("counted_at")
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@id([organizationId, network, assetKey, payerAddress, reqId])
+  @@index([paymentId])
+  @@index([organizationId, network, assetKey, countedAt])
+  @@map("spend_usage_payments")
 }
 
 model ApprovalRequest {
@@ -1159,6 +1211,7 @@ model Payment {
   @@unique([organizationId, reqId])
   @@index([organizationId, createdAt(sort: Desc)])
   @@index([payerAddress, createdAt(sort: Desc)])
+  @@index([payerAddress, reqId])
   @@index([recipientAddress, createdAt(sort: Desc)])
   @@index([projectId, createdAt(sort: Desc)])
   @@index([apiKeyId, createdAt(sort: Desc)])

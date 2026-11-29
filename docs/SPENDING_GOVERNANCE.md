@@ -99,6 +99,20 @@ Daily and monthly limits are authorization-time accounting in UTC. Days run from
 
 Migration `20261203121000_record_spend_commitment_period` adds `committed_at` and backfills it with `created_at` for every existing row, which is the period those rows were already counted in.
 
+## Usage counters
+
+Authorization does not scan history. Committed usage lives in `spend_usage_counters`, one row per organization, scope (`ORGANIZATION`, `PROJECT`, `AGENT`, `API_KEY` or `PAYER`), scope id, network, asset (`native` for the chain's currency), period (`DAY` or `MONTH`) and period start in UTC, holding the committed `amount` and the part of it still `reserved`. An authorization reads one counter row per applicable policy scope and period, plus the live reservations whose `expiresAt` has passed but which no transition has marked yet, so its cost depends on the number of policies, not on the number of past payments.
+
+The counters are maintained in the transaction of every change that affects committed usage, always under the organization, network and asset advisory lock:
+
+- every authorization status, amount, `reqId` or settlement change goes through `trackChange()` (`src/controllers/spend/usage.ts`), which applies the difference between the row's contribution before and after: a RESERVED, PENDING_APPROVAL or CONSUMED authorization contributes its `amount` at its `committedAt` to the organization, its project, its agent and its issuing key (reserved unless CONSUMED); any other status contributes nothing;
+- a reported payment contributes to the organization and to its payer address (which is how an agent policy counts the agent's wallet) when the payer is a wallet of the organization, it is not FAILED, no RESERVED, PENDING_APPROVAL or CONSUMED authorization of the organization covers it under the canonical rule, and it is the earliest such report of its payer and `reqId`. `spend_usage_payments` records which payment is counted for each identity, and `recountPayment()` recomputes that one identity whenever a payment is reconciled (including when it becomes FAILED) or an authorization with its `reqId` changes;
+- authorizing and resolving an approval first expire up to 100 reservations and pending approvals of that network and asset whose `expiresAt` has passed, so the set of unmarked expired rows stays small.
+
+Two contract details differ from the earlier history scan. A payment counts once reconciliation has processed it (inline, right after it is stored), not from the moment it is inserted. Coverage no longer depends on the authorization's period: a payment settled by an authorization of the previous month is not counted again in the new month.
+
+The `spend-usage` BullMQ job (`src/jobs/spend-usage`, hourly, needs `VALKEY_URL`) recomputes, per organization, network, asset and month (the current month and the month of the previous day), every counter and counted payment from the authorizations and the payments using `coversPaymentSql()`, under the same lock. Drift is logged as a `spend_usage_drift` metric line and each run as `spend_usage_verification`; with repair on (the default) the month's counters and counted payments are replaced by the recomputed ones and a mandatory `spend.usage_repaired` audit entry records the drift. `runSpendUsageVerification({ repair: false, orgId, months })` is the report-only entry point for an operator. The job is also how rows written outside the spend engine (seed data, manual SQL, a wallet added or removed after its payments were reconciled) are brought back into line. Migration `20261203122000_count_spend_usage` builds both tables from the existing ledger with the same rule.
+
 ## What hard enforcement would require
 
 Hard enforcement is possible only at a boundary every payment must cross:

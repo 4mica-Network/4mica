@@ -1,7 +1,7 @@
 import {
   type EnvironmentKind,
   type PaymentNetwork,
-  Prisma,
+  type Prisma,
   prisma,
   type ReconciliationState,
   type SpendAuthorizationStatus,
@@ -10,19 +10,13 @@ import type { ApiKeyContext } from "@auth/api-key";
 import { amountText, optionalAmountText } from "@utils/amount";
 import { type ProjectAccess, projectIn } from "@utils/scope";
 import { toUnits } from "@utils/units";
-import type {
-  EnginePolicy,
-  UsageAuthorization,
-  UsageData,
-  UsagePayment,
-} from "./engine";
-import { windowsAt } from "./engine";
+import type { EnginePolicy } from "./engine";
 import {
-  coversPaymentSql,
   LINKABLE_STATUSES,
   MATCH_PAYMENT_SELECT,
   type MatchablePayment,
 } from "./matching";
+import { trackChange } from "./usage";
 
 type Db = Prisma.TransactionClient;
 
@@ -145,161 +139,6 @@ const USAGE_STATUSES: SpendAuthorizationStatus[] = [
   "RESERVED",
   "PENDING_APPROVAL",
 ];
-
-const COUNTED_FOREVER = new Date(8_640_000_000_000_000);
-
-interface UnmatchedPaymentRow {
-  req_id: string | null;
-  payer_address: string;
-  today: boolean;
-  amount: Prisma.Decimal;
-}
-
-export interface UsageOptions {
-  excludeId?: string;
-  claim?: {
-    reqId: string;
-    payerAddress: string;
-    recipientAddress: string;
-  } | null;
-}
-
-const groupKey = (row: {
-  projectId: string;
-  agentId: string | null;
-  apiKeyId: string | null;
-  status: SpendAuthorizationStatus;
-}) => [row.projectId, row.agentId, row.apiKeyId, row.status].join("|");
-
-export const loadUsage = async (
-  db: Pick<Db, "spendAuthorization" | "wallet" | "agent" | "$queryRaw">,
-  orgId: string,
-  network: PaymentNetwork,
-  assetAddress: string | null,
-  agentIds: string[],
-  now: Date,
-  options: UsageOptions = {},
-): Promise<UsageData> => {
-  const { excludeId, claim = null } = options;
-  const { dayStart, monthStart } = windowsAt(now);
-  const counted = (since: Date) =>
-    db.spendAuthorization.groupBy({
-      by: ["projectId", "agentId", "apiKeyId", "status"],
-      where: {
-        organizationId: orgId,
-        network,
-        assetAddress,
-        committedAt: { gte: since },
-        OR: [
-          { status: "CONSUMED" },
-          {
-            status: { in: ["RESERVED", "PENDING_APPROVAL"] },
-            expiresAt: { gt: now },
-          },
-        ],
-        ...(excludeId ? { id: { not: excludeId } } : {}),
-      },
-      _sum: { amount: true },
-      orderBy: [{ projectId: "asc" }, { agentId: "asc" }, { apiKeyId: "asc" }],
-    });
-
-  const unmatchedPayments = (addresses: string[]) =>
-    db.$queryRaw<UnmatchedPaymentRow[]>`
-      SELECT u.payer_address,
-             u.created_at >= ${dayStart} AS today,
-             SUM(u.amount) AS amount,
-             CASE WHEN u.req_id = ${claim?.reqId ?? null}::varchar
-                   AND u.payer_address = ${claim?.payerAddress ?? null}::varchar
-                   AND u.recipient_address = ${claim?.recipientAddress ?? null}::varchar
-                  THEN u.req_id END AS req_id
-        FROM (
-          SELECT DISTINCT ON (p.payer_address, p.req_id)
-                 p.req_id, p.payer_address, p.recipient_address, p.amount, p.created_at
-            FROM payments p
-           WHERE p.payer_address IN (${Prisma.join(addresses)})
-             AND p.network = ${network}::"PaymentNetwork"
-             AND p.asset_address IS NOT DISTINCT FROM ${assetAddress}::varchar
-             AND p.status <> 'FAILED'
-             AND p.created_at >= ${monthStart}
-             AND NOT EXISTS (
-                   SELECT 1 FROM spend_authorizations a
-                    WHERE a.organization_id = ${orgId}
-                      AND a.req_id = p.req_id
-                      AND a.network = ${network}::"PaymentNetwork"
-                      AND a.asset_address IS NOT DISTINCT FROM ${assetAddress}::varchar
-                      AND a.committed_at >= ${monthStart}
-                      AND (a.status = 'CONSUMED'
-                           OR (a.status IN ('RESERVED', 'PENDING_APPROVAL')
-                               AND a.expires_at > ${now}))
-                      AND ${coversPaymentSql()})
-           ORDER BY p.payer_address, p.req_id, p.created_at, p.id
-        ) u
-       GROUP BY 1, 2, 4
-    `;
-
-  const [month, today, wallets, agents] = await Promise.all([
-    counted(monthStart),
-    counted(dayStart),
-    db.wallet.findMany({
-      where: { organizationId: orgId, network },
-      select: { address: true },
-    }),
-    agentIds.length > 0
-      ? db.agent.findMany({
-          where: { id: { in: agentIds }, organizationId: orgId },
-          select: {
-            id: true,
-            payerWallet: { select: { address: true, network: true } },
-          },
-        })
-      : Promise.resolve([]),
-  ]);
-
-  const addresses = [...new Set(wallets.map((wallet) => wallet.address))];
-  const unmatched =
-    addresses.length > 0 ? await unmatchedPayments(addresses) : [];
-
-  const todays = new Map(
-    today.map((row) => [groupKey(row), toUnits(row._sum.amount ?? 0)]),
-  );
-  const authorizations = month.flatMap((row): UsageAuthorization[] => {
-    const base = {
-      reqId: null,
-      status: row.status,
-      expiresAt: COUNTED_FOREVER,
-      projectId: row.projectId,
-      agentId: row.agentId,
-      apiKeyId: row.apiKeyId,
-    };
-    const key = groupKey(row);
-    const day = todays.get(key) ?? 0n;
-    const earlier = toUnits(row._sum.amount ?? 0) - day;
-    return [
-      { ...base, id: `today:${key}`, amount: day, createdAt: dayStart },
-      { ...base, id: `month:${key}`, amount: earlier, createdAt: monthStart },
-    ].filter((entry) => entry.amount > 0n);
-  });
-
-  return {
-    authorizations,
-    payments: unmatched.map(
-      (row, index): UsagePayment => ({
-        reqId: row.req_id ?? `unmatched:${index}`,
-        amount: toUnits(row.amount),
-        createdAt: row.today ? dayStart : monthStart,
-        payerAddress: row.payer_address,
-      }),
-    ),
-    agentWallets: Object.fromEntries(
-      agents.map((agent) => [
-        agent.id,
-        agent.payerWallet && agent.payerWallet.network === network
-          ? [agent.payerWallet.address]
-          : [],
-      ]),
-    ),
-  };
-};
 
 export const findPayerWallet = (
   orgId: string,
@@ -461,27 +300,31 @@ export const isReqIdConflict = (error: unknown): boolean => {
 };
 
 export const expireReservation = (
-  db: Pick<Db, "spendAuthorization">,
+  db: Db,
   id: string,
   now: Date,
   scope: Prisma.SpendAuthorizationWhereInput,
 ) =>
-  db.spendAuthorization.updateMany({
-    where: { ...scope, id, status: "RESERVED", expiresAt: { lte: now } },
-    data: { status: "EXPIRED" },
-  });
+  trackChange(db, id, () =>
+    db.spendAuthorization.updateMany({
+      where: { ...scope, id, status: "RESERVED", expiresAt: { lte: now } },
+      data: { status: "EXPIRED" },
+    }),
+  );
 
 export const transitionAuthorization = (
-  db: Pick<Db, "spendAuthorization">,
+  db: Db,
   id: string,
   from: SpendAuthorizationStatus[],
   data: Prisma.SpendAuthorizationUncheckedUpdateManyInput,
   scope: Prisma.SpendAuthorizationWhereInput,
 ) =>
-  db.spendAuthorization.updateMany({
-    where: { ...scope, id, status: { in: from } },
-    data,
-  });
+  trackChange(db, id, () =>
+    db.spendAuthorization.updateMany({
+      where: { ...scope, id, status: { in: from } },
+      data,
+    }),
+  );
 
 export const findPendingApprovals = async (
   orgId: string,
@@ -636,6 +479,25 @@ export const ownersOfPayerWallet = async (
     select: { organizationId: true },
   });
   return [...new Set(rows.map((row) => row.organizationId))].sort();
+};
+
+export const countingOrgsOfPayment = async (
+  db: Pick<Db, "wallet" | "spendUsagePayment">,
+  payment: { id: string; payerAddress: string; network: PaymentNetwork },
+): Promise<string[]> => {
+  const [wallets, entries] = await Promise.all([
+    db.wallet.findMany({
+      where: { address: payment.payerAddress, network: payment.network },
+      select: { organizationId: true },
+    }),
+    db.spendUsagePayment.findMany({
+      where: { paymentId: payment.id },
+      select: { organizationId: true },
+    }),
+  ]);
+  return [
+    ...new Set([...wallets, ...entries].map((row) => row.organizationId)),
+  ].sort();
 };
 
 export const RECONCILE_MAX_ATTEMPTS = 8;

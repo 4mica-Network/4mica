@@ -5,13 +5,12 @@ import {
   type SpendingPolicyMode,
   type SpendingPolicyScope,
 } from "@4mica/db";
-import { usageOf } from "@controllers/spend/engine";
 import {
   ENGINE_POLICY_SELECT,
-  loadUsage,
   lockPolicyChanges,
   toEnginePolicy,
 } from "@controllers/spend/repository";
+import { readUsage } from "@controllers/spend/usage";
 import { optionalAmountText } from "@utils/amount";
 import { fromUnits } from "@utils/units";
 
@@ -78,23 +77,21 @@ export const usageForPolicies = async (
   for (const group of groups.values()) {
     const first = group[0] as PolicyRow;
     const network = first.network as PaymentNetwork;
-    const data = await loadUsage(
+    const usage = await readUsage(
       prisma,
       orgId,
       network,
       first.assetAddress,
-      group.flatMap((row) =>
-        row.scope === "AGENT" && row.agentId ? [row.agentId] : [],
-      ),
+      group.map(toEnginePolicy),
       now,
     );
     for (const row of group) {
-      const usage = usageOf(toEnginePolicy(row), data, now);
+      const spent = usage(toEnginePolicy(row));
       result.set(row.id, {
         asset: { network, assetAddress: row.assetAddress },
-        spentToday: fromUnits(usage.day),
-        spentThisMonth: fromUnits(usage.month),
-        reserved: fromUnits(usage.reserved),
+        spentToday: fromUnits(spent.day),
+        spentThisMonth: fromUnits(spent.month),
+        reserved: fromUnits(spent.reserved),
       });
     }
   }

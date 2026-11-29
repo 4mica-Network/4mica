@@ -7,7 +7,7 @@ type Where = Record<string, unknown>;
 const compare = (value: unknown, op: string, arg: unknown): boolean => {
   switch (op) {
     case "in":
-      return (arg as unknown[]).includes(value);
+      return (arg as unknown[]).some((entry) => same(entry, value));
     case "notIn":
       return !(arg as unknown[]).includes(value);
     case "not":
@@ -43,6 +43,15 @@ export const matches = (row: Row, where: Where = {}): boolean =>
     if (key === "AND") {
       return (condition as Where[]).every((entry) => matches(row, entry));
     }
+    if (
+      key.includes("_") &&
+      !(key in row) &&
+      condition !== null &&
+      typeof condition === "object" &&
+      !(condition instanceof Date)
+    ) {
+      return matches(row, condition as Where);
+    }
     const value = row[key] ?? null;
     if (
       condition !== null &&
@@ -55,6 +64,25 @@ export const matches = (row: Row, where: Where = {}): boolean =>
     }
     return same(value, condition);
   });
+
+const applyData = (row: Row, data: Row) => {
+  for (const [key, value] of Object.entries(data)) {
+    if (
+      value !== null &&
+      typeof value === "object" &&
+      !(value instanceof Date) &&
+      "increment" in value
+    ) {
+      row[key] = fromUnits(
+        toUnits((row[key] ?? "0") as string) +
+          toUnits((value as { increment: string }).increment),
+      );
+    } else {
+      row[key] = value;
+    }
+  }
+  row.updatedAt = new Date();
+};
 
 export interface MemoryTable<T extends Row> {
   rows: T[];
@@ -72,6 +100,13 @@ export interface MemoryTable<T extends Row> {
     where?: Where;
     data: Partial<T>;
   }) => Promise<{ count: number }>;
+  upsert: (args: {
+    where: Where;
+    create: Partial<T>;
+    update: Row;
+  }) => Promise<T>;
+  deleteMany: (args?: { where?: Where }) => Promise<{ count: number }>;
+  count: (args?: { where?: Where }) => Promise<number>;
   groupBy: (args: {
     by: string[];
     where?: Where;
@@ -164,16 +199,34 @@ export const memoryTable = <T extends Row>(
       if (!row) {
         throw Object.assign(new Error("Record not found"), { code: "P2025" });
       }
-      Object.assign(row, data, { updatedAt: new Date() });
+      applyData(row, data);
       return decorate({ ...row });
     },
     updateMany: async ({ where, data }) => {
       const hit = rows.filter((row) => matches(row, where));
       for (const row of hit) {
-        Object.assign(row, data, { updatedAt: new Date() });
+        applyData(row, data);
       }
       return { count: hit.length };
     },
+    upsert: async ({ where, create, update }) => {
+      const row = rows.find((entry) => matches(entry, where));
+      if (row) {
+        applyData(row, update);
+        return decorate({ ...row });
+      }
+      const created = build(create);
+      rows.push(created);
+      return decorate({ ...created });
+    },
+    deleteMany: async (args = {}) => {
+      const keep = rows.filter((row) => !matches(row, args.where));
+      const count = rows.length - keep.length;
+      rows.splice(0, rows.length, ...keep);
+      return { count };
+    },
+    count: async (args = {}) =>
+      rows.filter((row) => matches(row, args.where)).length,
     groupBy: async ({ by, where, _sum }) => {
       const groups = new Map<string, Row>();
       for (const row of rows.filter((entry) => matches(entry, where))) {

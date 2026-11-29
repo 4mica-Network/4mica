@@ -442,28 +442,29 @@ describe("POST /v1/spend/authorize", () => {
     ).toBe("daily_limit");
   });
 
-  it("sums usage in the database instead of loading the month's rows", async () => {
+  it("reads usage from the counters instead of scanning past rows", async () => {
     h.db.spendingPolicy.seed(orgPolicy({ dailyLimit: "100" }));
     h.db.spendAuthorization.seed(authRow({ status: "CONSUMED", amount: "50" }));
-    const rows = [
-      vi.spyOn(h.db.spendAuthorization, "findMany"),
-      vi.spyOn(h.db.payment, "findMany"),
-    ];
     const groupBy = vi.spyOn(h.db.spendAuthorization, "groupBy");
+    const payments = vi.spyOn(h.db.payment, "findMany");
+    const rows = vi.spyOn(h.db.spendAuthorization, "findMany");
+    const counters = vi.spyOn(h.db.spendUsageCounter, "findMany");
 
-    expect((await post("/v1/spend/authorize", body())).json().status).toBe(
-      "RESERVED",
-    );
-    for (const spy of rows) {
-      expect(spy).not.toHaveBeenCalled();
+    expect(
+      (await post("/v1/spend/authorize", body({ amount: "60" }))).json(),
+    ).toMatchObject({ status: "DENIED", deniedReason: "daily_limit" });
+    expect(groupBy).not.toHaveBeenCalled();
+    expect(payments).not.toHaveBeenCalled();
+    expect(counters).toHaveBeenCalled();
+    for (const [args] of rows.mock.calls) {
+      expect(args?.where).toMatchObject({
+        status: { in: ["RESERVED", "PENDING_APPROVAL"] },
+        expiresAt: { lte: NOW },
+      });
+    }
+    for (const spy of [groupBy, payments, rows, counters]) {
       spy.mockRestore();
     }
-    expect(groupBy).toHaveBeenCalledTimes(2);
-    expect(groupBy.mock.calls[0]?.[0]).toMatchObject({
-      by: ["projectId", "agentId", "apiKeyId", "status"],
-      _sum: { amount: true },
-    });
-    groupBy.mockRestore();
   });
 
   it("lets the new authorization cover an earlier unmatched payment with its reqId when checking budgets", async () => {

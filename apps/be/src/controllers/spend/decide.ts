@@ -26,7 +26,6 @@ import {
   policyApplies,
   RESERVATION_MS,
   type SpendSubject,
-  type UsageData,
 } from "./engine";
 import {
   LINKABLE_STATUSES,
@@ -42,6 +41,7 @@ import {
   approvalTtlHours,
   cancelPendingApproval,
   claimReconciliation,
+  countingOrgsOfPayment,
   expirePendingApproval,
   expireReservation,
   findAuthorization,
@@ -50,7 +50,6 @@ import {
   hasEnforcingPolicy,
   isReqIdConflict,
   loadPolicies,
-  loadUsage,
   lockApprovalRequest,
   lockPolicyReads,
   lockSpend,
@@ -62,8 +61,16 @@ import {
   runInTransaction,
   settlementCandidates,
   transitionAuthorization,
-  type UsageOptions,
 } from "./repository";
+import {
+  COUNTED_SELECT,
+  type CountedAuthorization,
+  findStale,
+  readUsage,
+  recountPayment,
+  syncAuthorization,
+  trackChange,
+} from "./usage";
 
 type Db = Prisma.TransactionClient;
 
@@ -92,28 +99,63 @@ const money = (
 const networkLabel = (network: PaymentNetwork) =>
   PAYMENT_NETWORKS[network].label;
 
-const usageFor = async (
+const usageFor = (
   tx: Db,
   orgId: string,
   network: PaymentNetwork,
   assetAddress: string | null,
   policies: EnginePolicy[],
   now: Date,
-  options: UsageOptions = {},
-): Promise<UsageData> =>
-  policies.some((policy) => policy.network !== null)
-    ? loadUsage(
-        tx,
+  exclude: CountedAuthorization | null = null,
+) => readUsage(tx, orgId, network, assetAddress, policies, now, exclude);
+
+const STALE_BATCH = 100;
+
+const sweepStale = async (
+  tx: Db,
+  orgId: string,
+  network: PaymentNetwork,
+  assetAddress: string | null,
+  now: Date,
+) => {
+  for (const row of await findStale(
+    tx,
+    orgId,
+    network,
+    assetAddress,
+    now,
+    STALE_BATCH,
+  )) {
+    if (row.status === "RESERVED") {
+      await expireReservation(tx, row.id, now, { organizationId: orgId });
+      continue;
+    }
+    const { count } = await transitionAuthorization(
+      tx,
+      row.id,
+      ["PENDING_APPROVAL"],
+      { status: "DENIED", deniedReason: "approval_expired" },
+      { organizationId: orgId, expiresAt: { lte: now } },
+    );
+    if (count > 0) {
+      const denied = await findAuthorization(tx, row.id, {
+        organizationId: orgId,
+      });
+      await writeAudit(tx, {
         orgId,
-        network,
-        assetAddress,
-        policies
-          .filter((policy) => policy.scope === "AGENT" && policy.agentId)
-          .map((policy) => policy.agentId as string),
-        now,
-        options,
-      )
-    : { authorizations: [], payments: [], agentWallets: {} };
+        projectId: denied?.projectId ?? null,
+        actorApiKeyId: denied?.apiKeyId ?? null,
+        action: "spend.denied",
+        targetType: "spend_authorization",
+        targetId: row.id,
+        metadata: {
+          reason: "approval_expired",
+          approvalRequestId: denied?.approvalRequestId ?? null,
+        },
+      });
+    }
+  }
+};
 
 const budgetAlerts = (
   orgId: string,
@@ -237,6 +279,7 @@ const decideSpend = async (
     const policies = (
       await loadPolicies(tx, input.orgId, input.network, input.assetAddress)
     ).filter((policy) => policyApplies(policy, subject));
+    await sweepStale(tx, input.orgId, input.network, input.assetAddress, now);
     const usage = await usageFor(
       tx,
       input.orgId,
@@ -244,15 +287,6 @@ const decideSpend = async (
       input.assetAddress,
       policies,
       now,
-      {
-        claim: input.reqId
-          ? {
-              reqId: input.reqId,
-              payerAddress: input.payerAddress,
-              recipientAddress: input.recipientAddress,
-            }
-          : null,
-      },
     );
     const decision = evaluate(subject, policies, usage, now);
 
@@ -423,19 +457,24 @@ const decideSpend = async (
     }
 
     if (decision.kind !== "deny") {
-      usage.authorizations.push({
-        id,
-        reqId: input.reqId,
-        status: decision.kind === "approval" ? "PENDING_APPROVAL" : "RESERVED",
-        amount: subject.amount,
-        createdAt: now,
-        expiresAt: new Date(now.getTime() + RESERVATION_MS),
-        projectId: input.projectId,
-        agentId: input.agentId,
-        apiKeyId: input.apiKeyId,
-      });
+      await syncAuthorization(
+        tx,
+        null,
+        await tx.spendAuthorization.findUnique({
+          where: { id },
+          select: COUNTED_SELECT,
+        }),
+      );
+      const after = await usageFor(
+        tx,
+        input.orgId,
+        input.network,
+        input.assetAddress,
+        policies,
+        now,
+      );
       alerts.push(
-        ...budgetAlerts(input.orgId, budgetCrossings(policies, usage, now)),
+        ...budgetAlerts(input.orgId, budgetCrossings(policies, after, now)),
       );
     }
 
@@ -494,6 +533,7 @@ const reviewApproval = async (
 ): Promise<void> => {
   await lockPolicyReads(tx, row.organizationId);
   await lockSpend(tx, row.organizationId, row.network, row.assetAddress);
+  await sweepStale(tx, row.organizationId, row.network, row.assetAddress, now);
   const current = await findAuthorization(tx, row.id, scope);
   if (current?.status !== "PENDING_APPROVAL") {
     return;
@@ -517,7 +557,7 @@ const reviewApproval = async (
     current.assetAddress,
     policies,
     now,
-    { excludeId: current.id },
+    current,
   );
   const decision = evaluate(subject, policies, usage, now);
   const move = (data: Prisma.SpendAuthorizationUncheckedUpdateManyInput) =>
@@ -626,6 +666,10 @@ export const resolvePendingAuthorization = async (
   const move = (data: Prisma.SpendAuthorizationUncheckedUpdateManyInput) =>
     transitionAuthorization(tx, row.id, ["PENDING_APPROVAL"], data, scope);
 
+  if (status !== "APPROVED") {
+    await lockSpend(tx, row.organizationId, row.network, row.assetAddress);
+  }
+
   if (status === "CANCELLED") {
     await move({ status: "RELEASED" });
     return;
@@ -710,6 +754,7 @@ export const refreshAuthorization = async (
     }
 
     if (row.status === "RESERVED" && row.expiresAt <= now) {
+      await lockSpend(tx, row.organizationId, row.network, row.assetAddress);
       await expireReservation(tx, row.id, now, scope);
       return findAuthorization(tx, id, scope);
     }
@@ -853,6 +898,15 @@ export const releaseAuthorization = async (
 
   const scope = ownedBy(owner);
   return runInTransaction(async (tx): Promise<TransitionOutcome> => {
+    if (current.approvalRequestId) {
+      await lockApprovalRequest(tx, current.approvalRequestId);
+    }
+    await lockSpend(
+      tx,
+      current.organizationId,
+      current.network,
+      current.assetAddress,
+    );
     const { count } = await transitionAuthorization(
       tx,
       id,
@@ -933,6 +987,18 @@ const settlementAudit = (
     },
   });
 
+const link = async (
+  tx: Db,
+  authorization: AuthorizationRow,
+  payment: MatchablePayment,
+  now: Date,
+): Promise<boolean> =>
+  (
+    await trackChange(tx, authorization.id, async () => ({
+      count: (await linkPayment(tx, authorization, payment, now)) ? 1 : 0,
+    }))
+  ).count > 0;
+
 const settleWithReportedPayment = async (
   tx: Db,
   authorization: AuthorizationRow,
@@ -942,7 +1008,7 @@ const settleWithReportedPayment = async (
     return null;
   }
   for (const payment of await findReportedPayments(tx, authorization)) {
-    if (await linkPayment(tx, authorization, payment, now)) {
+    if (await link(tx, authorization, payment, now)) {
       await settlementAudit(tx, authorization, payment);
       return payment;
     }
@@ -994,7 +1060,7 @@ const reconcileForOrg = async (
   const alerts: AlertInput[] = [];
 
   if (candidate && reason === null) {
-    if (await linkPayment(tx, candidate, payment, now)) {
+    if (await link(tx, candidate, payment, now)) {
       await settlementAudit(tx, candidate, payment);
     }
   } else if (reason !== null) {
@@ -1044,6 +1110,7 @@ const reconcileForOrg = async (
     }
   }
 
+  await recountPayment(tx, orgId, payment);
   const policies = await loadPolicies(
     tx,
     orgId,
@@ -1081,14 +1148,22 @@ export const reconcileReportedPayment = async (
         return null;
       }
       const done: [string, AlertRow[]][] = [];
-      if (payment.status !== "FAILED") {
-        for (const orgId of await ownersOfPayerWallet(
-          tx,
-          payment.payerAddress,
-          payment.network,
-        )) {
+      const owners =
+        payment.status === "FAILED"
+          ? []
+          : await ownersOfPayerWallet(
+              tx,
+              payment.payerAddress,
+              payment.network,
+            );
+      const counting = await countingOrgsOfPayment(tx, payment);
+      for (const orgId of [...new Set([...owners, ...counting])].sort()) {
+        if (owners.includes(orgId)) {
           done.push([orgId, await reconcileForOrg(tx, orgId, payment, now)]);
+          continue;
         }
+        await lockSpend(tx, orgId, payment.network, payment.assetAddress);
+        await recountPayment(tx, orgId, payment);
       }
       await markReconciled(tx, payment.id, now);
       return done;

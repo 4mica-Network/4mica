@@ -17,7 +17,9 @@ process.env.UNSUBSCRIBE_SECRET ??= "bench-unsubscribe-secret-at-least-32-chars";
 
 const { Prisma, prisma } = await import("@4mica/db");
 const { authorizeSpend } = await import("@controllers/spend/decide");
-const { coversPaymentSql } = await import("@controllers/spend/matching");
+const { unitsForMonth, verifyUnit } = await import(
+  "@jobs/spend-usage/repository"
+);
 
 const sizes = (process.env.BENCH_SIZES ?? "1000,10000,100000")
   .split(",")
@@ -134,6 +136,15 @@ const report = async (size: number) => {
   console.log(
     `size=${size} seeded in ${((performance.now() - started) / 1000).toFixed(1)}s`,
   );
+  const rebuildStarted = performance.now();
+  let drifted = 0;
+  for (const unit of await unitsForMonth(monthStart, org.id)) {
+    const result = await verifyUnit(unit, { repair: true });
+    drifted += result.counters.length;
+  }
+  console.log(
+    `  rebuilt ${drifted} counters from the ledger in ${((performance.now() - rebuildStarted) / 1000).toFixed(1)}s`,
+  );
 
   const timings: number[] = [];
   for (let index = 0; index < calls; index++) {
@@ -169,48 +180,19 @@ const report = async (size: number) => {
     Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()),
   );
   await explain(
-    "row-loading authorizations (before)",
-    Prisma.sql`SELECT id, req_id, status, amount, created_at, expires_at, project_id, agent_id, api_key_id
-      FROM spend_authorizations
-     WHERE organization_id = ${org.id} AND network = 'BASE_SEPOLIA' AND asset_address = ${USDC}
-       AND status IN ('CONSUMED','RESERVED','PENDING_APPROVAL') AND created_at >= ${monthStart}`,
-  );
-  await explain(
-    "row-loading payments (before)",
-    Prisma.sql`SELECT req_id, amount, created_at, payer_address FROM payments
-     WHERE payer_address IN (${PAYER}) AND network = 'BASE_SEPOLIA' AND asset_address = ${USDC}
-       AND status <> 'FAILED' AND created_at >= ${monthStart}`,
-  );
-  await explain(
-    "authorization aggregate (after)",
-    Prisma.sql`SELECT project_id, agent_id, api_key_id, status, SUM(amount) AS amount
-       FROM spend_authorizations
+    "counter read",
+    Prisma.sql`SELECT scope, scope_id, period, period_start, amount, reserved
+       FROM spend_usage_counters
       WHERE organization_id = ${org.id} AND network = 'BASE_SEPOLIA'
-        AND asset_address = ${USDC} AND created_at >= ${monthStart}
-        AND (status = 'CONSUMED' OR (status IN ('RESERVED','PENDING_APPROVAL') AND expires_at > ${now}))
-      GROUP BY 1, 2, 3, 4`,
+        AND asset_key = ${USDC} AND period_start IN (${dayStart}, ${monthStart})
+        AND scope = 'ORGANIZATION' AND scope_id = ${org.id}`,
   );
   await explain(
-    "unmatched payment aggregate (after)",
-    Prisma.sql`SELECT u.payer_address, u.created_at >= ${dayStart} AS today, SUM(u.amount) AS amount,
-            CASE WHEN u.req_id = ${null}::varchar THEN u.req_id END AS req_id
-       FROM (
-         SELECT DISTINCT ON (p.payer_address, p.req_id)
-                p.req_id, p.payer_address, p.recipient_address, p.amount, p.created_at
-           FROM payments p
-          WHERE p.payer_address IN (${PAYER})
-            AND p.network = 'BASE_SEPOLIA' AND p.asset_address IS NOT DISTINCT FROM ${USDC}
-            AND p.status <> 'FAILED' AND p.created_at >= ${monthStart}
-            AND NOT EXISTS (
-              SELECT 1 FROM spend_authorizations a
-               WHERE a.organization_id = ${org.id} AND a.req_id = p.req_id
-                 AND a.network = 'BASE_SEPOLIA' AND a.asset_address IS NOT DISTINCT FROM ${USDC}
-                 AND a.created_at >= ${monthStart}
-                 AND (a.status = 'CONSUMED' OR (a.status IN ('RESERVED','PENDING_APPROVAL') AND a.expires_at > ${now}))
-                 AND ${coversPaymentSql()})
-          ORDER BY p.payer_address, p.req_id, p.created_at, p.id
-       ) u
-      GROUP BY 1, 2, 4`,
+    "expired reservations",
+    Prisma.sql`SELECT id FROM spend_authorizations
+      WHERE organization_id = ${org.id} AND network = 'BASE_SEPOLIA'
+        AND asset_address = ${USDC}
+        AND status IN ('RESERVED', 'PENDING_APPROVAL') AND expires_at <= ${now}`,
   );
 
   await prisma.$transaction(

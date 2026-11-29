@@ -21,6 +21,7 @@ import {
   startReconciliation,
   stopReconciliation,
 } from "./jobs/reconciliation/index";
+import { startSpendUsage, stopSpendUsage } from "./jobs/spend-usage/index";
 import { installShutdownHandlers, isAcceptingTraffic } from "./lifecycle/index";
 import { appLogger } from "./logger/index";
 import { genReqId, installHttpHardening } from "./plugins/http-hardening";
@@ -100,6 +101,8 @@ export const initApp = async (
   app.addHook("onClose", stopAuditStreams);
 
   app.addHook("onClose", stopReconciliation);
+
+  app.addHook("onClose", stopSpendUsage);
 
   app.addHook("onClose", closeCoreClient);
 
@@ -280,6 +283,7 @@ export const runServer = async (): Promise<FastifyInstance> => {
   await startAuditRetention();
   await startAuditStreams();
   await startReconciliation();
+  await startSpendUsage();
 
   return app;
 };

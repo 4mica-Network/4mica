@@ -1,8 +1,3 @@
-import type {
-  MatchableAuthorization,
-  MatchablePayment,
-} from "@controllers/spend/matching";
-import { fromUnits, toUnits } from "@utils/units";
 import { vi } from "vitest";
 import { memoryTable } from "./memory-table";
 import { tenancyMocks, visibilityRows } from "./tenancy";
@@ -111,6 +106,14 @@ export const createSpendDb = () => {
     financeRecipientIds: [],
   }));
 
+  const spendUsageCounter = memoryTable<Row>(() => ({
+    amount: "0",
+    reserved: "0",
+  }));
+  const spendUsagePayment = memoryTable<Row>(() => ({}));
+  const findCounters = spendUsageCounter.findMany;
+  let depth = 0;
+
   const tenancy = tenancyMocks();
   const membership = { ...tenancy.membership, findMany: vi.fn() };
   const apiKey = {
@@ -129,106 +132,9 @@ export const createSpendDb = () => {
   const project = tenancy.project;
   const $executeRaw = vi.fn(async () => 0);
 
-  const unmatchedPayments = async (values: unknown[]) => {
-    const { coversPayment } = await import("@controllers/spend/matching");
-    const [
-      dayStart,
-      claimReqId,
-      claimPayer,
-      claimRecipient,
-      list,
-      network,
-      assetAddress,
-      monthStart,
-      orgId,
-      ,
-      ,
-      ,
-      now,
-    ] = values as [
-      Date,
-      string | null,
-      string | null,
-      string | null,
-      { values: string[] },
-      string,
-      string | null,
-      Date,
-      string,
-      unknown,
-      unknown,
-      Date,
-      Date,
-    ];
-    const addresses: unknown[] = list.values;
-    const counted = (row: Row) =>
-      row.organizationId === orgId &&
-      (row.committedAt as Date) >= monthStart &&
-      (row.status === "CONSUMED" ||
-        ((row.status === "RESERVED" || row.status === "PENDING_APPROVAL") &&
-          (row.expiresAt as Date) > now));
-    const covered = (payment: Row) =>
-      spendAuthorization.rows.some((row) => {
-        if (!counted(row)) {
-          return false;
-        }
-        const authorization = {
-          ...row,
-          assetAddress: row.assetAddress ?? null,
-          authorizedAmount: row.authorizedAmount ?? null,
-          paymentId: row.paymentId ?? null,
-        } as unknown as MatchableAuthorization;
-        const reported = {
-          ...payment,
-          assetAddress: payment.assetAddress ?? null,
-        } as unknown as MatchablePayment;
-        return coversPayment(authorization, reported);
-      });
-    const first = new Map<string, Row>();
-    for (const row of payment.rows
-      .filter(
-        (entry) =>
-          addresses.includes(entry.payerAddress) &&
-          entry.network === network &&
-          (entry.assetAddress ?? null) === assetAddress &&
-          entry.status !== "FAILED" &&
-          (entry.createdAt as Date) >= monthStart &&
-          !covered(entry),
-      )
-      .sort(
-        (a, b) =>
-          (a.createdAt as Date).getTime() - (b.createdAt as Date).getTime(),
-      )) {
-      const identity = `${row.payerAddress}|${row.reqId}`;
-      if (!first.has(identity)) {
-        first.set(identity, row);
-      }
-    }
-    const totals = new Map<string, bigint>();
-    for (const row of first.values()) {
-      const claimed =
-        row.reqId === claimReqId &&
-        row.payerAddress === claimPayer &&
-        row.recipientAddress === claimRecipient;
-      const key = `${row.payerAddress}|${(row.createdAt as Date) >= dayStart}|${claimed ? row.reqId : ""}`;
-      totals.set(key, (totals.get(key) ?? 0n) + toUnits(row.amount as string));
-    }
-    return [...totals].map(([key, total]) => {
-      const [payerAddress, today, matched] = key.split("|");
-      return {
-        req_id: matched || null,
-        payer_address: payerAddress,
-        today: today === "true",
-        amount: fromUnits(total),
-      };
-    });
-  };
-
   const $queryRaw = vi.fn(
     async (strings: TemplateStringsArray, ...values: unknown[]) =>
-      strings.join("?").includes("FROM payments p")
-        ? unmatchedPayments(values)
-        : ((await visibilityRows(tenancy, strings, values)) ?? []),
+      (await visibilityRows(tenancy, strings, values)) ?? [],
   );
 
   const prisma: Record<string, unknown> = {
@@ -236,6 +142,8 @@ export const createSpendDb = () => {
     approvalDecision,
     spendAuthorization,
     spendingPolicy,
+    spendUsageCounter,
+    spendUsagePayment,
     financialAlert,
     wallet,
     agent,
@@ -251,13 +159,70 @@ export const createSpendDb = () => {
     $executeRaw,
     $queryRaw,
   };
-  prisma.$transaction = vi.fn(async (work: unknown) =>
-    typeof work === "function"
-      ? (work as (tx: unknown) => unknown)(prisma)
-      : Promise.all(work as Promise<unknown>[]),
-  );
+  const rebuildUsage = async () => {
+    const { HOLDING_STATUSES, recountPayment, syncAuthorization } =
+      await import("@controllers/spend/usage");
+    spendUsageCounter.rows.length = 0;
+    spendUsagePayment.rows.length = 0;
+    const db = prisma as never;
+    for (const row of spendAuthorization.rows) {
+      if (HOLDING_STATUSES.includes(row.status as never)) {
+        await syncAuthorization(db, null, {
+          ...row,
+          agentId: row.agentId ?? null,
+          apiKeyId: row.apiKeyId ?? null,
+          issuedByKeyId: row.issuedByKeyId ?? null,
+          assetAddress: row.assetAddress ?? null,
+          reqId: row.reqId ?? null,
+          authorizedAmount: row.authorizedAmount ?? null,
+          paymentId: row.paymentId ?? null,
+        } as never);
+      }
+    }
+    for (const entry of payment.rows) {
+      for (const owner of wallet.rows.filter(
+        (candidate) =>
+          candidate.address === entry.payerAddress &&
+          candidate.network === entry.network,
+      )) {
+        await recountPayment(db, owner.organizationId as string, {
+          network: entry.network as never,
+          assetAddress: (entry.assetAddress ?? null) as string | null,
+          payerAddress: entry.payerAddress as string,
+          reqId: entry.reqId as string,
+        });
+      }
+    }
+  };
+  spendUsageCounter.findMany = async (args) => {
+    if (depth === 0) {
+      depth++;
+      try {
+        await rebuildUsage();
+      } finally {
+        depth--;
+      }
+    }
+    return findCounters(args);
+  };
+  prisma.$transaction = vi.fn(async (work: unknown) => {
+    if (typeof work !== "function") {
+      return Promise.all(work as Promise<unknown>[]);
+    }
+    if (depth === 0) {
+      await rebuildUsage();
+    }
+    depth++;
+    try {
+      return await (work as (tx: unknown) => unknown)(prisma);
+    } finally {
+      depth--;
+    }
+  });
 
   const tables = [
+    spendUsageCounter,
+    spendUsagePayment,
     approvalRequest,
     approvalDecision,
     spendAuthorization,
@@ -271,6 +236,8 @@ export const createSpendDb = () => {
 
   return {
     prisma,
+    spendUsageCounter,
+    spendUsagePayment,
     approvalRequest,
     approvalDecision,
     spendAuthorization,
