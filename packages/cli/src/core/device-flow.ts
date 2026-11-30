@@ -133,12 +133,6 @@ const expired = () =>
     suggestions: ["run `4mica auth login` again for a new code"],
   });
 
-/**
- * The last request may have redeemed the code and lost the answer, or been
- * cut off at the deadline while the platform was redeeming it. The platform
- * still tells a used code (invalid_grant) from an expired one, so ask once
- * more before saying the code expired.
- */
 async function settle(platform: Platform, deviceCode: string): Promise<string> {
   const response = await request(platform, "/v1/cli/device/token", {
     method: "POST",

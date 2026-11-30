@@ -12,10 +12,6 @@ import {
   vi,
 } from "vitest";
 
-/**
- * The macOS `security` tool, kept in memory: these tests drive the keychain
- * code on every platform without touching a real keychain.
- */
 const keychain = vi.hoisted(() => ({
   items: new Map<string, string>(),
   locked: false,

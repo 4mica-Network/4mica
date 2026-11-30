@@ -69,8 +69,6 @@ export default class AuthLogout extends PlatformCommand {
                 found.session.kind,
                 flags.revoke,
               );
-        // Forgetting a token the platform did not revoke would leave it
-        // valid with nothing pointing at it, so keep it for another try.
         if (result === "unreachable" && !flags.forget) {
           throw notRevoked(platform);
         }

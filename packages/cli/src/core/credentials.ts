@@ -64,11 +64,6 @@ const digest = (text: string) =>
 export const credentialsFile = (configDir: string, origin: string) =>
   join(credentialsDir(configDir), `${digest(origin)}.json`);
 
-/**
- * The keychain is shared by every config dir on the machine, so its entry is
- * named for the config dir as well as the platform: a sign-in made with
- * another XDG_CONFIG_HOME must neither overwrite nor delete this one.
- */
 export const keychainAccount = (configDir: string, origin: string) =>
   `${origin}#${digest(resolve(configDir))}`;
 
@@ -183,7 +178,6 @@ function systemKeychain(): Keychain | undefined {
   return undefined;
 }
 
-/** Where a token may be kept now; FOURMICA_CREDENTIAL_STORE=file says nowhere. */
 const keychainFor = (env: Env): Keychain | undefined =>
   env.FOURMICA_CREDENTIAL_STORE === "file" ? undefined : systemKeychain();
 
@@ -284,10 +278,6 @@ async function isStale(path: string): Promise<LockOwner | false> {
   return quiet ? owner : false;
 }
 
-/**
- * Takes the lock with its owner already in it. The file appears whole, so no
- * one ever reads a half-written lock and judges it abandoned.
- */
 async function tryAcquire(path: string, me: LockOwner): Promise<boolean> {
   const draft = `${path}.${me.id}.tmp`;
   await writeFile(draft, JSON.stringify(me), { mode: 0o600 });
@@ -302,20 +292,12 @@ async function tryAcquire(path: string, me: LockOwner): Promise<boolean> {
   }
 }
 
-/**
- * Removes an abandoned lock. Judging and removing are two steps, so two
- * commands breaking the same lock could otherwise have the slower remove the
- * lock the faster has since taken. Breakers take turns through a second lock
- * and judge again once they hold it; while one does, the lock can only go
- * away by being broken, so what it removes is what it judged.
- */
 async function breakStale(path: string): Promise<boolean> {
   const turn = `${path}.break`;
   try {
     await (await open(turn, "wx", 0o600)).close();
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
-    // A turn lasts a moment, so one that outlives that was left by a crash.
     const held = await stat(turn).catch(() => undefined);
     if (held && Date.now() - held.mtimeMs > LOCK_STALE_MS) {
       await rm(turn, { force: true });
@@ -403,8 +385,6 @@ export async function storedOrigins(configDir: string): Promise<string[]> {
   }
   const origins: string[] = [];
   for (const name of names.filter((n) => n.endsWith(".json"))) {
-    // Only a hint for "you are signed in elsewhere": a file that cannot be
-    // read is left for the command that uses it to report.
     const entry = (await readJson(join(credentialsDir(configDir), name)).catch(
       (error: Error) => {
         debug(`skipping ${name}: ${error.message}`);
@@ -455,11 +435,6 @@ export interface SaveOptions {
   env?: Env;
 }
 
-/**
- * Takes the token out of the system keychain, and says why if it is still
- * there. FOURMICA_CREDENTIAL_STORE only chooses where new tokens go, so a
- * token kept in the keychain before it was set is still cleared.
- */
 async function clearKeychain(
   configDir: string,
   origin: string,
@@ -528,9 +503,6 @@ export async function saveToken(
       ],
     });
   }
-  // The token is going to a file, so the keychain must not keep a token for
-  // this sign-in: the one saved before, or this one if the keychain took it
-  // after all. Nothing would point at it, and logout could not remove it.
   const before = await readEntry(configDir, origin).catch(() => undefined);
   const held = before?.storage === "keychain";
   const stuck =
@@ -553,7 +525,6 @@ export async function saveToken(
 }
 
 export interface RemoveOptions {
-  /** Forget the sign-in here even if its token cannot be taken out of the keychain. */
   forget?: boolean;
 }
 
