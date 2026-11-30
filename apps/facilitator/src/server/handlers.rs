@@ -1,3 +1,4 @@
+use alloy::primitives::Address;
 use axum::{
     Json, Router,
     extract::State,
@@ -6,19 +7,22 @@ use axum::{
 };
 use serde::Serialize;
 use tower_http::trace::TraceLayer;
-use tracing::{info, warn};
+use tracing::{debug, info, warn};
 
 use super::{
     model::{
-        ClaimRequest, ClaimResponse, DepositRequest, DepositResponse, PayRequest, PayResponse,
-        SettleRequest, SettleResponse, SupportedResponse, VerifyRequest, VerifyResponse,
-        WithdrawRequest, WithdrawResponse,
+        ClaimRequest, ClaimResponse, CycleClaim, DepositRequest, DepositResponse, PayRequest,
+        PayResponse, SettleRequest, SettleResponse, SupportedResponse, VerifyRequest,
+        VerifyResponse, WithdrawRequest, WithdrawResponse,
     },
     state::SharedState,
 };
-use crate::clearing::{self, ClaimError, ClaimTerms, PayError, PayTerms};
+use crate::clearing::{
+    self, ClaimError, ClaimTerms, ClearingActions, OpenCredit, PayError, PayTerms,
+};
 use crate::deposit::{self, DepositError, DepositIntent};
 use crate::error_code::{ErrorCode, Refusal};
+use crate::relayer::Relayer;
 use crate::withdraw::{self, WithdrawError, WithdrawIntent};
 
 pub(super) fn build_router(state: SharedState) -> Router {
@@ -226,14 +230,15 @@ async fn claim_handler(
 ) -> impl IntoResponse {
     match run_claim(&state, request).await {
         Ok(response) => {
-            info!(
-                tx_hash = response.transaction.as_deref().unwrap_or_default(),
-                creditor = response.creditor.as_deref().unwrap_or_default(),
-                cycle_id = response.cycle_id.as_deref().unwrap_or_default(),
-                amount = response.amount.as_deref().unwrap_or_default(),
-                network = response.network.as_deref().unwrap_or_default(),
-                "sponsored net-credit claim submitted"
-            );
+            if let Some(tx_hash) = response.transaction.as_deref() {
+                log_claim_submitted(
+                    tx_hash,
+                    response.creditor.as_deref().unwrap_or_default(),
+                    response.cycle_id.as_deref().unwrap_or_default(),
+                    response.amount.as_deref().unwrap_or_default(),
+                    response.network.as_deref().unwrap_or_default(),
+                );
+            }
             Json(response)
         }
         Err(err) => {
@@ -248,9 +253,83 @@ async fn run_claim(
     request: ClaimRequest,
 ) -> Result<ClaimResponse, ClaimError> {
     state.claim_guard().check_global()?;
+    if request.cycle_id.is_none() {
+        return claim_open_credits(state, &request).await;
+    }
     let (relayer, terms) = resolve_claim(state, &request).await?;
     let tx_hash = clearing::submit(relayer, state.claim_guard(), &terms).await?;
     Ok(ClaimResponse::success(tx_hash, relayer.network(), &terms))
+}
+
+const MAX_CYCLES_PER_CLAIM: usize = 20;
+
+async fn claim_open_credits(
+    state: &SharedState,
+    request: &ClaimRequest,
+) -> Result<ClaimResponse, ClaimError> {
+    let creditor = clearing::parse_creditor(&request.creditor)?;
+    let relayer = state.relayer_for(request.network.as_deref())?;
+    let actions = clearing_actions(state, relayer.network())?;
+
+    let mut claims = Vec::new();
+    for credit in actions
+        .open_credits(creditor)
+        .await?
+        .iter()
+        .take(MAX_CYCLES_PER_CLAIM)
+    {
+        match claim_open_credit(state, relayer, actions, credit, creditor).await {
+            Ok(claimed) => claims.push(claimed),
+            Err(err) => {
+                if err.blocked().is_some() {
+                    debug!(
+                        outcome = err.outcome().0,
+                        cycle_id = %credit.cycle_id_text,
+                        "open credit not claimed"
+                    );
+                } else {
+                    warn!(
+                        reason = %err,
+                        code = %err.code(),
+                        cycle_id = %credit.cycle_id_text,
+                        "claim of an open credit failed"
+                    );
+                }
+                claims.push(CycleClaim::failed(credit, &err));
+                if err.ends_sweep() {
+                    break;
+                }
+            }
+        }
+    }
+    Ok(ClaimResponse::swept(relayer.network(), creditor, claims))
+}
+
+async fn claim_open_credit(
+    state: &SharedState,
+    relayer: &Relayer,
+    actions: &ClearingActions,
+    credit: &OpenCredit,
+    creditor: Address,
+) -> Result<CycleClaim, ClaimError> {
+    let cycle_id = clearing::parse_cycle_id(&credit.cycle_id_text)?;
+    let terms = actions.claim_terms(cycle_id, creditor).await?;
+    let tx_hash = clearing::submit(relayer, state.claim_guard(), &terms).await?;
+    log_claim_submitted(
+        &format!("{tx_hash:#x}"),
+        &format!("{creditor:#x}"),
+        &format!("{:#x}", terms.cycle_id),
+        &terms.amount.to_string(),
+        relayer.network(),
+    );
+    Ok(CycleClaim::claimed(credit, tx_hash, &terms))
+}
+
+fn log_claim_submitted(tx_hash: &str, creditor: &str, cycle_id: &str, amount: &str, network: &str) {
+    info!(
+        tx_hash,
+        creditor, cycle_id, amount, network, "sponsored net-credit claim submitted"
+    );
 }
 
 /// Preflight for [`pay_handler`]. Runs every check without broadcasting, so a debtor can find out
@@ -329,14 +408,7 @@ async fn run_pay(state: &SharedState, request: PayRequest) -> Result<PayResponse
 async fn resolve_pay(
     state: &SharedState,
     request: PayRequest,
-) -> Result<
-    (
-        &crate::relayer::Relayer,
-        PayTerms,
-        clearing::PayAuthorization,
-    ),
-    PayError,
-> {
+) -> Result<(&Relayer, PayTerms, clearing::PayAuthorization), PayError> {
     let authorization = clearing::PayAuthorization::parse(
         request.asset_transfer_method.as_deref(),
         request.authorization,
@@ -361,20 +433,31 @@ async fn resolve_pay(
 async fn resolve_claim<'a>(
     state: &'a SharedState,
     request: &ClaimRequest,
-) -> Result<(&'a crate::relayer::Relayer, ClaimTerms), ClaimError> {
+) -> Result<(&'a Relayer, ClaimTerms), ClaimError> {
     let creditor = clearing::parse_creditor(&request.creditor)?;
-    let cycle_id = clearing::parse_cycle_id(&request.cycle_id)?;
+    let cycle_id = request.cycle_id.as_deref().ok_or_else(|| {
+        ClaimError::InvalidRequest("`cycleId` is required to verify a claim".into())
+    })?;
+    let cycle_id = clearing::parse_cycle_id(cycle_id)?;
     let relayer = state.relayer_for(request.network.as_deref())?;
-    let actions = state
-        .clearing_actions_for(relayer.network())
+    let terms = clearing_actions(state, relayer.network())?
+        .claim_terms(cycle_id, creditor)
+        .await?;
+    Ok((relayer, terms))
+}
+
+fn clearing_actions<'a>(
+    state: &'a SharedState,
+    network: &str,
+) -> Result<&'a ClearingActions, ClaimError> {
+    state
+        .clearing_actions_for(network)
+        .map(|actions| actions.as_ref())
         .ok_or_else(|| {
             ClaimError::ActionUnavailable(format!(
-                "no core endpoint configured for network {}",
-                relayer.network()
+                "no core endpoint configured for network {network}"
             ))
-        })?;
-    let terms = actions.claim_terms(cycle_id, creditor).await?;
-    Ok((relayer, terms))
+        })
 }
 
 fn now_secs() -> u64 {

@@ -1754,6 +1754,66 @@ async fn claim_rejects_a_cycle_id_that_could_escape_its_url() {
     assert_eq!(payload["errorReason"], "invalid_payload");
 }
 
+#[tokio::test]
+async fn claim_without_a_cycle_reports_a_missing_relayer() {
+    let state = test_state(
+        Arc::new(MockVerifier::success()),
+        Arc::new(MockIssuer::success()),
+    );
+    let mut body = claim_body();
+    body.as_object_mut().unwrap().remove("cycleId");
+
+    let response = build_router(state)
+        .oneshot(post_json("/clearing/claim", &body))
+        .await
+        .unwrap();
+
+    let payload: Value =
+        serde_json::from_slice(&to_bytes(response.into_body(), usize::MAX).await.unwrap()).unwrap();
+    assert_eq!(payload["success"], false);
+    assert_eq!(payload["errorReason"], "sponsorship_unavailable");
+    assert!(payload.get("claims").is_none());
+}
+
+#[tokio::test]
+async fn claim_without_a_cycle_rejects_a_malformed_creditor() {
+    let state = test_state(
+        Arc::new(MockVerifier::success()),
+        Arc::new(MockIssuer::success()),
+    );
+    let body = json!({ "creditor": "not-an-address" });
+
+    let response = build_router(state)
+        .oneshot(post_json("/clearing/claim", &body))
+        .await
+        .unwrap();
+
+    let payload: Value =
+        serde_json::from_slice(&to_bytes(response.into_body(), usize::MAX).await.unwrap()).unwrap();
+    assert_eq!(payload["success"], false);
+    assert_eq!(payload["errorReason"], "invalid_payload");
+}
+
+#[tokio::test]
+async fn claim_verify_requires_a_cycle() {
+    let state = test_state(
+        Arc::new(MockVerifier::success()),
+        Arc::new(MockIssuer::success()),
+    );
+    let mut body = claim_body();
+    body.as_object_mut().unwrap().remove("cycleId");
+
+    let response = build_router(state)
+        .oneshot(post_json("/clearing/claim/verify", &body))
+        .await
+        .unwrap();
+
+    let payload: Value =
+        serde_json::from_slice(&to_bytes(response.into_body(), usize::MAX).await.unwrap()).unwrap();
+    assert_eq!(payload["isValid"], false);
+    assert_eq!(payload["invalidReason"], "invalid_payload");
+}
+
 // ── sponsored net-debit payments ────────────────────────────────────────────
 //
 // Same coverage boundary as the claim tests: what resolves before core or the chain is consulted.
