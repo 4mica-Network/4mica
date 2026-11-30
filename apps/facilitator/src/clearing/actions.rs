@@ -13,7 +13,9 @@ use std::sync::Arc;
 
 use alloy::primitives::{Address, B256, U256};
 use reqwest::Url;
-use rpc::{ClearingSettlementAction, ClearingSettlementActionResponse};
+use rpc::{ClearingParticipantRole, ClearingSettlementAction, ClearingSettlementActionResponse};
+use serde::Deserialize;
+use serde::de::DeserializeOwned;
 use tracing::warn;
 
 use crate::auth::AuthSession;
@@ -81,6 +83,18 @@ impl ClearingActions {
         parse_pay_terms(action, debtor)
     }
 
+    /// The cycles in which `creditor` has a net credit it has not claimed yet, soonest payment
+    /// deadline first. Core serves another participant's positions to the facilitator role only.
+    pub async fn open_credits(&self, creditor: Address) -> Result<Vec<OpenCredit>, ClaimError> {
+        let mut url = self.base_url.clone();
+        url.set_path(&format!("core/participants/{creditor:#x}/positions"));
+        let positions: PositionsResponse = self
+            .get_json(url)
+            .await
+            .map_err(ClaimError::ActionUnavailable)?;
+        Ok(open_credits_in(positions))
+    }
+
     /// GETs core's clearing-action endpoint; the error is the reason the action was unavailable.
     async fn fetch_action(
         &self,
@@ -93,7 +107,11 @@ impl ClearingActions {
             "core/cycles/{cycle_id}/participants/{participant:#x}/clearing-action"
         ));
         url.query_pairs_mut().append_pair("action", action);
+        self.get_json(url).await
+    }
 
+    /// GETs `url` from core as the facilitator; the error is the reason core did not answer.
+    async fn get_json<T: DeserializeOwned>(&self, url: Url) -> Result<T, String> {
         let mut request = self.client.get(url);
         if let Some(auth) = &self.auth {
             let token = auth.access_token().await.map_err(|err| {
@@ -121,6 +139,42 @@ impl ClearingActions {
         serde_json::from_slice(&bytes)
             .map_err(|err| format!("could not decode core's response: {err}"))
     }
+}
+
+/// One cycle in which a creditor can claim. Both ids are core's: `cycle_id_text` is what the
+/// clearing-action route takes, `cycle_id` the on-chain hash.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OpenCredit {
+    pub cycle_id: String,
+    pub cycle_id_text: String,
+}
+
+/// The fields of core's `GET /core/participants/{participant}/positions` this service reads. The
+/// published `rpc-4mica` predates the route, so the shape is declared here.
+#[derive(Debug, Deserialize)]
+struct PositionsResponse {
+    positions: Vec<Position>,
+}
+
+#[derive(Debug, Deserialize)]
+struct Position {
+    cycle_id: String,
+    cycle_id_text: String,
+    role: ClearingParticipantRole,
+}
+
+/// The creditor's side of `positions`, in core's order. Core lists a debit as open too, and a
+/// participant can be a debtor in one cycle and a creditor in the next.
+fn open_credits_in(positions: PositionsResponse) -> Vec<OpenCredit> {
+    positions
+        .positions
+        .into_iter()
+        .filter(|p| p.role == ClearingParticipantRole::NetCreditor)
+        .map(|p| OpenCredit {
+            cycle_id: p.cycle_id,
+            cycle_id_text: p.cycle_id_text,
+        })
+        .collect()
 }
 
 /// Converts core's response into typed terms, refusing anything that does not describe the claim
@@ -335,5 +389,49 @@ mod tests {
         let err =
             parse_pay_terms(pay_response(DEBTOR, Address::ZERO), DEBTOR).expect_err("native asset");
         assert_eq!(err.code(), ErrorCode::InvalidPayload);
+    }
+
+    /// Core's own JSON for `GET /core/participants/{participant}/positions`, field for field, so a
+    /// rename on core's side fails here rather than as an empty sweep.
+    #[test]
+    fn open_credits_are_the_creditor_positions_in_cores_order() {
+        let position = |cycle: &str, role: &str| {
+            serde_json::json!({
+                "cycle_id": format!("0x{cycle}"),
+                "cycle_id_text": format!("text-{cycle}"),
+                "asset_address": "0x000000000000000000000000000000000000d0c5",
+                "role": role,
+                "amount": "1000",
+                "gross_outgoing": "0",
+                "gross_incoming": "1000",
+                "payment_submission_deadline": 1_800_000_000u64,
+                "payment_finality_deadline": 1_800_003_600u64,
+                "commit_confirmed": true,
+            })
+        };
+        let body = serde_json::json!({
+            "participant": "0x000000000000000000000000000000000000c0ed",
+            "positions": [
+                position("aa", "NET_CREDITOR"),
+                position("bb", "NET_DEBTOR"),
+                position("cc", "NET_CREDITOR"),
+            ],
+        });
+
+        let credits = open_credits_in(serde_json::from_value(body).expect("core's shape"));
+
+        assert_eq!(
+            credits,
+            vec![
+                OpenCredit {
+                    cycle_id: "0xaa".into(),
+                    cycle_id_text: "text-aa".into(),
+                },
+                OpenCredit {
+                    cycle_id: "0xcc".into(),
+                    cycle_id_text: "text-cc".into(),
+                },
+            ]
+        );
     }
 }

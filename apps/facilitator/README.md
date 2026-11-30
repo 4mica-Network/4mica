@@ -356,6 +356,43 @@ pro-rata fraction of it.
 Throttling is configured separately (`X402_CLAIM_*`), and concurrent submissions for the same
 cycle are deduplicated so only one pays gas — the other would revert as `AlreadyClaimed`.
 
+#### Claiming every open credit
+
+Leave out `cycleId` and `/clearing/claim` claims every cycle in which the creditor has an open net
+credit, so a seller can collect on a timer with no cycle bookkeeping of its own. The facilitator
+lists the creditor's positions from core (`GET /core/participants/{creditor}/positions`, which core
+serves to the facilitator role) and claims them one after another, soonest payment deadline first,
+up to 20 cycles per request. Claimed cycles leave core's listing, so the next request reaches the
+rest. `/clearing/claim/verify` still needs a `cycleId`.
+
+```jsonc
+{ "creditor": "0x…", "network": "eip155:…" }
+```
+
+The request fails as a whole (`success: false`, the usual `errorReason`) only when the cycles
+cannot be listed: no relayer, an unreachable core, a malformed creditor. Otherwise it succeeds
+with one entry per cycle, and nothing to claim is an empty list:
+
+```jsonc
+{
+  "success": true, "network": "eip155:…", "creditor": "0x…",
+  "claims": [
+    { "cycleId": "0x…", "cycleIdText": "…", "outcome": "claimed", "transaction": "0x…", "amount": "…" },
+    { "cycleId": "0x…", "cycleIdText": "…", "outcome": "not_claimable_yet", "retryable": true, "message": "…" }
+  ]
+}
+```
+
+| `outcome` | Meaning | `retryable` |
+| --- | --- | --- |
+| `claimed` | Paid out to the creditor in `transaction` | — |
+| `already_claimed` | The creditor claimed this cycle before | no |
+| `cycle_finalized` | The cycle is closed: its credit was claimed, or 4mica's operator moved it into the creditor's collateral | no |
+| `not_claimable_yet` | Not committed on-chain yet, or not funded yet; debtors can still pay, and collateral is seized after the finality deadline | yes |
+| any other reason | The claim failed for that reason, as a named-cycle request would report it (`rate_limited`, `simulation_reverted`, …) | as reported |
+
+A request that names a cycle reports these refusals as before, under `simulation_reverted`.
+
 ### Sponsored net-debit payments
 
 The debtor's side of the same cycle. Paying a net debit pulls money *out of* the debtor's wallet,

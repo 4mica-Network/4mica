@@ -30,8 +30,12 @@ pub enum ClaimError {
     /// Core answered, but about a debit rather than the credit that was asked for.
     #[error("core returned a {returned} action for a net-credit claim")]
     ActionMismatch { returned: String },
-    #[error("claim would revert: {0}")]
-    SimulationReverted(String),
+    /// `blocked` is set when the revert says where the claim stands rather than that it is wrong.
+    #[error("claim would revert: {reason}")]
+    SimulationReverted {
+        reason: String,
+        blocked: Option<ClaimBlock>,
+    },
     #[error("chain error: {0:#}")]
     Chain(#[from] anyhow::Error),
     /// Nothing was submitted — safe to retry.
@@ -58,6 +62,53 @@ pub enum ClaimError {
     #[error("claim needs {estimated} gas, above the sponsored ceiling of {ceiling}")]
     GasCeilingExceeded { estimated: u64, ceiling: u64 },
 }
+
+/// Where a claim the ClearingHouse refuses stands, for a creditor claiming every open credit at
+/// once: done, or worth asking again later.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ClaimBlock {
+    /// The creditor already claimed this cycle.
+    AlreadyClaimed,
+    /// The cycle is closed: its credit was claimed, or 4mica's operator moved it into the
+    /// creditor's collateral.
+    Finalized,
+    /// Not committed on-chain yet, or not funded yet: debtors can still pay, and collateral is
+    /// seized after the finality deadline.
+    NotYet,
+}
+
+impl ClaimBlock {
+    /// What a cycle's claim decodes to when its revert is one of these. `None` for a revert that
+    /// says the claim itself is wrong (a bad proof, say), which no later attempt fixes.
+    fn of(error: &ClearingHouseErrors) -> Option<Self> {
+        match error {
+            ClearingHouseErrors::AlreadyClaimed(_) => Some(Self::AlreadyClaimed),
+            ClearingHouseErrors::InvalidCycleStatus(e) if e.status == FINALIZED => {
+                Some(Self::Finalized)
+            }
+            ClearingHouseErrors::InvalidCycleStatus(e) if e.status == COMMITTED => {
+                Some(Self::NotYet)
+            }
+            ClearingHouseErrors::CycleNotFound(_)
+            | ClearingHouseErrors::PaymentFinalityPending(_)
+            | ClearingHouseErrors::CycleUnderfunded(_)
+            | ClearingHouseErrors::ClaimExceedsFundedLiquidity(_) => Some(Self::NotYet),
+            _ => None,
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::AlreadyClaimed => "already_claimed",
+            Self::Finalized => "cycle_finalized",
+            Self::NotYet => "not_claimable_yet",
+        }
+    }
+}
+
+/// `ClearingHouse.CycleStatus`, as `InvalidCycleStatus` reports it.
+const COMMITTED: u8 = 0;
+const FINALIZED: u8 = 2;
 
 impl From<NoRelayer> for ClaimError {
     fn from(err: NoRelayer) -> Self {
@@ -118,6 +169,19 @@ impl ClaimError {
                 Some(*tx_hash)
             }
             _ => None,
+        }
+    }
+
+    /// The outcome reported for one cycle when a creditor claims every open credit, and whether
+    /// asking again later may succeed. A revert that says where the claim stands gets its own
+    /// outcome; anything else is reported under its usual reason.
+    pub fn outcome(&self) -> (&'static str, bool) {
+        match self {
+            Self::SimulationReverted {
+                blocked: Some(block),
+                ..
+            } => (block.as_str(), *block == ClaimBlock::NotYet),
+            other => (other.code().as_str(), other.is_retryable()),
         }
     }
 }
@@ -301,7 +365,7 @@ impl Refusal for ClaimError {
             Self::NoRelayerConfigured | Self::NoRelayer(_) => ErrorCode::SponsorshipUnavailable,
             Self::ActionUnavailable(_) => ErrorCode::ClearingActionUnavailable,
             Self::ActionMismatch { .. } => ErrorCode::ClearingActionMismatch,
-            Self::SimulationReverted(_) => ErrorCode::SimulationReverted,
+            Self::SimulationReverted { .. } => ErrorCode::SimulationReverted,
             Self::Chain(_) => ErrorCode::ChainUnavailable,
             Self::Broadcast(_) => ErrorCode::BroadcastFailed,
             Self::ReceiptUnavailable { .. } => ErrorCode::SettlementPending,
@@ -411,7 +475,10 @@ impl Refusal for PayError {
 /// rather than a bare selector.
 pub(super) fn classify_call_error(err: alloy::contract::Error) -> ClaimError {
     match split_call_error(err, "claim simulation") {
-        CallFailure::Reverted(reason) => ClaimError::SimulationReverted(reason),
+        CallFailure::Reverted { reason, decoded } => ClaimError::SimulationReverted {
+            reason,
+            blocked: decoded.as_ref().and_then(ClaimBlock::of),
+        },
         CallFailure::Chain(err) => ClaimError::Chain(err),
     }
 }
@@ -419,13 +486,16 @@ pub(super) fn classify_call_error(err: alloy::contract::Error) -> ClaimError {
 /// [`classify_call_error`], for the debit-payment path.
 pub(super) fn classify_pay_call_error(err: alloy::contract::Error) -> PayError {
     match split_call_error(err, "payment simulation") {
-        CallFailure::Reverted(reason) => PayError::SimulationReverted(reason),
+        CallFailure::Reverted { reason, .. } => PayError::SimulationReverted(reason),
         CallFailure::Chain(err) => PayError::Chain(err),
     }
 }
 
 enum CallFailure {
-    Reverted(String),
+    Reverted {
+        reason: String,
+        decoded: Option<ClearingHouseErrors>,
+    },
     Chain(anyhow::Error),
 }
 
@@ -433,21 +503,28 @@ fn split_call_error(err: alloy::contract::Error, context: &'static str) -> CallF
     let Some(data) = err.as_revert_data() else {
         // A revert with empty data is still the EVM answering; see `revert_without_data`.
         return match revert_without_data(&err) {
-            Some(reason) => CallFailure::Reverted(reason),
+            Some(reason) => CallFailure::Reverted {
+                reason,
+                decoded: None,
+            },
             None => CallFailure::Chain(anyhow::Error::new(err).context(context)),
         };
     };
 
-    let reason = ClearingHouseErrors::abi_decode(&data)
-        .map(describe)
-        .unwrap_or_else(|_| {
-            alloy::sol_types::decode_revert_reason(&data)
-                .unwrap_or_else(|| format!("revert data 0x{}", hex::encode(&data)))
-        });
-    CallFailure::Reverted(reason)
+    match ClearingHouseErrors::abi_decode(&data) {
+        Ok(decoded) => CallFailure::Reverted {
+            reason: describe(&decoded),
+            decoded: Some(decoded),
+        },
+        Err(_) => CallFailure::Reverted {
+            reason: alloy::sol_types::decode_revert_reason(&data)
+                .unwrap_or_else(|| format!("revert data 0x{}", hex::encode(&data))),
+            decoded: None,
+        },
+    }
 }
 
-fn describe(error: ClearingHouseErrors) -> String {
+fn describe(error: &ClearingHouseErrors) -> String {
     match error {
         ClearingHouseErrors::AmountZero(_) => "claim amount is zero".to_string(),
         ClearingHouseErrors::CycleNotFound(e) => {
@@ -511,5 +588,99 @@ fn describe(error: ClearingHouseErrors) -> String {
             "the authorization's nonce {:#x} does not name cycle {:#x}",
             e.nonce, e.cycleId
         ),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::relayer::ClearingHouse;
+
+    fn blocked(error: ClearingHouseErrors) -> ClaimError {
+        ClaimError::SimulationReverted {
+            reason: describe(&error),
+            blocked: ClaimBlock::of(&error),
+        }
+    }
+
+    fn status(status: u8) -> ClearingHouseErrors {
+        ClearingHouseErrors::InvalidCycleStatus(ClearingHouse::InvalidCycleStatus {
+            cycleId: B256::ZERO,
+            status,
+        })
+    }
+
+    #[test]
+    fn a_claimed_cycle_is_done() {
+        let err = blocked(ClearingHouseErrors::AlreadyClaimed(
+            ClearingHouse::AlreadyClaimed {
+                cycleId: B256::ZERO,
+                creditor: Address::ZERO,
+            },
+        ));
+        assert_eq!(err.outcome(), ("already_claimed", false));
+    }
+
+    #[test]
+    fn a_finalized_cycle_is_done() {
+        assert_eq!(
+            blocked(status(FINALIZED)).outcome(),
+            ("cycle_finalized", false)
+        );
+    }
+
+    /// Every revert that a later attempt can get past: the commit or the funding is still to come.
+    #[test]
+    fn an_uncommitted_or_unfunded_cycle_is_retried() {
+        let not_yet = [
+            status(COMMITTED),
+            ClearingHouseErrors::CycleNotFound(ClearingHouse::CycleNotFound {
+                cycleId: B256::ZERO,
+            }),
+            ClearingHouseErrors::PaymentFinalityPending(ClearingHouse::PaymentFinalityPending {
+                deadline: 1,
+            }),
+            ClearingHouseErrors::CycleUnderfunded(ClearingHouse::CycleUnderfunded {
+                available: U256::ZERO,
+                required: U256::from(1u8),
+            }),
+            ClearingHouseErrors::ClaimExceedsFundedLiquidity(
+                ClearingHouse::ClaimExceedsFundedLiquidity {
+                    available: U256::ZERO,
+                    requested: U256::from(1u8),
+                },
+            ),
+        ];
+        for error in not_yet {
+            assert_eq!(blocked(error).outcome(), ("not_claimable_yet", true));
+        }
+    }
+
+    /// A revert that says the claim itself is wrong keeps the reason a named-cycle claim reports.
+    #[test]
+    fn a_bad_proof_is_reported_as_a_revert() {
+        let err = blocked(ClearingHouseErrors::InvalidProof(
+            ClearingHouse::InvalidProof {},
+        ));
+        assert_eq!(err.outcome(), ("simulation_reverted", false));
+        assert_eq!(err.code(), ErrorCode::SimulationReverted);
+    }
+
+    /// The named-cycle form answers as it did before the outcomes existed, so SDKs that branch on
+    /// `simulation_reverted` behave the same.
+    #[test]
+    fn a_blocked_claim_keeps_its_reason_and_retryability() {
+        let err = blocked(status(COMMITTED));
+        assert_eq!(err.code(), ErrorCode::SimulationReverted);
+        assert!(!err.is_retryable());
+    }
+
+    #[test]
+    fn other_failures_report_their_reason() {
+        assert_eq!(ClaimError::RateLimited.outcome(), ("rate_limited", true));
+        assert_eq!(
+            ClaimError::ActionUnavailable("core returned 404".into()).outcome(),
+            ("clearing_action_unavailable", true)
+        );
     }
 }

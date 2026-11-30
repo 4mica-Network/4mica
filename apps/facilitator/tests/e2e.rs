@@ -29,7 +29,9 @@
 //!   * **Always** — `/health`, `/supported`, `/verify`, a *negative* `/settle` (a
 //!     locally-signed, unfunded payload core rejects, proving the `core/guarantees` path
 //!     executes), and a *negative* `/clearing/claim` (an unknown cycle core refuses to serve
-//!     terms for, proving the authenticated clearing-action path executes). The *positive*
+//!     terms for, proving the authenticated clearing-action path executes), and a `/clearing/claim`
+//!     with no cycle for a creditor with no positions (proving the authenticated positions path
+//!     executes, and that nothing to claim succeeds with an empty list). The *positive*
 //!     claim path needs a committed, funded cycle only core's DB helpers can arrange — it lives
 //!     in `4mica-core`'s `integration-tests/tests/sponsored_claim.rs`, pointed at a running
 //!     facilitator via `E2E_FACILITATOR_URL`.
@@ -480,6 +482,27 @@ async fn e2e_facilitator_endpoints() {
         );
     }
     eprintln!("[e2e] negative /clearing/claim reached core's clearing-action route");
+
+    // --- /clearing/claim without a cycle: the facilitator lists the creditor's open positions
+    // from core with its authenticated wallet. An address that never took part in a cycle has
+    // none, so the request succeeds with nothing to claim — and submits nothing.
+    let (status, body) = post_json(
+        &client,
+        &format!("{base}/clearing/claim"),
+        &json!({ "creditor": "0x00000000000000000000000000000000000e2e01" }),
+    )
+    .await;
+    assert!(status.is_success(), "clearing/claim HTTP status: {status}");
+    assert_eq!(
+        body["success"], true,
+        "listing core's positions for the creditor should succeed: {body}"
+    );
+    assert_eq!(
+        body["claims"],
+        json!([]),
+        "nothing should be claimed: {body}"
+    );
+    eprintln!("[e2e] /clearing/claim without a cycle reached core's positions route");
 
     // --- /verify rejection cases (the facilitator's own routing/validation) ---
     assert_verify_rejected(

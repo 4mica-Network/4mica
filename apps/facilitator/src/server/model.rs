@@ -13,9 +13,9 @@ use std::str::FromStr;
 
 use alloy::primitives::{Address, B256, U256};
 
-use crate::clearing::{ClaimError, ClaimTerms, PayError, PayTerms};
+use crate::clearing::{ClaimError, ClaimTerms, OpenCredit, PayError, PayTerms};
 use crate::deposit::{DepositError, DepositIntent, Eip2612Permit};
-use crate::error_code::Failure;
+use crate::error_code::{Failure, Refusal};
 use crate::withdraw::{WithdrawError, WithdrawIntent};
 
 #[derive(Clone, Copy, Debug)]
@@ -471,8 +471,10 @@ pub struct ClaimRequest {
     /// CAIP-2 network. Omitted uses the facilitator's default (first configured) network.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub network: Option<String>,
-    /// The cycle as core names it — either the text id or the 0x-prefixed on-chain hash.
-    pub cycle_id: String,
+    /// The cycle as core names it — either the text id or the 0x-prefixed on-chain hash. Omitted
+    /// claims every cycle in which the creditor has an open credit (`/clearing/claim` only).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cycle_id: Option<String>,
     pub creditor: String,
 }
 
@@ -500,6 +502,59 @@ pub struct ClaimResponse {
     pub error_message: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub extra: Option<ResponseExtra>,
+    /// One entry per open credit, when the request named no cycle.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub claims: Option<Vec<CycleClaim>>,
+}
+
+/// What happened to one cycle's credit when a creditor claimed every open credit.
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CycleClaim {
+    /// The on-chain hash.
+    pub cycle_id: String,
+    pub cycle_id_text: String,
+    /// `claimed`; `already_claimed` or `cycle_finalized` when there is nothing left to claim;
+    /// `not_claimable_yet` when the cycle is not committed or funded yet; otherwise the reason the
+    /// claim failed for, as a named-cycle claim would report it.
+    pub outcome: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub transaction: Option<String>,
+    /// The committed net credit, on a claimed cycle only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub amount: Option<String>,
+    /// Whether claiming again later may succeed. Absent when claimed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub retryable: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub message: Option<String>,
+}
+
+impl CycleClaim {
+    pub fn claimed(credit: &OpenCredit, tx_hash: B256, terms: &ClaimTerms) -> Self {
+        Self {
+            cycle_id: credit.cycle_id.clone(),
+            cycle_id_text: credit.cycle_id_text.clone(),
+            outcome: "claimed".into(),
+            transaction: Some(format!("{tx_hash:#x}")),
+            amount: Some(terms.amount.to_string()),
+            retryable: None,
+            message: None,
+        }
+    }
+
+    pub fn failed(credit: &OpenCredit, error: &ClaimError) -> Self {
+        let (outcome, retryable) = error.outcome();
+        Self {
+            cycle_id: credit.cycle_id.clone(),
+            cycle_id_text: credit.cycle_id_text.clone(),
+            outcome: outcome.into(),
+            transaction: error.broadcast_tx_hash().map(|hash| format!("{hash:#x}")),
+            amount: None,
+            retryable: Some(retryable),
+            message: Some(error.public_message()),
+        }
+    }
 }
 
 /// A sponsored net-debit payment. The caller names the cycle and supplies the debtor's
@@ -595,6 +650,18 @@ impl ClaimResponse {
             creditor: Some(format!("{:#x}", terms.creditor)),
             cycle_id: Some(format!("{:#x}", terms.cycle_id)),
             amount: Some(terms.amount.to_string()),
+            ..Self::default()
+        }
+    }
+
+    /// The answer to a request that named no cycle: the listing worked, and `claims` says what
+    /// happened to each cycle.
+    pub fn swept(network: &str, creditor: Address, claims: Vec<CycleClaim>) -> Self {
+        Self {
+            success: true,
+            network: Some(network.to_string()),
+            creditor: Some(format!("{creditor:#x}")),
+            claims: Some(claims),
             ..Self::default()
         }
     }
@@ -841,5 +908,45 @@ mod tests {
         assert_eq!(body["errorReason"], "settlement_pending");
         assert_eq!(body["transaction"], format!("{tx_hash:#x}"));
         assert_eq!(body["extra"]["retryable"], false);
+    }
+
+    /// The wire shape a creditor sweeping its credits branches on: the request succeeded, and each
+    /// cycle carries its own outcome. The amount appears only where something was claimed.
+    #[test]
+    fn a_sweep_reports_each_cycle_under_its_own_outcome() {
+        let credit = |id: &str| OpenCredit {
+            cycle_id: format!("0x{id}"),
+            cycle_id_text: format!("text-{id}"),
+        };
+        let terms = ClaimTerms {
+            clearing_house: Address::ZERO,
+            cycle_id: B256::ZERO,
+            creditor: Address::ZERO,
+            amount: U256::from(1_000u64),
+            proof: Vec::new(),
+        };
+        let claims = vec![
+            CycleClaim::claimed(&credit("aa"), B256::repeat_byte(0xab), &terms),
+            CycleClaim::failed(&credit("bb"), &ClaimError::RateLimited),
+        ];
+
+        let body = serde_json::to_value(ClaimResponse::swept("eip155:8453", Address::ZERO, claims))
+            .unwrap();
+
+        assert_eq!(body["success"], true);
+        assert_eq!(body["network"], "eip155:8453");
+        assert!(body.get("cycleId").is_none());
+        assert!(body.get("errorReason").is_none());
+        let claimed = &body["claims"][0];
+        assert_eq!(claimed["cycleIdText"], "text-aa");
+        assert_eq!(claimed["outcome"], "claimed");
+        assert_eq!(claimed["amount"], "1000");
+        assert!(claimed["transaction"].is_string());
+        assert!(claimed.get("retryable").is_none());
+        let throttled = &body["claims"][1];
+        assert_eq!(throttled["outcome"], "rate_limited");
+        assert_eq!(throttled["retryable"], true);
+        assert!(throttled.get("amount").is_none());
+        assert!(throttled["message"].is_string());
     }
 }

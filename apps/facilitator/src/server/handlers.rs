@@ -10,15 +10,18 @@ use tracing::{info, warn};
 
 use super::{
     model::{
-        ClaimRequest, ClaimResponse, DepositRequest, DepositResponse, PayRequest, PayResponse,
-        SettleRequest, SettleResponse, SupportedResponse, VerifyRequest, VerifyResponse,
-        WithdrawRequest, WithdrawResponse,
+        ClaimRequest, ClaimResponse, CycleClaim, DepositRequest, DepositResponse, PayRequest,
+        PayResponse, SettleRequest, SettleResponse, SupportedResponse, VerifyRequest,
+        VerifyResponse, WithdrawRequest, WithdrawResponse,
     },
     state::SharedState,
 };
-use crate::clearing::{self, ClaimError, ClaimTerms, PayError, PayTerms};
+use crate::clearing::{
+    self, ClaimError, ClaimTerms, ClearingActions, OpenCredit, PayError, PayTerms,
+};
 use crate::deposit::{self, DepositError, DepositIntent};
 use crate::error_code::{ErrorCode, Refusal};
+use crate::relayer::Relayer;
 use crate::withdraw::{self, WithdrawError, WithdrawIntent};
 
 pub(super) fn build_router(state: SharedState) -> Router {
@@ -248,9 +251,65 @@ async fn run_claim(
     request: ClaimRequest,
 ) -> Result<ClaimResponse, ClaimError> {
     state.claim_guard().check_global()?;
+    if request.cycle_id.is_none() {
+        return claim_open_credits(state, &request).await;
+    }
     let (relayer, terms) = resolve_claim(state, &request).await?;
     let tx_hash = clearing::submit(relayer, state.claim_guard(), &terms).await?;
     Ok(ClaimResponse::success(tx_hash, relayer.network(), &terms))
+}
+
+/// The most cycles one request without a `cycleId` works through. Each claimed cycle waits for its
+/// receipt, so this bounds how long the request takes; claimed cycles drop out of core's listing,
+/// so the next request reaches the rest.
+const MAX_CYCLES_PER_CLAIM: usize = 20;
+
+/// Claims every cycle in which `creditor` has an open credit, one after another. A cycle that
+/// fails is reported in its entry and does not stop the others; only failing to list the cycles
+/// fails the request.
+async fn claim_open_credits(
+    state: &SharedState,
+    request: &ClaimRequest,
+) -> Result<ClaimResponse, ClaimError> {
+    let creditor = clearing::parse_creditor(&request.creditor)?;
+    let relayer = state.relayer_for(request.network.as_deref())?;
+    let actions = clearing_actions(state, relayer.network())?;
+
+    let mut claims = Vec::new();
+    for credit in actions
+        .open_credits(creditor)
+        .await?
+        .iter()
+        .take(MAX_CYCLES_PER_CLAIM)
+    {
+        let claimed = claim_open_credit(state, relayer, actions, credit, creditor)
+            .await
+            .unwrap_or_else(|err| {
+                warn!(
+                    reason = %err,
+                    code = %err.code(),
+                    cycle_id = %credit.cycle_id_text,
+                    "claim of an open credit failed"
+                );
+                CycleClaim::failed(credit, &err)
+            });
+        claims.push(claimed);
+    }
+    Ok(ClaimResponse::swept(relayer.network(), creditor, claims))
+}
+
+async fn claim_open_credit(
+    state: &SharedState,
+    relayer: &Relayer,
+    actions: &ClearingActions,
+    credit: &OpenCredit,
+    creditor: alloy::primitives::Address,
+) -> Result<CycleClaim, ClaimError> {
+    // Core's own id, checked like a caller's before it goes into core's URL.
+    let cycle_id = clearing::parse_cycle_id(&credit.cycle_id_text)?;
+    let terms = actions.claim_terms(cycle_id, creditor).await?;
+    let tx_hash = clearing::submit(relayer, state.claim_guard(), &terms).await?;
+    Ok(CycleClaim::claimed(credit, tx_hash, &terms))
 }
 
 /// Preflight for [`pay_handler`]. Runs every check without broadcasting, so a debtor can find out
@@ -363,18 +422,29 @@ async fn resolve_claim<'a>(
     request: &ClaimRequest,
 ) -> Result<(&'a crate::relayer::Relayer, ClaimTerms), ClaimError> {
     let creditor = clearing::parse_creditor(&request.creditor)?;
-    let cycle_id = clearing::parse_cycle_id(&request.cycle_id)?;
+    let cycle_id = request.cycle_id.as_deref().ok_or_else(|| {
+        ClaimError::InvalidRequest("`cycleId` is required to verify a claim".into())
+    })?;
+    let cycle_id = clearing::parse_cycle_id(cycle_id)?;
     let relayer = state.relayer_for(request.network.as_deref())?;
-    let actions = state
-        .clearing_actions_for(relayer.network())
+    let terms = clearing_actions(state, relayer.network())?
+        .claim_terms(cycle_id, creditor)
+        .await?;
+    Ok((relayer, terms))
+}
+
+fn clearing_actions<'a>(
+    state: &'a SharedState,
+    network: &str,
+) -> Result<&'a ClearingActions, ClaimError> {
+    state
+        .clearing_actions_for(network)
+        .map(|actions| actions.as_ref())
         .ok_or_else(|| {
             ClaimError::ActionUnavailable(format!(
-                "no core endpoint configured for network {}",
-                relayer.network()
+                "no core endpoint configured for network {network}"
             ))
-        })?;
-    let terms = actions.claim_terms(cycle_id, creditor).await?;
-    Ok((relayer, terms))
+        })
 }
 
 fn now_secs() -> u64 {
