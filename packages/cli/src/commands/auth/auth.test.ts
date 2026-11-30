@@ -20,13 +20,23 @@ import AuthLogin from "./login.js";
 import AuthLogout from "./logout.js";
 import AuthStatus from "./status.js";
 
-const { openBrowser, readInput } = vi.hoisted(() => ({
+const { openBrowser, readInput, prompting, select } = vi.hoisted(() => ({
   openBrowser: vi.fn(async () => {}),
   readInput: vi.fn(async () => ""),
+  prompting: { value: false },
+  select: vi.fn(async (): Promise<unknown> => "browser"),
 }));
 
 vi.mock("../../core/runner.js", () => ({ openBrowser }));
 vi.mock("../../core/input.js", () => ({ readInput }));
+vi.mock("../../core/runtime.js", async (original) => ({
+  ...(await original<typeof import("../../core/runtime.js")>()),
+  canPrompt: () => prompting.value,
+}));
+vi.mock("@clack/prompts", async (original) => ({
+  ...(await original<typeof import("@clack/prompts")>()),
+  select,
+}));
 
 vi.setConfig({ testTimeout: 30_000 });
 
@@ -38,6 +48,8 @@ beforeEach(async () => {
   platform = await mockPlatform();
   openBrowser.mockClear();
   readInput.mockReset();
+  prompting.value = false;
+  select.mockClear();
 });
 
 afterEach(async () => {
@@ -292,6 +304,44 @@ describe("auth login", () => {
     expect(await readFile(tokenFile(), "utf8")).not.toContain(GRANTED);
   });
 
+  it("asks how to sign in when it can, and goes to the browser when told", async () => {
+    prompting.value = true;
+    select.mockResolvedValueOnce("browser");
+    const { error } = await run(AuthLogin);
+
+    expect(error).toBeUndefined();
+    expect(select).toHaveBeenCalledOnce();
+    expect(platform.tokens.has(GRANTED)).toBe(true);
+  });
+
+  it("does not offer a pasted token when --name or --scopes asks for a browser session", async () => {
+    prompting.value = true;
+    select.mockResolvedValue("token");
+
+    const named = await run(AuthLogin, ["--name", "ada-laptop"]);
+    expect(named.error).toBeUndefined();
+    expect(platform.clientName).toBe("ada-laptop");
+
+    const scoped = await run(AuthLogin, ["--scopes", "account:read"]);
+    expect(scoped.error).toBeUndefined();
+    expect(platform.scope).toBe("account:read");
+
+    expect(select).not.toHaveBeenCalled();
+    select.mockReset();
+  });
+
+  it("refuses --name with --with-token, which would ignore it", async () => {
+    readInput.mockResolvedValue("4mica_cli_shared");
+    const { error } = await run(AuthLogin, [
+      "--with-token",
+      "--name",
+      "ada-laptop",
+    ]);
+
+    expect(error?.message).toContain("--name");
+    expect(platform.requests).toEqual([]);
+  });
+
   it("will not send a token to a platform over plain http", async () => {
     const { error } = await run(AuthLogin, [], {
       FOURMICA_API_URL: "http://platform.example",
@@ -426,11 +476,32 @@ describe("auth logout", () => {
     expect(platform.tokens.has(GRANTED)).toBe(false);
   });
 
-  it("forgets the token even when the platform cannot be reached", async () => {
+  it("keeps a token the platform did not revoke, so logout can try again", async () => {
+    await signIn();
+    platform.revokeFails = true;
+    const { error } = await run(AuthLogout);
+
+    expect(error).toMatchObject({ code: "REVOKE_FAILED" });
+    expect(error?.suggestions?.join("\n")).toContain(
+      "4mica auth logout --forget",
+    );
+    expect(await readFile(tokenFile(), "utf8")).toContain(GRANTED);
+
+    platform.revokeFails = false;
+    const again = await run(AuthLogout, ["--json"]);
+    expect(again.json).toMatchObject({ loggedOut: true, revoked: true });
+    expect(platform.tokens.has(GRANTED)).toBe(false);
+  });
+
+  it("keeps the token when the platform cannot be reached, and forgets it with --forget", async () => {
     await signIn();
     await platform.close();
-    const { json, stderr } = await run(AuthLogout, ["--json"]);
+    const kept = await run(AuthLogout);
 
+    expect(kept.error).toMatchObject({ code: "REVOKE_FAILED" });
+    expect(await readFile(tokenFile(), "utf8")).toContain(GRANTED);
+
+    const { json, stderr } = await run(AuthLogout, ["--forget", "--json"]);
     expect(json).toMatchObject({ loggedOut: true, revoked: false });
     expect(stderr).toContain("revoke it in the dashboard");
     await expect(readFile(tokenFile())).rejects.toThrow();

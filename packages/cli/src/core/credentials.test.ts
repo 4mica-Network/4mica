@@ -59,7 +59,7 @@ describe("the token store", () => {
     expect(await tokenAt(B)).toBe("4mica_cli_two");
     expect((await storedOrigins(dir)).sort()).toEqual([A, B].sort());
 
-    expect(await removeToken(dir, A, env)).toBe(true);
+    expect(await removeToken(dir, A)).toBe(true);
     expect(await loadToken(dir, A, env)).toEqual({ status: "missing" });
     expect(await tokenAt(B)).toBe("4mica_cli_two");
   });
@@ -76,6 +76,42 @@ describe("the token store", () => {
 
     expect(await tokenAt(A)).toBe("4mica_cli_one");
     expect(await tokenAt(B)).toBe("4mica_cli_two");
+  });
+
+  it("lists the other platforms when one sign-in file is broken", async () => {
+    await saveToken(dir, A, "4mica_cli_one", { env });
+    await saveToken(dir, B, "4mica_cli_two", { env });
+    await writeFile(join(credentialsDir(dir), "0123456789abcdef.json"), "{ no");
+
+    expect((await storedOrigins(dir)).sort()).toEqual([A, B].sort());
+  });
+
+  it("keeps a stale lock's takeover to one holder, however many race for it", async () => {
+    await withCredentialLock(dir, A, async () => {});
+    const lock = `${credentialsFile(dir, A)}.lock`;
+    for (let round = 0; round < 10; round += 1) {
+      await writeFile(
+        lock,
+        JSON.stringify({ id: "gone", pid: 2 ** 22 + 7, host: hostname() }),
+      );
+      let inside = 0;
+      let most = 0;
+      const change = () =>
+        withCredentialLock(dir, A, async (assertHeld) => {
+          inside += 1;
+          most = Math.max(most, inside);
+          await sleep(5);
+          await assertHeld();
+          inside -= 1;
+        });
+
+      await Promise.all(Array.from({ length: 12 }, change));
+
+      expect(most).toBe(1);
+    }
+    expect(
+      (await readdir(credentialsDir(dir))).filter((n) => !n.endsWith(".json")),
+    ).toEqual([]);
   });
 
   it("lets one change to a platform's sign-in run at a time", async () => {
@@ -223,10 +259,10 @@ describe("the token store", () => {
 
   it("leaves nothing behind once the token is gone", async () => {
     await saveToken(dir, A, "4mica_cli_one", { env });
-    await removeToken(dir, A, env);
+    await removeToken(dir, A);
 
     await expect(readFile(credentialsFile(dir, A))).rejects.toThrow();
-    expect(await removeToken(dir, A, env)).toBe(false);
+    expect(await removeToken(dir, A)).toBe(false);
   });
 
   it("has nothing for a platform it never signed in to", async () => {

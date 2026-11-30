@@ -14,6 +14,7 @@ export interface DeviceCode {
 }
 
 const MAX_BACKOFF_MS = 60_000;
+const SETTLE_TIMEOUT_MS = 10_000;
 
 const backoff = (baseMs: number, failures: number) => {
   const delay = Math.min(baseMs * 2 ** failures, MAX_BACKOFF_MS);
@@ -114,13 +115,52 @@ export async function pollForToken(
         code: "ACCESS_DENIED",
       });
     }
-    if (code === "expired_token") break;
+    if (code === "expired_token") {
+      uncertain = false;
+      break;
+    }
     if (code === "invalid_grant" && uncertain) throw lostResponse();
     throw apiError(platform, response);
   }
-  throw failure("the code expired before it was approved", {
+  if (uncertain) return settle(platform, device.device_code);
+  throw expired();
+}
+
+const expired = () =>
+  failure("the code expired before it was approved", {
     code: "LOGIN_EXPIRED",
     retryable: true,
     suggestions: ["run `4mica auth login` again for a new code"],
   });
+
+/**
+ * The last request may have redeemed the code and lost the answer, or been
+ * cut off at the deadline while the platform was redeeming it. The platform
+ * still tells a used code (invalid_grant) from an expired one, so ask once
+ * more before saying the code expired.
+ */
+async function settle(platform: Platform, deviceCode: string): Promise<string> {
+  const response = await request(platform, "/v1/cli/device/token", {
+    method: "POST",
+    body: { grant_type: DEVICE_GRANT, device_code: deviceCode },
+    signal: AbortSignal.timeout(SETTLE_TIMEOUT_MS),
+  }).catch(() => undefined);
+  const body = (response?.body ?? {}) as {
+    access_token?: unknown;
+    error?: unknown;
+  };
+  if (
+    response?.status === 200 &&
+    typeof body.access_token === "string" &&
+    body.access_token !== ""
+  ) {
+    return body.access_token;
+  }
+  if (
+    body.error === "expired_token" ||
+    body.error === "authorization_pending"
+  ) {
+    throw expired();
+  }
+  throw lostResponse();
 }

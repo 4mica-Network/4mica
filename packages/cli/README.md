@@ -287,6 +287,9 @@ Payments are signed by the wallet key whether or not you are signed in.
 `auth logout` forgets the token here, and revokes it on the platform when
 `auth login` made it in the browser. A token made in the dashboard may be in
 use elsewhere, such as in CI, so it stays valid unless you pass `--revoke`.
+When the platform cannot revoke a token, or the keychain will not give it
+up, logout keeps it so you can try again; `--forget` signs out here anyway
+and leaves the token valid, for you to revoke in the dashboard.
 Signing in again replaces the stored token the same way.
 
 ### Linking a wallet

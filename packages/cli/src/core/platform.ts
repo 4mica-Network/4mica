@@ -351,4 +351,4 @@ export async function whoAmI(platform: Platform, token: string) {
 }
 
 export const accountLabel = (user: Account): string =>
-  user.email ?? user.username ?? user.name ?? user.id;
+  user.email || user.username || user.name || user.id;

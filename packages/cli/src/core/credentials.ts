@@ -13,11 +13,11 @@ import {
   writeFile,
 } from "node:fs/promises";
 import { hostname } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { execa } from "execa";
 import { configError } from "../errors.js";
-import { debug } from "../ui/log.js";
+import { debug, warning } from "../ui/log.js";
 
 export type Storage = "keychain" | "file";
 
@@ -58,11 +58,19 @@ const LOCK_HEARTBEAT_MS = 5000;
 export const credentialsDir = (configDir: string) =>
   join(configDir, "credentials");
 
-const fileKey = (origin: string) =>
-  createHash("sha256").update(origin).digest("hex").slice(0, 16);
+const digest = (text: string) =>
+  createHash("sha256").update(text).digest("hex").slice(0, 16);
 
 export const credentialsFile = (configDir: string, origin: string) =>
-  join(credentialsDir(configDir), `${fileKey(origin)}.json`);
+  join(credentialsDir(configDir), `${digest(origin)}.json`);
+
+/**
+ * The keychain is shared by every config dir on the machine, so its entry is
+ * named for the config dir as well as the platform: a sign-in made with
+ * another XDG_CONFIG_HOME must neither overwrite nor delete this one.
+ */
+export const keychainAccount = (configDir: string, origin: string) =>
+  `${origin}#${digest(resolve(configDir))}`;
 
 interface Keychain {
   name: string;
@@ -169,12 +177,15 @@ const secretService: Keychain = {
 
 type Env = Record<string, string | undefined>;
 
-function keychainFor(env: Env): Keychain | undefined {
-  if (env.FOURMICA_CREDENTIAL_STORE === "file") return undefined;
+function systemKeychain(): Keychain | undefined {
   if (process.platform === "darwin") return macos;
   if (process.platform === "linux") return secretService;
   return undefined;
 }
+
+/** Where a token may be kept now; FOURMICA_CREDENTIAL_STORE=file says nowhere. */
+const keychainFor = (env: Env): Keychain | undefined =>
+  env.FOURMICA_CREDENTIAL_STORE === "file" ? undefined : systemKeychain();
 
 const keychainRequired = (env: Env) =>
   env.FOURMICA_CREDENTIAL_STORE === "keychain";
@@ -273,18 +284,53 @@ async function isStale(path: string): Promise<LockOwner | false> {
   return quiet ? owner : false;
 }
 
-async function breakStale(path: string, judged: LockOwner): Promise<void> {
-  const aside = `${path}.${randomUUID()}.stale`;
+/**
+ * Takes the lock with its owner already in it. The file appears whole, so no
+ * one ever reads a half-written lock and judges it abandoned.
+ */
+async function tryAcquire(path: string, me: LockOwner): Promise<boolean> {
+  const draft = `${path}.${me.id}.tmp`;
+  await writeFile(draft, JSON.stringify(me), { mode: 0o600 });
   try {
-    await rename(path, aside);
-  } catch {
-    return;
+    await link(draft, path);
+    return true;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "EEXIST") return false;
+    throw error;
+  } finally {
+    await rm(draft, { force: true });
   }
-  const taken = await readOwner(aside);
-  if (taken && taken.id !== judged.id) {
-    await link(aside, path).catch(() => undefined);
+}
+
+/**
+ * Removes an abandoned lock. Judging and removing are two steps, so two
+ * commands breaking the same lock could otherwise have the slower remove the
+ * lock the faster has since taken. Breakers take turns through a second lock
+ * and judge again once they hold it; while one does, the lock can only go
+ * away by being broken, so what it removes is what it judged.
+ */
+async function breakStale(path: string): Promise<boolean> {
+  const turn = `${path}.break`;
+  try {
+    await (await open(turn, "wx", 0o600)).close();
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+    // A turn lasts a moment, so one that outlives that was left by a crash.
+    const held = await stat(turn).catch(() => undefined);
+    if (held && Date.now() - held.mtimeMs > LOCK_STALE_MS) {
+      await rm(turn, { force: true });
+    }
+    return false;
   }
-  await rm(aside, { force: true });
+  try {
+    const stale = await isStale(path);
+    if (!stale) return false;
+    debug(`taking over a stale credentials lock (pid ${stale.pid})`);
+    await rm(path, { force: true });
+    return true;
+  } finally {
+    await rm(turn, { force: true });
+  }
 }
 
 const lockedError = (path: string) =>
@@ -322,22 +368,10 @@ export async function withCredentialLock<T>(
   const deadline = Date.now() + LOCK_WAIT_MS;
 
   for (;;) {
-    try {
-      const handle = await open(path, "wx", 0o600);
-      await handle.writeFile(JSON.stringify(me));
-      await handle.close();
-      break;
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
-      const stale = await isStale(path);
-      if (stale) {
-        debug(`taking over a stale credentials lock (pid ${stale.pid})`);
-        await breakStale(path, stale);
-        continue;
-      }
-      if (Date.now() > deadline) throw lockedError(path);
-      await sleep(50 + Math.floor(Math.random() * 100));
-    }
+    if (await tryAcquire(path, me)) break;
+    if ((await isStale(path)) && (await breakStale(path))) continue;
+    if (Date.now() > deadline) throw lockedError(path);
+    await sleep(50 + Math.floor(Math.random() * 100));
   }
 
   const heartbeat = setInterval(() => {
@@ -369,9 +403,14 @@ export async function storedOrigins(configDir: string): Promise<string[]> {
   }
   const origins: string[] = [];
   for (const name of names.filter((n) => n.endsWith(".json"))) {
-    const entry = (await readJson(join(credentialsDir(configDir), name))) as
-      | Partial<Entry>
-      | undefined;
+    // Only a hint for "you are signed in elsewhere": a file that cannot be
+    // read is left for the command that uses it to report.
+    const entry = (await readJson(join(credentialsDir(configDir), name)).catch(
+      (error: Error) => {
+        debug(`skipping ${name}: ${error.message}`);
+        return undefined;
+      },
+    )) as Partial<Entry> | undefined;
     if (typeof entry?.origin === "string") origins.push(entry.origin);
   }
   return origins;
@@ -402,7 +441,7 @@ export async function loadToken(
           : "the token is in a system keychain this platform does not have",
     };
   }
-  const read = await keychain.read(origin);
+  const read = await keychain.read(keychainAccount(configDir, origin));
   if (read.status !== "found") return read;
   return {
     status: "found",
@@ -416,6 +455,41 @@ export interface SaveOptions {
   env?: Env;
 }
 
+/**
+ * Takes the token out of the system keychain, and says why if it is still
+ * there. FOURMICA_CREDENTIAL_STORE only chooses where new tokens go, so a
+ * token kept in the keychain before it was set is still cleared.
+ */
+async function clearKeychain(
+  configDir: string,
+  origin: string,
+): Promise<string | undefined> {
+  const keychain = systemKeychain();
+  if (!keychain) return undefined;
+  const account = keychainAccount(configDir, origin);
+  try {
+    await keychain.remove(account);
+  } catch (error) {
+    debug(`could not clear the keychain entry: ${(error as Error).message}`);
+  }
+  const left = await keychain.read(account);
+  if (left.status === "missing") return undefined;
+  return left.status === "found" ? `${keychain.name} kept it` : left.reason;
+}
+
+const stuckInKeychain = (reason: string, suggestions: string[]) =>
+  configError(
+    `the token in the system keychain could not be removed: ${reason}`,
+    {
+      code: "KEYCHAIN_UNAVAILABLE",
+      retryable: true,
+      suggestions: [
+        "unlock the keychain, or approve the cli's access to it, and try again",
+        ...suggestions,
+      ],
+    },
+  );
+
 export async function saveToken(
   configDir: string,
   origin: string,
@@ -424,10 +498,12 @@ export async function saveToken(
 ): Promise<{ storage: Storage; where: string }> {
   const env = options.env ?? process.env;
   const keychain = options.fileOnly ? undefined : keychainFor(env);
-  if (keychain && TOKEN.test(token)) {
+  const tried = Boolean(keychain && TOKEN.test(token));
+  if (keychain && tried) {
+    const account = keychainAccount(configDir, origin);
     try {
-      await keychain.write(origin, token);
-      const check = await keychain.read(origin);
+      await keychain.write(account, token);
+      const check = await keychain.read(account);
       if (check.status === "found" && check.token === token) {
         await writeEntry(configDir, {
           origin,
@@ -452,6 +528,21 @@ export async function saveToken(
       ],
     });
   }
+  // The token is going to a file, so the keychain must not keep a token for
+  // this sign-in: the one saved before, or this one if the keychain took it
+  // after all. Nothing would point at it, and logout could not remove it.
+  const before = await readEntry(configDir, origin).catch(() => undefined);
+  const held = before?.storage === "keychain";
+  const stuck =
+    held || tried ? await clearKeychain(configDir, origin) : undefined;
+  if (stuck) {
+    if (held) {
+      throw stuckInKeychain(stuck, [
+        "or sign in again keeping the token there: drop --insecure-storage and FOURMICA_CREDENTIAL_STORE=file",
+      ]);
+    }
+    debug(`the keychain may still hold this token: ${stuck}`);
+  }
   await writeEntry(configDir, {
     origin,
     storage: "file",
@@ -461,18 +552,29 @@ export async function saveToken(
   return { storage: "file", where: credentialsFile(configDir, origin) };
 }
 
+export interface RemoveOptions {
+  /** Forget the sign-in here even if its token cannot be taken out of the keychain. */
+  forget?: boolean;
+}
+
 export async function removeToken(
   configDir: string,
   origin: string,
-  env: Env = process.env,
+  options: RemoveOptions = {},
 ): Promise<boolean> {
   const entry = await readEntry(configDir, origin);
   if (!entry) return false;
   if (entry.storage === "keychain") {
-    try {
-      await keychainFor(env)?.remove(origin);
-    } catch (error) {
-      debug(`could not clear the keychain entry: ${(error as Error).message}`);
+    const stuck = await clearKeychain(configDir, origin);
+    if (stuck && !options.forget) {
+      throw stuckInKeychain(stuck, [
+        "or, to leave it there, run `4mica auth logout --forget`",
+      ]);
+    }
+    if (stuck) {
+      warning(
+        `the token is still in the system keychain (${stuck}); delete the "${SERVICE}" entry by hand`,
+      );
     }
   }
   await rm(credentialsFile(configDir, origin), { force: true });

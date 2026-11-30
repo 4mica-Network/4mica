@@ -13,6 +13,7 @@ import {
   whoAmI,
 } from "../../core/platform.js";
 import { readEnv } from "../../core/settings.js";
+import { failure } from "../../errors.js";
 import { PlatformCommand } from "../../platform-command.js";
 
 type Outcome = "revoked" | "kept" | "unreachable" | "unreadable" | "none";
@@ -31,7 +32,7 @@ export default class AuthLogout extends PlatformCommand {
     }),
     forget: Flags.boolean({
       summary:
-        "sign out here even if the saved token cannot be read, leaving it valid",
+        "sign out here even if the saved token cannot be read or revoked, leaving it valid",
     }),
   };
   static examples = [
@@ -68,8 +69,13 @@ export default class AuthLogout extends PlatformCommand {
                 found.session.kind,
                 flags.revoke,
               );
+        // Forgetting a token the platform did not revoke would leave it
+        // valid with nothing pointing at it, so keep it for another try.
+        if (result === "unreachable" && !flags.forget) {
+          throw notRevoked(platform);
+        }
         await assertHeld();
-        await removeToken(dir, platform.origin);
+        await removeToken(dir, platform.origin, { forget: flags.forget });
         return result;
       },
     );
@@ -93,8 +99,8 @@ export default class AuthLogout extends PlatformCommand {
       );
     } else {
       this.warning(
-        `signed out here, but ${platform.origin} could not be reached to ` +
-          "revoke the token; revoke it in the dashboard under Settings → Developer",
+        `signed out here, but the token could not be revoked on ${platform.origin}; ` +
+          "revoke it in the dashboard under Settings → Developer → CLI sessions",
       );
     }
     if (fromEnv) {
@@ -139,3 +145,16 @@ export default class AuthLogout extends PlatformCommand {
     }
   }
 }
+
+const notRevoked = (platform: Platform) =>
+  failure(
+    `the token could not be revoked on ${platform.origin}, so this cli is still signed in`,
+    {
+      code: "REVOKE_FAILED",
+      retryable: true,
+      suggestions: [
+        "try again once the platform can be reached",
+        FORGET_ADVICE,
+      ],
+    },
+  );

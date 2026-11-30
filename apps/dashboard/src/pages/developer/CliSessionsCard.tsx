@@ -13,8 +13,10 @@ import {
   fetchCliSessions,
   revokeCliSession,
   selectCliSessions,
-  selectCliSessionsState,
+  selectCliSessionsError,
+  selectCliSessionsLoading,
   selectDeveloperError,
+  selectHasLoadedCliSessions,
   selectIsDeveloperPending,
 } from "@stores/developer";
 import type {
@@ -115,7 +117,9 @@ export function CliSessionsCard({ onReveal }: { onReveal: RevealSecret }) {
   const { t } = useTranslation();
   const dispatch = useAppDispatch();
   const sessions = useAppSelector(selectCliSessions);
-  const status = useAppSelector(selectCliSessionsState);
+  const isLoading = useAppSelector(selectCliSessionsLoading);
+  const hasLoaded = useAppSelector(selectHasLoadedCliSessions);
+  const loadError = useAppSelector(selectCliSessionsError);
   const error = useAppSelector(selectDeveloperError);
   const isCreating = useAppSelector(selectIsDeveloperPending("createCliToken"));
   const [name, setName] = useState("");
@@ -224,11 +228,11 @@ export function CliSessionsCard({ onReveal }: { onReveal: RevealSecret }) {
         </form>
       </Card>
 
-      {status.isLoading && !status.hasLoaded ? (
+      {isLoading && !hasLoaded ? (
         <PageSpinner />
-      ) : !status.hasLoaded && status.error ? (
+      ) : !hasLoaded && loadError ? (
         <RetryState
-          message={status.error}
+          message={loadError}
           onRetry={() => dispatch(fetchCliSessions())}
         />
       ) : sessions.length === 0 ? (

@@ -65,6 +65,7 @@ export default class AuthLogin extends PlatformCommand {
       summary: "open the approval page in a browser",
     }),
     name: Flags.string({
+      exclusive: ["with-token"],
       helpValue: "<label>",
       summary:
         "what the dashboard calls this session; this machine's name by default",
@@ -192,7 +193,10 @@ export default class AuthLogin extends PlatformCommand {
     flags: { web: boolean; open: boolean; name?: string; scopes?: string },
     onMinted: () => void,
   ): Promise<string> {
-    if (!flags.web && canPrompt()) {
+    // --name and --scopes describe a browser session; a pasted token has its
+    // own, so asking would only offer a way to have them ignored.
+    const forBrowser = flags.name !== undefined || flags.scopes !== undefined;
+    if (!flags.web && !forBrowser && canPrompt()) {
       const { isCancel, select } = await import("@clack/prompts");
       const how = await select({
         message: "How would you like to sign in?",
