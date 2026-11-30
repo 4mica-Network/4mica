@@ -471,8 +471,7 @@ pub struct ClaimRequest {
     /// CAIP-2 network. Omitted uses the facilitator's default (first configured) network.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub network: Option<String>,
-    /// The cycle as core names it — either the text id or the 0x-prefixed on-chain hash. Omitted
-    /// claims every cycle in which the creditor has an open credit (`/clearing/claim` only).
+    /// The cycle as core names it — either the text id or the 0x-prefixed on-chain hash.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cycle_id: Option<String>,
     pub creditor: String,
@@ -502,28 +501,20 @@ pub struct ClaimResponse {
     pub error_message: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub extra: Option<ResponseExtra>,
-    /// One entry per open credit, when the request named no cycle.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub claims: Option<Vec<CycleClaim>>,
 }
 
-/// What happened to one cycle's credit when a creditor claimed every open credit.
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CycleClaim {
-    /// The on-chain hash.
     pub cycle_id: String,
     pub cycle_id_text: String,
-    /// `claimed`; `already_claimed` or `cycle_finalized` when there is nothing left to claim;
-    /// `not_claimable_yet` when the cycle is not committed or funded yet; otherwise the reason the
-    /// claim failed for, as a named-cycle claim would report it.
     pub outcome: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub transaction: Option<String>,
-    /// The committed net credit, on a claimed cycle only.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub amount: Option<String>,
-    /// Whether claiming again later may succeed. Absent when claimed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub retryable: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -654,8 +645,6 @@ impl ClaimResponse {
         }
     }
 
-    /// The answer to a request that named no cycle: the listing worked, and `claims` says what
-    /// happened to each cycle.
     pub fn swept(network: &str, creditor: Address, claims: Vec<CycleClaim>) -> Self {
         Self {
             success: true,
@@ -910,8 +899,6 @@ mod tests {
         assert_eq!(body["extra"]["retryable"], false);
     }
 
-    /// The wire shape a creditor sweeping its credits branches on: the request succeeded, and each
-    /// cycle carries its own outcome. The amount appears only where something was claimed.
     #[test]
     fn a_sweep_reports_each_cycle_under_its_own_outcome() {
         let credit = |id: &str| OpenCredit {

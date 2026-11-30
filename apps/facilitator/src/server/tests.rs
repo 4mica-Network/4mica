@@ -1754,7 +1754,6 @@ async fn claim_rejects_a_cycle_id_that_could_escape_its_url() {
     assert_eq!(payload["errorReason"], "invalid_payload");
 }
 
-/// Without a cycle the request claims every open credit, so it needs a relayer just the same.
 #[tokio::test]
 async fn claim_without_a_cycle_reports_a_missing_relayer() {
     let state = test_state(
@@ -1795,7 +1794,6 @@ async fn claim_without_a_cycle_rejects_a_malformed_creditor() {
     assert_eq!(payload["errorReason"], "invalid_payload");
 }
 
-/// Verifying is per cycle: there is no preflight for claiming every open credit.
 #[tokio::test]
 async fn claim_verify_requires_a_cycle() {
     let state = test_state(

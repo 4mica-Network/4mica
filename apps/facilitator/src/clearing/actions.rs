@@ -83,8 +83,6 @@ impl ClearingActions {
         parse_pay_terms(action, debtor)
     }
 
-    /// The cycles in which `creditor` has a net credit it has not claimed yet, soonest payment
-    /// deadline first. Core serves another participant's positions to the facilitator role only.
     pub async fn open_credits(&self, creditor: Address) -> Result<Vec<OpenCredit>, ClaimError> {
         let mut url = self.base_url.clone();
         url.set_path(&format!("core/participants/{creditor:#x}/positions"));
@@ -110,7 +108,6 @@ impl ClearingActions {
         self.get_json(url).await
     }
 
-    /// GETs `url` from core as the facilitator; the error is the reason core did not answer.
     async fn get_json<T: DeserializeOwned>(&self, url: Url) -> Result<T, String> {
         let mut request = self.client.get(url);
         if let Some(auth) = &self.auth {
@@ -141,16 +138,12 @@ impl ClearingActions {
     }
 }
 
-/// One cycle in which a creditor can claim. Both ids are core's: `cycle_id_text` is what the
-/// clearing-action route takes, `cycle_id` the on-chain hash.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct OpenCredit {
     pub cycle_id: String,
     pub cycle_id_text: String,
 }
 
-/// The fields of core's `GET /core/participants/{participant}/positions` this service reads. The
-/// published `rpc-4mica` predates the route, so the shape is declared here.
 #[derive(Debug, Deserialize)]
 struct PositionsResponse {
     positions: Vec<Position>,
@@ -163,8 +156,6 @@ struct Position {
     role: ClearingParticipantRole,
 }
 
-/// The creditor's side of `positions`, in core's order. Core lists a debit as open too, and a
-/// participant can be a debtor in one cycle and a creditor in the next.
 fn open_credits_in(positions: PositionsResponse) -> Vec<OpenCredit> {
     positions
         .positions
@@ -391,8 +382,6 @@ mod tests {
         assert_eq!(err.code(), ErrorCode::InvalidPayload);
     }
 
-    /// Core's own JSON for `GET /core/participants/{participant}/positions`, field for field, so a
-    /// rename on core's side fails here rather than as an empty sweep.
     #[test]
     fn open_credits_are_the_creditor_positions_in_cores_order() {
         let position = |cycle: &str, role: &str| {

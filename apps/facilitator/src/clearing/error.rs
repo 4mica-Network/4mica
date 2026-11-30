@@ -30,7 +30,6 @@ pub enum ClaimError {
     /// Core answered, but about a debit rather than the credit that was asked for.
     #[error("core returned a {returned} action for a net-credit claim")]
     ActionMismatch { returned: String },
-    /// `blocked` is set when the revert says where the claim stands rather than that it is wrong.
     #[error("claim would revert: {reason}")]
     SimulationReverted {
         reason: String,
@@ -63,23 +62,14 @@ pub enum ClaimError {
     GasCeilingExceeded { estimated: u64, ceiling: u64 },
 }
 
-/// Where a claim the ClearingHouse refuses stands, for a creditor claiming every open credit at
-/// once: done, or worth asking again later.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ClaimBlock {
-    /// The creditor already claimed this cycle.
     AlreadyClaimed,
-    /// The cycle is closed: its credit was claimed, or 4mica's operator moved it into the
-    /// creditor's collateral.
     Finalized,
-    /// Not committed on-chain yet, or not funded yet: debtors can still pay, and collateral is
-    /// seized after the finality deadline.
     NotYet,
 }
 
 impl ClaimBlock {
-    /// What a cycle's claim decodes to when its revert is one of these. `None` for a revert that
-    /// says the claim itself is wrong (a bad proof, say), which no later attempt fixes.
     fn of(error: &ClearingHouseErrors) -> Option<Self> {
         match error {
             ClearingHouseErrors::AlreadyClaimed(_) => Some(Self::AlreadyClaimed),
@@ -106,7 +96,6 @@ impl ClaimBlock {
     }
 }
 
-/// `ClearingHouse.CycleStatus`, as `InvalidCycleStatus` reports it.
 const COMMITTED: u8 = 0;
 const FINALIZED: u8 = 2;
 
@@ -172,17 +161,28 @@ impl ClaimError {
         }
     }
 
-    /// The outcome reported for one cycle when a creditor claims every open credit, and whether
-    /// asking again later may succeed. A revert that says where the claim stands gets its own
-    /// outcome; anything else is reported under its usual reason.
-    pub fn outcome(&self) -> (&'static str, bool) {
+    pub fn blocked(&self) -> Option<ClaimBlock> {
         match self {
-            Self::SimulationReverted {
-                blocked: Some(block),
-                ..
-            } => (block.as_str(), *block == ClaimBlock::NotYet),
-            other => (other.code().as_str(), other.is_retryable()),
+            Self::SimulationReverted { blocked, .. } => *blocked,
+            _ => None,
         }
+    }
+
+    pub fn outcome(&self) -> (&'static str, bool) {
+        match self.blocked() {
+            Some(block) => (block.as_str(), block == ClaimBlock::NotYet),
+            None => (self.code().as_str(), self.is_retryable()),
+        }
+    }
+
+    pub fn ends_sweep(&self) -> bool {
+        matches!(
+            self,
+            Self::RateLimited
+                | Self::AddressRateLimited { .. }
+                | Self::TooManyInFlight
+                | Self::RelayerBalanceTooLow { .. }
+        )
     }
 }
 
@@ -629,7 +629,6 @@ mod tests {
         );
     }
 
-    /// Every revert that a later attempt can get past: the commit or the funding is still to come.
     #[test]
     fn an_uncommitted_or_unfunded_cycle_is_retried() {
         let not_yet = [
@@ -656,7 +655,6 @@ mod tests {
         }
     }
 
-    /// A revert that says the claim itself is wrong keeps the reason a named-cycle claim reports.
     #[test]
     fn a_bad_proof_is_reported_as_a_revert() {
         let err = blocked(ClearingHouseErrors::InvalidProof(
@@ -666,8 +664,6 @@ mod tests {
         assert_eq!(err.code(), ErrorCode::SimulationReverted);
     }
 
-    /// The named-cycle form answers as it did before the outcomes existed, so SDKs that branch on
-    /// `simulation_reverted` behave the same.
     #[test]
     fn a_blocked_claim_keeps_its_reason_and_retryability() {
         let err = blocked(status(COMMITTED));
@@ -682,5 +678,57 @@ mod tests {
             ClaimError::ActionUnavailable("core returned 404".into()).outcome(),
             ("clearing_action_unavailable", true)
         );
+    }
+
+    #[test]
+    fn throttling_and_a_low_relayer_end_the_sweep() {
+        let ends = [
+            ClaimError::RateLimited,
+            ClaimError::AddressRateLimited {
+                address: Address::ZERO,
+            },
+            ClaimError::TooManyInFlight,
+            ClaimError::RelayerBalanceTooLow {
+                balance: U256::ZERO,
+                floor: U256::from(1u8),
+            },
+        ];
+        for err in ends {
+            assert!(err.ends_sweep(), "{err}");
+        }
+    }
+
+    #[test]
+    fn a_failure_of_one_cycle_does_not_end_the_sweep() {
+        let goes_on = [
+            ClaimError::DuplicateInFlight,
+            blocked(status(COMMITTED)),
+            blocked(ClearingHouseErrors::InvalidProof(
+                ClearingHouse::InvalidProof {},
+            )),
+            ClaimError::ActionUnavailable("core returned 404".into()),
+            ClaimError::RevertedOnChain {
+                tx_hash: B256::ZERO,
+            },
+        ];
+        for err in goes_on {
+            assert!(!err.ends_sweep(), "{err}");
+        }
+    }
+
+    #[test]
+    fn only_a_revert_that_says_where_the_claim_stands_is_blocked() {
+        assert_eq!(
+            blocked(status(FINALIZED)).blocked(),
+            Some(ClaimBlock::Finalized)
+        );
+        assert_eq!(
+            blocked(ClearingHouseErrors::InvalidProof(
+                ClearingHouse::InvalidProof {},
+            ))
+            .blocked(),
+            None
+        );
+        assert_eq!(ClaimError::RateLimited.blocked(), None);
     }
 }
