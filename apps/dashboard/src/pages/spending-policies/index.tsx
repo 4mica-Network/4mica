@@ -70,7 +70,7 @@ export function SpendingPolicies() {
       >
         <div className="flex flex-col gap-3" data-testid="policies-list">
           {policies.map((policy) => (
-            <PolicyCard key={policy.id} policy={policy} canManage={canManage} />
+            <PolicyCard key={policy.id} policy={policy} />
           ))}
         </div>
       </ListState>

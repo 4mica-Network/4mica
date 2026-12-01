@@ -274,17 +274,69 @@ describe("creating a policy step by step", () => {
 describe("a policy's page", () => {
   const team = organization({ id: "acme", personal: false });
 
-  it("is where the list sends you to edit a policy", () => {
+  it("lists a policy as a plain summary that opens its page", () => {
     renderPolicies(team, { policies: [POLICY] });
 
     expect(screen.getByTestId("policy-link-pol_1")).toHaveAttribute(
       "href",
       "/finance/policies/pol_1",
     );
-    expect(screen.getByTestId("policy-edit-pol_1")).toHaveAttribute(
-      "href",
-      "/finance/policies/pol_1",
+    expect(screen.queryByTestId("policy-limits-pol_1")).toBeNull();
+    expect(screen.queryByRole("progressbar")).toBeNull();
+    expect(screen.queryByTestId("policy-freeze")).toBeNull();
+    expect(screen.queryByTestId("policy-delete")).toBeNull();
+  });
+
+  it("shows each limit's usage on its own card", () => {
+    renderPolicies(team, {
+      path: "/finance/policies/pol_1",
+      policies: [
+        {
+          ...POLICY,
+          monthlyLimit: "3000",
+          usage: {
+            asset: null,
+            spentToday: "25",
+            spentThisMonth: "300",
+            reserved: "0",
+          },
+        },
+      ],
+    });
+
+    expect(screen.getByTestId("policy-usage-daily-pol_1")).toHaveTextContent(
+      "25%",
     );
+    expect(screen.getByTestId("policy-usage-monthly-pol_1")).toHaveTextContent(
+      "10%",
+    );
+  });
+
+  it("asks before freezing or deleting a policy", () => {
+    renderPolicies(team, {
+      path: "/finance/policies/pol_1",
+      policies: [POLICY],
+    });
+    const requested = (type: string) =>
+      dispatched.filter((action) => action.type === type);
+
+    fireEvent.click(screen.getByTestId("policy-freeze"));
+    expect(requested(financeActionTypes.FREEZE_POLICY_REQUESTED)).toHaveLength(
+      0,
+    );
+    fireEvent.click(screen.getByTestId("policy-freeze-dialog-confirm"));
+    expect(requested(financeActionTypes.FREEZE_POLICY_REQUESTED)).toEqual([
+      expect.objectContaining({ payload: { id: "pol_1", frozen: true } }),
+    ]);
+
+    fireEvent.click(screen.getByTestId("policy-delete"));
+    expect(requested(financeActionTypes.DELETE_POLICY_REQUESTED)).toHaveLength(
+      0,
+    );
+    fireEvent.click(screen.getByTestId("policy-delete-dialog-confirm"));
+    expect(requested(financeActionTypes.DELETE_POLICY_REQUESTED)).toEqual([
+      expect.objectContaining({ payload: { id: "pol_1" } }),
+    ]);
   });
 
   it("offers the advanced setup", () => {

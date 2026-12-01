@@ -16,8 +16,9 @@ import { LoadFailure } from "@/components/LoadFailure";
 import { PageSpinner } from "@/components/PageSpinner";
 import { usePageTitle } from "@/hooks/usePageTitle";
 import { useWorkspaceMode } from "@/hooks/useWorkspaceMode";
-import { PolicyCard } from "@/pages/spending-policies/PolicyCard";
+import { PolicyControls } from "./PolicyControls";
 import { PolicySettings } from "./PolicySettings";
+import { UsageCards } from "./UsageCards";
 
 const LIST_PATH = "/finance/policies";
 
@@ -74,8 +75,16 @@ export function PolicyDetail() {
       <BackBar label={listTitle} to={LIST_PATH} />
 
       <div className="mx-auto flex w-full flex-col gap-6 lg:max-w-3xl">
-        <PolicyCard policy={policy} canManage={canManage} linked={false} />
-        {canManage && <PolicySettings policy={policy} simple={personal} />}
+        <h1 className="font-semibold text-ink-strong text-lg tracking-tight">
+          {policy.name}
+        </h1>
+        <UsageCards policy={policy} />
+        {canManage && (
+          <>
+            <PolicySettings policy={policy} simple={personal} />
+            <PolicyControls policy={policy} />
+          </>
+        )}
       </div>
     </div>
   );
