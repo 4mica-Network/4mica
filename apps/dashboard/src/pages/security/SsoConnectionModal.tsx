@@ -17,7 +17,13 @@ import {
 import { TriangleAlert } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { FieldRow, Select, TextArea, TextInput } from "@/components/form";
+import {
+  FieldRow,
+  InlineFieldRow,
+  Select,
+  TextArea,
+  TextInput,
+} from "@/components/form";
 import { useOnSuccess } from "@/hooks/useOnSuccess";
 import { AUTO_JOIN_ROLES } from "./DomainsSection";
 
@@ -220,7 +226,7 @@ export function SsoConnectionModal({
           />
         </FieldRow>
 
-        <FieldRow title={t("security.sso.fields.mode")}>
+        <InlineFieldRow title={t("security.sso.fields.mode")}>
           <Segmented
             label={t("security.sso.fields.mode")}
             value={draft.mode}
@@ -236,7 +242,7 @@ export function SsoConnectionModal({
             ]}
             onChange={(value) => set("mode", value)}
           />
-        </FieldRow>
+        </InlineFieldRow>
 
         {draft.mode === "metadata" ? (
           <FieldRow

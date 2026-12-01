@@ -12,7 +12,7 @@ import type {
 import { useAppDispatch, useAppSelector } from "@stores/hooks";
 import { type FormEvent, useEffect, useId, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { FieldRow, TextInput } from "@/components/form";
+import { FieldRow, InlineFieldRow, TextInput } from "@/components/form";
 import { useOnSuccess } from "@/hooks/useOnSuccess";
 
 const CHOOSABLE: { scope: CliScope; key: string }[] = [
@@ -142,7 +142,7 @@ export function CreateCliTokenModal({
             ))}
           </div>
         </FieldRow>
-        <FieldRow title={t("developer.cli.lifetime")}>
+        <InlineFieldRow title={t("developer.cli.lifetime")}>
           <Segmented
             label={t("developer.cli.lifetime")}
             value={lifetime}
@@ -153,7 +153,7 @@ export function CreateCliTokenModal({
             ]}
             onChange={setLifetime}
           />
-        </FieldRow>
+        </InlineFieldRow>
       </form>
     </Modal>
   );

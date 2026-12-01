@@ -149,3 +149,25 @@ export function SettingRow({
     </div>
   );
 }
+
+export function InlineFieldRow({
+  title,
+  description,
+  children,
+}: {
+  title: string;
+  description?: string;
+  children: ReactNode;
+}) {
+  return (
+    <div className="flex items-center justify-between gap-4 py-3 first:pt-0 last:pb-0">
+      <div className="min-w-0">
+        <p className="font-medium text-ink-strong text-sm">{title}</p>
+        {description && (
+          <p className="mt-0.5 text-ink-muted text-xs">{description}</p>
+        )}
+      </div>
+      <div className="shrink-0">{children}</div>
+    </div>
+  );
+}
