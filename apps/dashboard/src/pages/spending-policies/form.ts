@@ -24,7 +24,9 @@ export interface PolicyDraft {
   alertThresholds: string;
 }
 
-export type PolicyErrors = Partial<Record<keyof PolicyDraft, string>>;
+export type PolicyErrorKey = keyof PolicyDraft | "limits";
+
+export type PolicyErrors = Partial<Record<PolicyErrorKey, string>>;
 
 export const AMOUNT_FIELDS = [
   "perPaymentLimit",
@@ -113,8 +115,11 @@ export const validatePolicy = (
       errors[field] = t("finance.policy.errors.amount");
     }
   }
-  if (hasAmount && !parseTokenKey(draft.token)) {
+  if (!parseTokenKey(draft.token)) {
     errors.token = t("finance.policy.errors.tokenRequired");
+  }
+  if (!hasAmount) {
+    errors.limits = t("finance.policy.errors.limitRequired");
   }
 
   const approvals = Number(draft.approvalsRequired);

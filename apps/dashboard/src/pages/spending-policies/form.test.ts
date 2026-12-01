@@ -14,11 +14,11 @@ const draft = (over: Partial<PolicyDraft> = {}): PolicyDraft => ({
 });
 
 describe("spending policy form", () => {
-  it("accepts a policy with no limits and no token", () => {
-    expect(validatePolicy(draft(), t)).toEqual({});
-  });
-
-  it("requires a token as soon as any limit is set", () => {
+  it("requires a token and at least one limit", () => {
+    expect(validatePolicy(draft(), t)).toEqual({
+      token: "finance.policy.errors.tokenRequired",
+      limits: "finance.policy.errors.limitRequired",
+    });
     for (const field of [
       "perPaymentLimit",
       "dailyLimit",
@@ -28,10 +28,10 @@ describe("spending policy form", () => {
       expect(validatePolicy(draft({ [field]: "5" }), t)).toEqual({
         token: "finance.policy.errors.tokenRequired",
       });
+      expect(
+        validatePolicy(draft({ [field]: "5", token: "BASE_SEPOLIA:" }), t),
+      ).toEqual({});
     }
-    expect(
-      validatePolicy(draft({ dailyLimit: "5", token: "BASE_SEPOLIA:" }), t),
-    ).toEqual({});
   });
 
   it("needs the target that the scope names", () => {

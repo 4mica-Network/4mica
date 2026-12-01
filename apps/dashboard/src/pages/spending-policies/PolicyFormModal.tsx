@@ -30,6 +30,7 @@ import {
   draftFrom,
   emptyDraft,
   type PolicyDraft,
+  type PolicyErrorKey,
   toPolicyInput,
   validatePolicy,
 } from "./form";
@@ -99,8 +100,14 @@ export function PolicyFormModal({
 
   const targets = useScopeTargets(draft.scope, draft.projectId);
   const errors = validatePolicy(draft, t);
-  const shown = (key: keyof PolicyDraft) =>
+  const shown = (key: PolicyErrorKey) =>
     (submitted ? errors[key] : undefined) ?? issues[key];
+
+  const limitsError = shown("limits") && (
+    <p className="text-danger text-xs" role="alert">
+      {shown("limits")}
+    </p>
+  );
 
   const tokens = useMemo(() => {
     const options = tokenOptions(networks);
@@ -385,6 +392,7 @@ export function PolicyFormModal({
             <div className="grid gap-x-4 sm:grid-cols-3">
               {LIMIT_FIELDS.map(amountField)}
             </div>
+            {limitsError}
             <Disclosure
               key={`${policy?.id ?? "new"}:${isOpen}`}
               label={t("finance.policy.advanced")}
@@ -412,6 +420,7 @@ export function PolicyFormModal({
             <div className="grid gap-x-4 sm:grid-cols-2">
               {AMOUNT_FIELDS.map(amountField)}
             </div>
+            {limitsError}
             {approvalsField}
             {recipientsField}
           </>
