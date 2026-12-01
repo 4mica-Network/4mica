@@ -38,7 +38,7 @@
   "customer.row.moreIdentities_one": "+{{count}} Identität",
   "customer.row.moreIdentities_other": "+{{count}} Identitäten",
   "customer.empty.title": "Noch keine Kunden",
-  "customer.empty.description": "Fügen Sie einen Kunden hinzu und verknüpfen Sie die Wallet, von der aus er zahlt, um alles zu sehen, was diese Adresse bereits bei Ihnen ausgegeben hat.",
+  "customer.empty.description": "Fügen Sie einen Kunden und seine Wallet hinzu, um seine Ausgaben zu sehen.",
   "customer.empty.filteredTitle": "Keine Kunden entsprechen diesen Filtern",
   "customer.empty.filteredDescription": "Versuchen Sie einen anderen Suchbegriff oder setzen Sie die Filter zurück, um alle anzuzeigen.",
   "customer.errorState.title": "Ihre Kunden konnten nicht geladen werden",

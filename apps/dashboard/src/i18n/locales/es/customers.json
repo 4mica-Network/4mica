@@ -41,7 +41,7 @@
   "customer.row.moreIdentities_other": "+{{count}} identidades",
   "customer.row.moreIdentities_many": "+{{count}} identidades",
   "customer.empty.title": "Aún no hay clientes",
-  "customer.empty.description": "Añada un cliente y vincule la billetera desde la que paga para ver todo lo que esa dirección ya ha gastado con usted.",
+  "customer.empty.description": "Añada un cliente y su billetera para ver lo que ha gastado.",
   "customer.empty.filteredTitle": "Ningún cliente coincide con esos filtros",
   "customer.empty.filteredDescription": "Pruebe con otro término de búsqueda o borre los filtros para ver a todos.",
   "customer.errorState.title": "No se pudieron cargar sus clientes",

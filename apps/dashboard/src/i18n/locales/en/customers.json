@@ -38,7 +38,7 @@
   "customer.row.moreIdentities_one": "+{{count}} identity",
   "customer.row.moreIdentities_other": "+{{count}} identities",
   "customer.empty.title": "No customers yet",
-  "customer.empty.description": "Add a customer and attach the wallet they pay from to see everything that address has already spent with you.",
+  "customer.empty.description": "Add a customer and their wallet to see what they've spent.",
   "customer.empty.filteredTitle": "No customers match those filters",
   "customer.empty.filteredDescription": "Try a different search term, or clear the filters to see everyone.",
   "customer.errorState.title": "Couldn't load your customers",
