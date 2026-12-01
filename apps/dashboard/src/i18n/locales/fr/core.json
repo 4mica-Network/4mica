@@ -130,7 +130,7 @@
   "page.settings.compliance.title": "Conformité",
   "page.settings.compliance.description": "Les informations nécessaires pour vérifier votre entreprise avant qu’elle puisse vendre sur 4Mica.",
   "page.settings.developer.title": "Développeurs",
-  "page.settings.developer.description": "Clés API, webhooks et bascule du sandbox vers le mode live.",
+  "page.settings.developer.description": "Clés API, accès CLI et webhooks.",
   "settings.update": "Mettre à jour",
   "onboarding.stepOf": "{{current}} sur {{total}}",
   "wallet.role.payer": "Payeur",

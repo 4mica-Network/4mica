@@ -60,9 +60,7 @@ describe("CliSessionsCard", () => {
     render(<CliSessionsCard onReveal={vi.fn()} />);
 
     const [bound, unbound] = screen.getAllByTestId("cli-session-organization");
-    expect(bound).toHaveTextContent("developer.cli.organization: Acme");
-    expect(unbound).toHaveTextContent(
-      "developer.cli.organization: developer.cli.anyOrganization",
-    );
+    expect(bound).toHaveTextContent("Acme");
+    expect(unbound).toHaveTextContent("developer.cli.anyOrganization");
   });
 });
