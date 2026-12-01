@@ -364,7 +364,7 @@
 
   .btn-danger {
     background: rgb(var(--color-danger));
-    color: rgb(var(--surface-deep));
+    color: #fff;
   }
 
   .btn-danger:hover {
