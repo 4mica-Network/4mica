@@ -130,21 +130,28 @@ export function usePolicyFields({
   );
 
   const mode = (
-    <FieldRow
-      title={t("finance.policy.fields.mode")}
-      description={t(`finance.policy.modeHint.${draft.mode}`)}
-    >
-      <Segmented<PolicyMode>
-        label={t("finance.policy.fields.mode")}
-        value={draft.mode}
-        options={[
-          { value: "ENFORCE", label: t("finance.mode.ENFORCE") },
-          { value: "MONITOR", label: t("finance.mode.MONITOR") },
-        ]}
-        onChange={(value) => set("mode", value)}
-        data-testid={id("mode")}
-      />
-    </FieldRow>
+    <div className="flex items-center justify-between gap-4 py-3">
+      <div className="min-w-0">
+        <p className="font-medium text-ink-strong text-sm">
+          {t("finance.policy.fields.mode")}
+        </p>
+        <p className="mt-0.5 text-ink-muted text-xs">
+          {t(`finance.policy.modeHint.${draft.mode}`)}
+        </p>
+      </div>
+      <div className="shrink-0">
+        <Segmented<PolicyMode>
+          label={t("finance.policy.fields.mode")}
+          value={draft.mode}
+          options={[
+            { value: "ENFORCE", label: t("finance.mode.ENFORCE") },
+            { value: "MONITOR", label: t("finance.mode.MONITOR") },
+          ]}
+          onChange={(value) => set("mode", value)}
+          data-testid={id("mode")}
+        />
+      </div>
+    </div>
   );
 
   const target = (
