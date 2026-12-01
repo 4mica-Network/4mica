@@ -32,6 +32,7 @@ const meta = {
   },
   argTypes: {
     disabled: { control: "boolean" },
+    searchable: { control: "boolean" },
     placeholder: { control: "text" },
     searchPlaceholder: { control: "text" },
     selectedValues: { table: { disable: true } },
@@ -105,4 +106,44 @@ export const ManyOptions: Story = {
 export const NoResults: Story = {
   args: { label: "Supported regions", searchPlaceholder: "Try typing zzz" },
   render: (args) => <ControlledComboBox {...args} />,
+};
+
+const SCOPES: ComboBoxOption[] = [
+  { title: "Create payments", value: "payments:write" },
+  { title: "Resolve customers", value: "customers:resolve" },
+  { title: "Read resources", value: "resources:read" },
+];
+
+/**
+ * A short list needs no search field. The trigger names what is selected
+ * instead of counting it.
+ */
+export const WithoutSearch: Story = {
+  args: {
+    label: "Scopes",
+    options: SCOPES,
+    searchable: false,
+    selectedValues: ["payments:write", "resources:read"],
+  },
+  render: (args) => {
+    const titles = (values: Array<string | number>) =>
+      SCOPES.filter((option) => values.includes(option.value))
+        .map((option) => option.title)
+        .join(", ");
+    const Named = () => {
+      const [selected, setSelected] = useState(args.selectedValues);
+      return (
+        <ComboBox
+          {...args}
+          selectedValues={selected}
+          selectedText={() => titles(selected)}
+          onChange={(next) => {
+            setSelected(next);
+            args.onChange(next);
+          }}
+        />
+      );
+    };
+    return <Named />;
+  },
 };
