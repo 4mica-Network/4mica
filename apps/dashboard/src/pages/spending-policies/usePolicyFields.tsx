@@ -255,9 +255,7 @@ export function usePolicyFields({
           onChange={(value) => set("token", value)}
         />
       </FieldRow>
-      <div className="grid gap-x-4 sm:grid-cols-3">
-        {LIMIT_FIELDS.map(amount)}
-      </div>
+      {LIMIT_FIELDS.map(amount)}
       {shown("limits") && (
         <p className="text-danger text-xs" role="alert">
           {shown("limits")}
