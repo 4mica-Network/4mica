@@ -2,6 +2,7 @@ import {
   createSpendingPolicyHandler,
   deleteSpendingPolicyHandler,
   freezeSpendingPolicyHandler,
+  getSpendingPolicyHandler,
   listSpendingPoliciesHandler,
   unfreezeSpendingPolicyHandler,
   updateSpendingPolicyHandler,
@@ -137,14 +138,21 @@ export const spendingPolicyRoutes: FastifyPluginCallback = (
             scope: { type: "string", enum: scopes },
             projectId: { type: "string", maxLength: 64 },
             mode: { type: "string", enum: modes },
+            page: { type: "integer", minimum: 1 },
+            limit: { type: "integer", minimum: 1, maximum: 100 },
           },
         },
         response: {
           ...limitedResponses,
           200: {
             type: "object",
-            required: ["items"],
-            properties: { items: { type: "array", items: policySchema } },
+            required: ["items", "total", "page", "limit"],
+            properties: {
+              items: { type: "array", items: policySchema },
+              total: { type: "integer" },
+              page: { type: "integer" },
+              limit: { type: "integer" },
+            },
           },
           400: errorResponseSchema,
           401: errorResponseSchema,
@@ -154,6 +162,27 @@ export const spendingPolicyRoutes: FastifyPluginCallback = (
       },
     },
     listSpendingPoliciesHandler,
+  );
+
+  app.get(
+    "/me/spending-policies/:id",
+    {
+      ...base,
+      schema: {
+        tags: ["spending-policies"],
+        summary: "Get one spending policy with its current usage",
+        security: [{ bearerAuth: [] }],
+        params: idParamSchema,
+        response: {
+          ...limitedResponses,
+          200: policySchema,
+          401: errorResponseSchema,
+          403: errorResponseSchema,
+          404: errorResponseSchema,
+        },
+      },
+    },
+    getSpendingPolicyHandler,
   );
 
   app.post(

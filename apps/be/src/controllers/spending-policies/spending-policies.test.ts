@@ -330,6 +330,43 @@ describe("spending policy CRUD", () => {
     ]);
   });
 
+  it("pages the list and reports the total", async () => {
+    actAs(h.db.tenancy, "VIEWER");
+    for (const name of ["A", "B", "C"]) {
+      seedPolicy({ name });
+    }
+
+    const first = await send("GET", "/me/spending-policies?limit=2");
+    expect(first.json()).toMatchObject({ total: 3, page: 1, limit: 2 });
+    expect(first.json().items.map((p: { name: string }) => p.name)).toEqual([
+      "A",
+      "B",
+    ]);
+
+    const second = await send("GET", "/me/spending-policies?limit=2&page=2");
+    expect(second.json().items.map((p: { name: string }) => p.name)).toEqual([
+      "C",
+    ]);
+
+    expect(
+      (await send("GET", "/me/spending-policies?page=100000")).statusCode,
+    ).toBe(400);
+  });
+
+  it("reads one policy with its usage, and 404s a foreign one", async () => {
+    actAs(h.db.tenancy, "VIEWER");
+    const policy = seedPolicy({ name: "Mine" });
+    const foreign = seedPolicy({ organizationId: OTHER_ORG_ID });
+
+    const res = await send("GET", `/me/spending-policies/${policy.id}`);
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toMatchObject({ id: policy.id, name: "Mine" });
+
+    expect(
+      (await send("GET", `/me/spending-policies/${foreign.id}`)).statusCode,
+    ).toBe(404);
+  });
+
   it("updates, rejecting a change that leaves limits without a network", async () => {
     const policy = seedPolicy();
     const bad = await send("PATCH", `/me/spending-policies/${policy.id}`, {

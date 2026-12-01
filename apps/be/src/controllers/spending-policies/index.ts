@@ -2,6 +2,7 @@ import type { ProjectRole } from "@4mica/db";
 import { effectiveProjectRole } from "@auth/permissions";
 import type { Tenant } from "@auth/tenant";
 import { requireApproval } from "@controllers/approvals/gate";
+import { MAX_OFFSET } from "@controllers/schema-primitives";
 import {
   invalidBody,
   notFound,
@@ -200,11 +201,39 @@ export const listSpendingPoliciesHandler: RouteHandler = async (
     return invalidBody(reply, parsed.issues);
   }
 
-  const rows = await listPolicies(tenant.orgId, parsed.data);
+  const { page, limit, ...filter } = parsed.data;
+  if ((page - 1) * limit > MAX_OFFSET) {
+    return invalidBody(reply, [
+      { path: "page", message: "is beyond the last page" },
+    ]);
+  }
+
+  const { rows, total } = await listPolicies(tenant.orgId, filter, {
+    page,
+    limit,
+  });
   const usage = await usageForPolicies(tenant.orgId, rows);
   return reply.send({
     items: rows.map((row) => toPolicy(row, usage.get(row.id) ?? null)),
+    total,
+    page,
+    limit,
   });
+};
+
+export const getSpendingPolicyHandler: RouteHandler = async (
+  request,
+  reply,
+) => {
+  const tenant = await requireTenant(request, reply, "finance.read");
+  if (!tenant) {
+    return reply;
+  }
+  const row = await findPolicy(tenant.orgId, idOf(request));
+  if (!row) {
+    return notFound(reply, "spending policy");
+  }
+  return respond(reply, tenant, row);
 };
 
 export const createSpendingPolicyHandler: RouteHandler = async (

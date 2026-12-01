@@ -154,7 +154,11 @@ describe.skipIf(!url)("accounting periods on real Postgres", () => {
     };
 
     const usage = async (now: Date) => {
-      const rows = await policies.listPolicies(org.id, {});
+      const { rows } = await policies.listPolicies(
+        org.id,
+        {},
+        { page: 1, limit: 20 },
+      );
       const found = (await policies.usageForPolicies(org.id, rows, now)).get(
         rows[0]?.id as string,
       );

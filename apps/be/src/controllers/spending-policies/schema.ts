@@ -1,7 +1,10 @@
 import {
   address,
+  DEFAULT_PAGE_SIZE,
+  MAX_PAGE_SIZE,
   PaymentNetworkSchema,
   positiveDecimalAmount,
+  positiveInt,
   singleLine,
 } from "@controllers/schema-primitives";
 import * as v from "valibot";
@@ -84,6 +87,8 @@ export const ListSpendingPoliciesQuerySchema = v.object({
   scope: v.optional(SpendingPolicyScopeSchema),
   projectId: v.optional(uuid),
   mode: v.optional(SpendingPolicyModeSchema),
+  page: positiveInt(1, Number.MAX_SAFE_INTEGER),
+  limit: positiveInt(DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE),
 });
 
 export interface PolicyShape {

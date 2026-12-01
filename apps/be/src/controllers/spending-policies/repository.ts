@@ -104,18 +104,30 @@ export interface ListPoliciesFilter {
   mode?: SpendingPolicyMode;
 }
 
-export const listPolicies = (orgId: string, filter: ListPoliciesFilter) =>
-  prisma.spendingPolicy.findMany({
-    where: {
-      organizationId: orgId,
-      deletedAt: null,
-      ...(filter.scope ? { scope: filter.scope } : {}),
-      ...(filter.projectId ? { projectId: filter.projectId } : {}),
-      ...(filter.mode ? { mode: filter.mode } : {}),
-    },
-    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-    select: POLICY_SELECT,
-  });
+export const listPolicies = async (
+  orgId: string,
+  filter: ListPoliciesFilter,
+  page: { page: number; limit: number },
+) => {
+  const where = {
+    organizationId: orgId,
+    deletedAt: null,
+    ...(filter.scope ? { scope: filter.scope } : {}),
+    ...(filter.projectId ? { projectId: filter.projectId } : {}),
+    ...(filter.mode ? { mode: filter.mode } : {}),
+  };
+  const [rows, total] = await prisma.$transaction([
+    prisma.spendingPolicy.findMany({
+      where,
+      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+      skip: (page.page - 1) * page.limit,
+      take: page.limit,
+      select: POLICY_SELECT,
+    }),
+    prisma.spendingPolicy.count({ where }),
+  ]);
+  return { rows, total };
+};
 
 type Db = Prisma.TransactionClient;
 

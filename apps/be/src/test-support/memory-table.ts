@@ -89,7 +89,11 @@ export interface MemoryTable<T extends Row> {
   seed: (...rows: Partial<T>[]) => T[];
   findFirst: (args?: { where?: Where; orderBy?: unknown }) => Promise<T | null>;
   findUnique: (args: { where: Where }) => Promise<T | null>;
-  findMany: (args?: { where?: Where; take?: number }) => Promise<T[]>;
+  findMany: (args?: {
+    where?: Where;
+    skip?: number;
+    take?: number;
+  }) => Promise<T[]>;
   create: (args: { data: Partial<T> }) => Promise<T>;
   createManyAndReturn: (args: {
     data: Partial<T>[];
@@ -167,7 +171,10 @@ export const memoryTable = <T extends Row>(
     },
     findMany: async (args = {}) =>
       sorted(rows.filter((row) => matches(row, args.where)))
-        .slice(0, args.take ?? Number.POSITIVE_INFINITY)
+        .slice(
+          args.skip ?? 0,
+          (args.skip ?? 0) + (args.take ?? Number.POSITIVE_INFINITY),
+        )
         .map((row) => decorate({ ...row })),
     create: async ({ data }) => {
       const row = build(data);
