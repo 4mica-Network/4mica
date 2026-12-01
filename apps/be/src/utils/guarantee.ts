@@ -9,7 +9,7 @@ export interface ReportedGuarantee {
   amount: string;
 }
 
-const toUnits = (amount: string, decimals: number): bigint | null => {
+export const toUnits = (amount: string, decimals: number): bigint | null => {
   const [whole, fraction = ""] = amount.split(".");
   if (!/^0*$/.test(fraction.slice(decimals))) {
     return null;
@@ -46,4 +46,30 @@ export const guaranteeMismatch = (
     return "amount";
   }
   return null;
+};
+
+const scaleOf = (amount: string): number => amount.split(".")[1]?.length ?? 0;
+
+/**
+ * Whether two reported amounts name the same value, where either may be in
+ * display units and the other in the asset's base units — sellers report
+ * both, and rows written before reports were normalized hold whichever.
+ */
+export const sameAmount = (
+  a: string,
+  b: string,
+  decimals: number | null,
+): boolean => {
+  const scale = Math.max(scaleOf(a), scaleOf(b));
+  if (toUnits(a, scale) === toUnits(b, scale)) {
+    return true;
+  }
+  if (!decimals) {
+    return false;
+  }
+  const [wholeA, wholeB] = [toUnits(a, 0), toUnits(b, 0)];
+  return (
+    (wholeA !== null && wholeA === toUnits(b, decimals)) ||
+    (wholeB !== null && wholeB === toUnits(a, decimals))
+  );
 };

@@ -13,6 +13,7 @@ export function CurrentUserProvider({ children }: { children: ReactNode }) {
   const { signOut } = useClerk();
   const dispatch = useAppDispatch();
   const [tokenReady, setTokenReady] = useState(false);
+  const [sessionUserId, setSessionUserId] = useState<string | null>(null);
 
   const getTokenRef = useRef(getToken);
   getTokenRef.current = getToken;
@@ -50,9 +51,11 @@ export function CurrentUserProvider({ children }: { children: ReactNode }) {
     }
     dispatch(resetSession());
     dispatch(fetchUser());
+    setSessionUserId(userId);
     return () => {
       dispatch(resetSession());
       clearVerifyToken();
+      setSessionUserId(null);
     };
   }, [dispatch, isSignedIn, tokenReady, userId]);
 
@@ -72,7 +75,7 @@ export function CurrentUserProvider({ children }: { children: ReactNode }) {
     };
   }, [dispatch, isSignedIn, tokenReady]);
 
-  if (!tokenReady) {
+  if (!tokenReady || (isSignedIn && sessionUserId !== userId)) {
     return <FullScreenLoader />;
   }
 

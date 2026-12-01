@@ -22,6 +22,7 @@ import type {
 
 export const customerPendingKeys = {
   row: (id: string) => `customer:${id}`,
+  remove: (id: string) => `customerDelete:${id}`,
   status: (id: string) => `customerStatus:${id}`,
   policy: (id: string) => `customerPolicy:${id}`,
   usageReset: (id: string) => `customerUsageReset:${id}`,
@@ -197,7 +198,7 @@ export const setCustomerStatusSucceeded = (
 export const deleteCustomer = (payload: { id: string }) => ({
   type: actionTypes.DELETE_CUSTOMER_REQUESTED,
   payload,
-  meta: { pendingKey: customerPendingKeys.row(payload.id) },
+  meta: { pendingKey: customerPendingKeys.remove(payload.id) },
 });
 
 export const deleteCustomerSucceeded = (id: string, meta: PendingMeta) => ({

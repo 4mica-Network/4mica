@@ -112,6 +112,30 @@ describe("scrubText", () => {
     );
   });
 
+  it("removes values under quoted JSON and Python-style keys", () => {
+    expect(
+      scrubText(
+        `{"password":"hunter2","apiKey" : "k1",'session_id': 's1',"ok":1}`,
+      ),
+    ).toBe(
+      `{"password":${FILTERED},"apiKey" : ${FILTERED},'session_id': ${FILTERED},"ok":1}`,
+    );
+  });
+
+  it.each([
+    "token.",
+    "a-token-",
+  ])("scans a cap-sized run of %j without backtracking for seconds", (unit) => {
+    const text = unit
+      .repeat(Math.ceil(MAX_SCRUB_INPUT_LENGTH / unit.length))
+      .slice(0, MAX_SCRUB_INPUT_LENGTH);
+    const started = performance.now();
+
+    scrubText(text);
+
+    expect(performance.now() - started).toBeLessThan(5000);
+  });
+
   it("keeps request ids, wallet addresses, file paths and prose", () => {
     const text = [
       "request 0f3a9c2b7e8d4f1a0b2c3d4e5f6a7b8c",

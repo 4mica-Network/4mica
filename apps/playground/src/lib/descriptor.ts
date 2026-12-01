@@ -139,7 +139,7 @@ const integrationOf = (
     `Deposit collateral at 4Mica for the wallet that will pay, on ${PAYMENT_NETWORKS[network].label}.`,
     "Create FourMicaEvmScheme with that signer, then wrap fetch with wrapFetchWithPaymentFromConfig.",
     "Call the resource url. The client answers the 402, signs a guarantee and retries automatically.",
-    "Read the settled payment certificate from the X-PAYMENT-RESPONSE header.",
+    "Read the settled payment certificate from the PAYMENT-RESPONSE header.",
   ],
   guide: page,
   docs: links.docs,

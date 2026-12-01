@@ -76,6 +76,7 @@ export async function POST(request: NextRequest) {
   for (const handle of handles) {
     revalidateTag(profileTag(handle), { expire: 0 });
     revalidatePath(`/${handle}`, "layout");
+    revalidatePath(`/api/og/${handle}`);
   }
 
   for (const { kind, id } of resources) {

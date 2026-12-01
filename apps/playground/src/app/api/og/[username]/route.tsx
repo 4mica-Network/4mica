@@ -4,7 +4,10 @@ import { parseUsername } from "@/schema/params";
 import { getAnonymousProfile } from "@/services/profile";
 import { SITE_NAME } from "@/services/seo";
 
-export const revalidate = 3600;
+export const revalidate = 300;
+
+const OG_CACHE_CONTROL =
+  "public, max-age=300, s-maxage=300, stale-while-revalidate=60";
 
 const OG_SIZE = { width: 1200, height: 630 };
 const NAME_LIMIT = 46;
@@ -128,10 +131,7 @@ export async function GET(_request: Request, { params }: RouteContext) {
     </div>,
     {
       ...OG_SIZE,
-      headers: {
-        "cache-control":
-          "public, max-age=3600, s-maxage=86400, stale-while-revalidate=604800",
-      },
+      headers: { "cache-control": OG_CACHE_CONTROL },
     },
   );
 }

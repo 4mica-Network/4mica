@@ -1,8 +1,10 @@
 import type { WalletBalance } from "@stores/balance/type";
 import type { MonthlyBucket, RankedEntry } from "@stores/payment/type";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   collateralRows,
+  formatAmount,
+  formatBalance,
   formatPercent,
   growthOf,
   rankBy,
@@ -11,6 +13,34 @@ import {
   sumVolume,
   totalsByAsset,
 } from "./metrics";
+
+const locale = vi.hoisted(() => ({ current: "en" }));
+
+vi.mock("@/i18n/locale", () => ({ currentLocale: () => locale.current }));
+
+describe("formatBalance", () => {
+  afterEach(() => {
+    locale.current = "en";
+  });
+
+  it("formats in the same locale as every other amount on the page", () => {
+    locale.current = "de";
+
+    expect(formatBalance(1_234_500_000n, 6)).toBe("1.234,5");
+    expect(formatBalance(1_234_500_000n, 6)).toBe(formatAmount(1234.5));
+  });
+
+  it("keeps every base unit of an 18-decimal balance", () => {
+    expect(formatBalance("1000000000000000001", 18)).toBe(
+      "1.000000000000000001",
+    );
+    expect(formatBalance("12345000000000000000000", 18)).toBe("12,345");
+  });
+
+  it("shows zero as zero", () => {
+    expect(formatBalance(0n, 18)).toBe("0");
+  });
+});
 
 const bucket = (amount: string | null): MonthlyBucket => ({
   month: "2026-09",

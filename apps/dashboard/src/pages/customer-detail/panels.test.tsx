@@ -1028,8 +1028,22 @@ describe("RemovePanel", () => {
     ).toBeNull();
   });
 
-  it("leaves for the list once the delete lands", () => {
+  it("stays put when a details save on the same customer lands", () => {
     storeState.customer.pending = { "customer:customer_1": true };
+    const view = renderPanel();
+
+    storeState.customer.pending = {};
+    view.rerender(
+      <MemoryRouter>
+        <RemovePanel customer={customer()} />
+      </MemoryRouter>,
+    );
+
+    expect(navigate).not.toHaveBeenCalled();
+  });
+
+  it("leaves for the list once the delete lands", () => {
+    storeState.customer.pending = { "customerDelete:customer_1": true };
     const view = renderPanel();
 
     expect(navigate).not.toHaveBeenCalled();
