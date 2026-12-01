@@ -1,9 +1,10 @@
+import type { SpendingPolicyPage } from "@api/finance";
 import * as api from "@api/finance";
 import i18n from "@i18n";
 import { fetchFinanceBadges } from "@stores/financeBadge/actions";
 import { errorCode, failureMessage } from "@stores/organization/saga";
-import { definedParams, type PendingMeta } from "@stores/utils";
-import { toIssueMap, toMessage } from "@utils/http-errors";
+import { definedParams, type PendingMeta, pageBeyondEnd } from "@stores/utils";
+import { isNotFound, toIssueMap, toMessage } from "@utils/http-errors";
 import type { Task } from "redux-saga";
 import {
   call,
@@ -34,9 +35,13 @@ import {
   fetchListFailed,
   fetchListPending,
   fetchListSucceeded,
+  fetchPolicies as fetchPoliciesAction,
   fetchPoliciesFailed,
   fetchPoliciesPending,
   fetchPoliciesSucceeded,
+  fetchPolicyFailed,
+  fetchPolicyPending,
+  fetchPolicySucceeded,
   fetchReportFailed,
   fetchReportPending,
   fetchReportSucceeded,
@@ -44,6 +49,7 @@ import {
   freezePolicySucceeded,
   saveGovernanceSucceeded,
   savePolicySucceeded,
+  setPolicyPage,
 } from "./actions";
 import actionTypes from "./actionTypes";
 import { selectFinanceState } from "./selector";
@@ -119,10 +125,21 @@ export const rangeParams = (range: ReportRange) => ({
 export function* fetchPolicies(): Generator {
   try {
     yield put(fetchPoliciesPending());
-    const { items } = (yield call(api.getSpendingPolicies)) as {
-      items: SpendingPolicy[];
-    };
-    yield put(fetchPoliciesSucceeded(items));
+    const { policiesPage, policiesLimit } = (yield select(
+      selectFinanceState,
+    )) as FinanceState;
+    const result = (yield call(api.getSpendingPolicies, {
+      page: policiesPage,
+      limit: policiesLimit,
+    })) as SpendingPolicyPage;
+
+    const lastPage = pageBeyondEnd(result);
+    if (lastPage !== null) {
+      yield put(setPolicyPage(lastPage));
+      return;
+    }
+
+    yield put(fetchPoliciesSucceeded(result));
   } catch (error) {
     yield put(
       fetchPoliciesFailed(
@@ -130,6 +147,29 @@ export function* fetchPolicies(): Generator {
           error,
           t("store.finance.policiesFailed", "Couldn't load the policies."),
         ),
+      ),
+    );
+  }
+}
+
+export function* fetchPolicy(action: {
+  type: string;
+  payload: { id: string };
+}): Generator {
+  const { id } = action.payload;
+  try {
+    yield put(fetchPolicyPending(id));
+    const policy = (yield call(api.getSpendingPolicy, id)) as SpendingPolicy;
+    yield put(fetchPolicySucceeded(policy));
+  } catch (error) {
+    yield put(
+      fetchPolicyFailed(
+        id,
+        toMessage(
+          error,
+          t("store.finance.policyFailed", "Couldn't load the policy."),
+        ),
+        isNotFound(error),
       ),
     );
   }
@@ -146,6 +186,9 @@ export function* savePolicy(action: {
       id ? api.updateSpendingPolicy(id, data) : api.createSpendingPolicy(data),
     )) as SpendingPolicy;
     yield put(savePolicySucceeded(policy, action.meta));
+    if (!id) {
+      yield put(fetchPoliciesAction());
+    }
     notifySuccess({
       title: id
         ? t("store.finance.policyUpdated", "Policy updated")
@@ -172,6 +215,7 @@ export function* deletePolicy(action: {
   try {
     yield call(() => api.deleteSpendingPolicy(action.payload.id));
     yield put(deletePolicySucceeded(action.payload.id, action.meta));
+    yield put(fetchPoliciesAction());
     notifySuccess({
       title: t("store.finance.policyDeleted", "Policy deleted"),
       content: t(
@@ -509,7 +553,11 @@ const takeLatestBy = <A extends { type: string; payload: object }>(
   });
 
 export default [
-  takeLatest(actionTypes.FETCH_POLICIES_REQUESTED, fetchPolicies),
+  takeLatest(
+    [actionTypes.FETCH_POLICIES_REQUESTED, actionTypes.SET_POLICY_PAGE],
+    fetchPolicies,
+  ),
+  takeLatest(actionTypes.FETCH_POLICY_REQUESTED, fetchPolicy),
   takeEvery(actionTypes.SAVE_POLICY_REQUESTED, savePolicy),
   takeEvery(actionTypes.DELETE_POLICY_REQUESTED, deletePolicy),
   takeEvery(actionTypes.FREEZE_POLICY_REQUESTED, freezePolicy),

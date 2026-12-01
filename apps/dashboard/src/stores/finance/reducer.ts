@@ -19,6 +19,8 @@ import type {
 
 const DAY_MS = 86_400_000;
 
+const POLICY_PAGE_SIZE = 20;
+
 export const isoDay = (time: number): string =>
   new Date(time).toISOString().slice(0, 10);
 
@@ -51,8 +53,14 @@ const INITIAL_REPORTS: ReportsState = {
 
 export const INITIAL_STATE: FinanceState = {
   policies: [],
+  policiesTotal: 0,
+  policiesPage: 1,
+  policiesLimit: POLICY_PAGE_SIZE,
   policiesStatus: "idle",
   policiesError: null,
+  policy: null,
+  policyStatus: "idle",
+  policyError: null,
   approvals: paged({ status: "", kind: "" }),
   alerts: paged({ acknowledged: "false", kind: "" }),
   authorizations: paged({ status: "", projectId: "", from: "", to: "" }),
@@ -103,13 +111,63 @@ export default function financeReducer(
         policiesError: null,
       };
 
-    case actionTypes.FETCH_POLICIES_SUCCEEDED:
+    case actionTypes.FETCH_POLICIES_SUCCEEDED: {
+      const { items, total, page } = action.payload as {
+        items: SpendingPolicy[];
+        total: number;
+        page: number;
+      };
       return {
         ...state,
-        policies: (action.payload as { items: SpendingPolicy[] }).items,
+        policies: items,
+        policiesTotal: total,
+        policiesPage: page,
         policiesStatus: "loaded",
         policiesError: null,
       };
+    }
+
+    case actionTypes.SET_POLICY_PAGE:
+      return {
+        ...state,
+        policiesPage: Math.max(1, (action.payload as { page: number }).page),
+      };
+
+    case actionTypes.FETCH_POLICY_PENDING: {
+      const { id } = action.payload as { id: string };
+      const keep = state.policy?.id === id;
+      return {
+        ...state,
+        policy: keep ? state.policy : null,
+        policyStatus: keep ? "loaded" : "loading",
+        policyError: null,
+      };
+    }
+
+    case actionTypes.FETCH_POLICY_SUCCEEDED:
+      return {
+        ...state,
+        policy: action.payload as SpendingPolicy,
+        policyStatus: "loaded",
+        policyError: null,
+      };
+
+    case actionTypes.FETCH_POLICY_FAILED: {
+      const { id, message, notFound } = action.payload as {
+        id: string;
+        message: string;
+        notFound: boolean;
+      };
+      if (state.policy?.id === id && !notFound) {
+        return state;
+      }
+      return {
+        ...state,
+        policy: null,
+        policyStatus: "failed",
+        policyError: notFound ? null : message,
+      };
+    }
 
     case actionTypes.FETCH_POLICIES_FAILED:
       return {
@@ -136,12 +194,10 @@ export default function financeReducer(
     case actionTypes.SAVE_POLICY_SUCCEEDED:
     case actionTypes.FREEZE_POLICY_SUCCEEDED: {
       const policy = action.payload as SpendingPolicy;
-      const exists = state.policies.some((item) => item.id === policy.id);
       return {
         ...state,
-        policies: exists
-          ? replaceIn(state.policies, policy)
-          : [policy, ...state.policies],
+        policies: replaceIn(state.policies, policy),
+        policy: state.policy?.id === policy.id ? policy : state.policy,
         pending: settled(state, action),
       };
     }
@@ -151,6 +207,7 @@ export default function financeReducer(
       return {
         ...state,
         policies: state.policies.filter((item) => item.id !== id),
+        policy: state.policy?.id === id ? null : state.policy,
         pending: settled(state, action),
       };
     }

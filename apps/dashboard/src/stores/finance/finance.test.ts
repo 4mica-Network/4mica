@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const api = vi.hoisted(() => ({
   getSpendingPolicies: vi.fn(),
+  getSpendingPolicy: vi.fn(),
   createSpendingPolicy: vi.fn(),
   updateSpendingPolicy: vi.fn(),
   deleteSpendingPolicy: vi.fn(),
@@ -121,16 +122,74 @@ beforeEach(() => {
 });
 
 describe("spending policy sagas", () => {
-  it("loads the policies", async () => {
-    api.getSpendingPolicies.mockResolvedValue({ items: [POLICY] });
+  it("loads the current page of policies", async () => {
+    api.getSpendingPolicies.mockResolvedValue({
+      items: [POLICY],
+      total: 41,
+      page: 3,
+      limit: 20,
+    });
     const dispatched = await record(
       saga.fetchPolicies,
       actions.fetchPolicies(),
+      { finance: { ...INITIAL_STATE, policiesPage: 3 } },
     );
+    expect(api.getSpendingPolicies).toHaveBeenCalledWith({
+      page: 3,
+      limit: 20,
+    });
     expect(types(dispatched)).toEqual([
       actionTypes.FETCH_POLICIES_PENDING,
       actionTypes.FETCH_POLICIES_SUCCEEDED,
     ]);
+
+    const state = reducer(INITIAL_STATE, dispatched[1] as never);
+    expect(state).toMatchObject({ policiesTotal: 41, policiesPage: 3 });
+  });
+
+  it("steps back a page when the one it asked for is now empty", async () => {
+    api.getSpendingPolicies.mockResolvedValue({
+      items: [],
+      total: 20,
+      page: 2,
+      limit: 20,
+    });
+    const dispatched = await record(
+      saga.fetchPolicies,
+      actions.fetchPolicies(),
+      { finance: { ...INITIAL_STATE, policiesPage: 2 } },
+    );
+    expect(dispatched).toContainEqual(actions.setPolicyPage(1));
+    expect(types(dispatched)).not.toContain(
+      actionTypes.FETCH_POLICIES_SUCCEEDED,
+    );
+  });
+
+  it("loads one policy, and tells a missing one from a failure", async () => {
+    api.getSpendingPolicy.mockResolvedValueOnce(POLICY);
+    const loaded = await record(saga.fetchPolicy, actions.fetchPolicy("pol_1"));
+    expect(reducer(INITIAL_STATE, loaded[1] as never)).toMatchObject({
+      policy: POLICY,
+      policyStatus: "loaded",
+    });
+
+    api.getSpendingPolicy.mockRejectedValueOnce(
+      new HttpError(404, "Not Found", null),
+    );
+    const missing = await record(
+      saga.fetchPolicy,
+      actions.fetchPolicy("pol_2"),
+    );
+    expect(missing[1]?.payload).toMatchObject({
+      id: "pol_2",
+      notFound: true,
+    });
+
+    api.getSpendingPolicy.mockRejectedValueOnce(
+      new HttpError(500, "Server Error", null),
+    );
+    const broken = await record(saga.fetchPolicy, actions.fetchPolicy("pol_3"));
+    expect(broken[1]?.payload).toMatchObject({ notFound: false });
   });
 
   it("creates a new policy and updates an existing one", async () => {

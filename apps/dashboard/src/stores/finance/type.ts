@@ -287,8 +287,14 @@ export interface ReportsState {
 
 export interface FinanceState {
   policies: SpendingPolicy[];
+  policiesTotal: number;
+  policiesPage: number;
+  policiesLimit: number;
   policiesStatus: LoadStatus;
   policiesError: string | null;
+  policy: SpendingPolicy | null;
+  policyStatus: LoadStatus;
+  policyError: string | null;
   approvals: Paged<ApprovalRequest, ApprovalFilters>;
   alerts: Paged<FinancialAlert, AlertFilters>;
   authorizations: Paged<SpendAuthorization, AuthorizationFilters>;

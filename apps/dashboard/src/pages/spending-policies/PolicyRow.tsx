@@ -1,4 +1,4 @@
-import { Card, cn, Tag } from "@4mica/ui";
+import { cn, Tag } from "@4mica/ui";
 import type { SpendingPolicy } from "@stores/finance/type";
 import { useAppSelector } from "@stores/hooks";
 import { selectProjects } from "@stores/project/selector";
@@ -62,36 +62,34 @@ function usePolicySubtitle(policy: SpendingPolicy): string {
   return `${target} · ${token}`;
 }
 
-export function PolicyCard({ policy }: { policy: SpendingPolicy }) {
+export function PolicyRow({ policy }: { policy: SpendingPolicy }) {
   const subtitle = usePolicySubtitle(policy);
 
   return (
-    <Link
-      to={`/finance/policies/${policy.id}`}
-      className="group block rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-overlay/40"
-      data-testid={`policy-link-${policy.id}`}
+    <div
+      className={cn(
+        "group relative flex w-full items-center gap-3 bg-surface px-4 py-3.5 transition-colors hover:bg-overlay/5",
+        policy.frozen && "bg-danger/5",
+      )}
+      data-testid={`policy-${policy.id}`}
     >
-      <Card
-        className={cn(
-          "flex items-center gap-4 transition-colors group-hover:border-overlay/20",
-          policy.frozen && "border-danger/40",
-        )}
-        data-testid={`policy-${policy.id}`}
-      >
-        <div className="min-w-0 flex-1">
-          <div className="flex flex-wrap items-center gap-2">
-            <h3 className="truncate font-semibold text-ink-strong text-sm">
-              {policy.name}
-            </h3>
-            <PolicyTags policy={policy} />
-          </div>
-          <p className="mt-1 text-ink-muted text-xs">{subtitle}</p>
+      <div className="flex min-w-0 flex-1 flex-col gap-1">
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
+          <Link
+            className="min-w-0 truncate font-semibold text-base text-ink-strong outline-none after:absolute after:inset-0 focus-visible:underline focus-visible:after:rounded-sm focus-visible:after:ring-2 focus-visible:after:ring-overlay/60 focus-visible:after:ring-inset"
+            to={`/finance/policies/${policy.id}`}
+            data-testid={`policy-link-${policy.id}`}
+          >
+            {policy.name}
+          </Link>
+          <PolicyTags policy={policy} />
         </div>
-        <ChevronRight
-          aria-hidden="true"
-          className="h-4 w-4 shrink-0 text-ink-subtle transition-colors group-hover:text-ink-body"
-        />
-      </Card>
-    </Link>
+        <p className="min-w-0 truncate text-ink-muted text-sm">{subtitle}</p>
+      </div>
+      <ChevronRight
+        aria-hidden="true"
+        className="h-4 w-4 shrink-0 text-ink-subtle transition-colors group-hover:text-ink-body"
+      />
+    </div>
   );
 }

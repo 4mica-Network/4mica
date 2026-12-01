@@ -1,9 +1,9 @@
 import {
   clearFinanceIssues,
-  fetchPolicies,
-  selectPolicies,
-  selectPoliciesError,
-  selectPoliciesStatus,
+  fetchPolicy,
+  selectPolicyDetail,
+  selectPolicyError,
+  selectPolicyStatus,
 } from "@stores/finance";
 import { useAppDispatch, useAppSelector } from "@stores/hooks";
 import { selectCan } from "@stores/organization/selector";
@@ -28,11 +28,11 @@ export function PolicyDetail() {
   const navigate = useNavigate();
   const { id = "" } = useParams<{ id: string }>();
   const { personal } = useWorkspaceMode();
-  const policies = useAppSelector(selectPolicies);
-  const status = useAppSelector(selectPoliciesStatus);
-  const error = useAppSelector(selectPoliciesError);
+  const shown = useAppSelector(selectPolicyDetail);
+  const status = useAppSelector(selectPolicyStatus);
+  const error = useAppSelector(selectPolicyError);
   const canManage = useAppSelector(selectCan(PERMISSION.FINANCE_MANAGE));
-  const policy = policies.find((item) => item.id === id) ?? null;
+  const policy = shown?.id === id ? shown : null;
   const seen = useRef(false);
 
   const listTitle = t(
@@ -41,9 +41,9 @@ export function PolicyDetail() {
   usePageTitle(policy ? `${policy.name} · ${listTitle}` : listTitle);
 
   useEffect(() => {
-    dispatch(fetchPolicies());
+    dispatch(fetchPolicy(id));
     dispatch(clearFinanceIssues());
-  }, [dispatch]);
+  }, [dispatch, id]);
 
   useEffect(() => {
     if (policy) {
@@ -53,17 +53,17 @@ export function PolicyDetail() {
     }
   }, [policy, navigate]);
 
-  if (!policy && status !== "loaded" && status !== "failed") {
+  if (!policy && status !== "failed") {
     return <PageSpinner />;
   }
 
   if (!policy) {
     return (
       <LoadFailure
-        notFound={status === "loaded"}
+        notFound={!error}
         notFoundLabel={t("finance.policy.detail.notFound")}
         message={error}
-        onRetry={() => dispatch(fetchPolicies())}
+        onRetry={() => dispatch(fetchPolicy(id))}
         backTo={LIST_PATH}
         backLabel={listTitle}
       />

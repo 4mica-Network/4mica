@@ -1,9 +1,13 @@
-import { Button } from "@4mica/ui";
+import { Button, Pagination } from "@4mica/ui";
 import {
   fetchPolicies,
   selectPolicies,
   selectPoliciesError,
+  selectPoliciesLimit,
+  selectPoliciesPage,
   selectPoliciesStatus,
+  selectPoliciesTotal,
+  setPolicyPage,
 } from "@stores/finance";
 import { useAppDispatch, useAppSelector } from "@stores/hooks";
 import { selectCan } from "@stores/organization/selector";
@@ -14,8 +18,8 @@ import { useTranslation } from "react-i18next";
 import { FinancePage } from "@/components/Finance/FinancePage";
 import { ListState } from "@/components/Finance/ListState";
 import { useWorkspaceMode } from "@/hooks/useWorkspaceMode";
-import { PolicyCard } from "./PolicyCard";
 import { PolicyFormModal } from "./PolicyFormModal";
+import { PolicyRow } from "./PolicyRow";
 
 export function SpendingPolicies() {
   const { t } = useTranslation();
@@ -23,6 +27,9 @@ export function SpendingPolicies() {
   const policies = useAppSelector(selectPolicies);
   const status = useAppSelector(selectPoliciesStatus);
   const error = useAppSelector(selectPoliciesError);
+  const total = useAppSelector(selectPoliciesTotal);
+  const page = useAppSelector(selectPoliciesPage);
+  const limit = useAppSelector(selectPoliciesLimit);
   const canManage = useAppSelector(selectCan(PERMISSION.FINANCE_MANAGE));
   const { personal } = useWorkspaceMode();
   const [open, setOpen] = useState(false);
@@ -67,10 +74,30 @@ export function SpendingPolicies() {
         onRetry={() => dispatch(fetchPolicies())}
         data-testid="policies"
       >
-        <div className="flex flex-col gap-3" data-testid="policies-list">
-          {policies.map((policy) => (
-            <PolicyCard key={policy.id} policy={policy} />
-          ))}
+        <div className="flex flex-col gap-4">
+          <div
+            className="divide-y divide-overlay/10 overflow-hidden rounded-lg border border-overlay/10"
+            data-testid="policies-list"
+          >
+            {policies.map((policy) => (
+              <PolicyRow key={policy.id} policy={policy} />
+            ))}
+          </div>
+
+          <div className="flex justify-end">
+            <Pagination
+              page={page}
+              perPage={limit}
+              total={total}
+              onPrev={() => dispatch(setPolicyPage(page - 1))}
+              onNext={() => dispatch(setPolicyPage(page + 1))}
+              labels={{
+                previous: t("finance.pagination.previous"),
+                next: t("finance.pagination.next"),
+              }}
+              data-testid="policies"
+            />
+          </div>
         </div>
       </ListState>
 

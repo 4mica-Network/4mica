@@ -60,8 +60,13 @@ const POLICY: SpendingPolicy = {
 
 const renderPolicies = (
   org: OrganizationSummary,
-  { path = "/finance/policies", policies = [] as SpendingPolicy[] } = {},
+  {
+    path = "/finance/policies",
+    policies = [],
+    total,
+  }: { path?: string; policies?: SpendingPolicy[]; total?: number } = {},
 ) => {
+  const id = path.split("/")[3];
   dispatched = [];
   const state = {
     organization: {
@@ -75,7 +80,12 @@ const renderPolicies = (
     finance: {
       ...FINANCE_INITIAL_STATE,
       policies,
+      policiesTotal: total ?? policies.length,
       policiesStatus: "loaded" as const,
+      policy: policies.find((policy) => policy.id === id) ?? null,
+      policyStatus: (id && !policies.some((policy) => policy.id === id)
+        ? "failed"
+        : "loaded") as "failed" | "loaded",
     },
   };
   const store = createStore((current = state, action) => {
@@ -247,12 +257,31 @@ describe("creating a policy step by step", () => {
   });
 });
 
+describe("the policy list", () => {
+  it("pages through policies", () => {
+    renderPolicies(organization({ id: "acme", personal: false }), {
+      policies: [POLICY],
+      total: 45,
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: /Next/ }));
+
+    expect(dispatched).toContainEqual({
+      type: financeActionTypes.SET_POLICY_PAGE,
+      payload: { page: 2 },
+    });
+  });
+});
+
 describe("a policy's page", () => {
   const team = organization({ id: "acme", personal: false });
 
-  it("lists a policy as a plain summary that opens its page", () => {
+  it("lists policies as connected rows that open their page", () => {
     renderPolicies(team, { policies: [POLICY] });
 
+    expect(screen.getByTestId("policies-list")).toContainElement(
+      screen.getByTestId("policy-pol_1"),
+    );
     expect(screen.getByTestId("policy-link-pol_1")).toHaveAttribute(
       "href",
       "/finance/policies/pol_1",

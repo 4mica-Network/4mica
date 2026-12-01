@@ -57,14 +57,47 @@ export const fetchPoliciesPending = () => ({
   type: actionTypes.FETCH_POLICIES_PENDING,
 });
 
-export const fetchPoliciesSucceeded = (items: SpendingPolicy[]) => ({
+export const fetchPoliciesSucceeded = (payload: {
+  items: SpendingPolicy[];
+  total: number;
+  page: number;
+}) => ({
   type: actionTypes.FETCH_POLICIES_SUCCEEDED,
-  payload: { items },
+  payload,
 });
 
 export const fetchPoliciesFailed = (message: string) => ({
   type: actionTypes.FETCH_POLICIES_FAILED,
   payload: { message },
+});
+
+export const setPolicyPage = (page: number) => ({
+  type: actionTypes.SET_POLICY_PAGE,
+  payload: { page },
+});
+
+export const fetchPolicy = (id: string) => ({
+  type: actionTypes.FETCH_POLICY_REQUESTED,
+  payload: { id },
+});
+
+export const fetchPolicyPending = (id: string) => ({
+  type: actionTypes.FETCH_POLICY_PENDING,
+  payload: { id },
+});
+
+export const fetchPolicySucceeded = (policy: SpendingPolicy) => ({
+  type: actionTypes.FETCH_POLICY_SUCCEEDED,
+  payload: policy,
+});
+
+export const fetchPolicyFailed = (
+  id: string,
+  message: string,
+  notFound: boolean,
+) => ({
+  type: actionTypes.FETCH_POLICY_FAILED,
+  payload: { id, message, notFound },
 });
 
 export const savePolicy = (payload: {

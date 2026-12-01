@@ -25,11 +25,24 @@ import { httpClient } from "./client";
 
 type Params = Record<string, string | number | boolean | undefined>;
 
+export interface SpendingPolicyPage {
+  items: SpendingPolicy[];
+  total: number;
+  page: number;
+  limit: number;
+}
+
 export const getSpendingPolicies = (params: Params = {}) =>
-  httpClient.request<{ items: SpendingPolicy[] }>({
+  httpClient.request<SpendingPolicyPage>({
     url: "/me/spending-policies",
     method: HttpMethod.GET,
     params,
+  });
+
+export const getSpendingPolicy = (id: string) =>
+  httpClient.request<SpendingPolicy>({
+    url: `/me/spending-policies/${encodeURIComponent(id)}`,
+    method: HttpMethod.GET,
   });
 
 export const createSpendingPolicy = (data: SpendingPolicyInput) =>

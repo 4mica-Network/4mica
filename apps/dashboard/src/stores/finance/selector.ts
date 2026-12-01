@@ -14,6 +14,24 @@ export const selectPoliciesStatus = (state: RootState) =>
 export const selectPoliciesError = (state: RootState) =>
   selectFinanceState(state).policiesError;
 
+export const selectPoliciesTotal = (state: RootState) =>
+  selectFinanceState(state).policiesTotal;
+
+export const selectPoliciesPage = (state: RootState) =>
+  selectFinanceState(state).policiesPage;
+
+export const selectPoliciesLimit = (state: RootState) =>
+  selectFinanceState(state).policiesLimit;
+
+export const selectPolicyDetail = (state: RootState) =>
+  selectFinanceState(state).policy;
+
+export const selectPolicyStatus = (state: RootState) =>
+  selectFinanceState(state).policyStatus;
+
+export const selectPolicyError = (state: RootState) =>
+  selectFinanceState(state).policyError;
+
 export const selectApprovals = (state: RootState) =>
   selectFinanceState(state).approvals;
 
