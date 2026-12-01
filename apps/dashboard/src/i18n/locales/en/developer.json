@@ -54,7 +54,7 @@
   "developer.cli.nameLabel": "Token name",
   "developer.cli.create": "Create token",
   "developer.cli.createTitle": "New CLI token",
-  "developer.cli.createDescription": "For CI and other places where you can't run `4mica auth login`.",
+  "developer.cli.createDescription": "For CI and scripts.",
   "developer.cli.emptyTitle": "No CLI sessions yet",
   "developer.cli.emptyDescription": "Run `4mica auth login` or create a token.",
   "developer.cli.kindDevice": "Terminal",

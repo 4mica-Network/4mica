@@ -55,7 +55,7 @@
   "developer.cli.nameLabel": "Nom du jeton",
   "developer.cli.create": "Créer un jeton",
   "developer.cli.createTitle": "Nouveau jeton CLI",
-  "developer.cli.createDescription": "Pour la CI et les autres endroits où vous ne pouvez pas lancer `4mica auth login`.",
+  "developer.cli.createDescription": "Pour la CI et les scripts.",
   "developer.cli.emptyTitle": "Aucune session CLI pour l'instant",
   "developer.cli.emptyDescription": "Lancez `4mica auth login` ou créez un jeton.",
   "developer.cli.kindDevice": "Terminal",
