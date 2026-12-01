@@ -5,7 +5,7 @@ import { useTranslation } from "react-i18next";
 import { Outlet, useLocation } from "react-router-dom";
 import { OnboardingGate } from "@/components/Onboarding";
 import { OrganizationRail } from "@/components/OrganizationRail";
-import { EnvironmentBar } from "@/components/Project/EnvironmentToggle";
+import { EnvironmentBar } from "@/components/Project/EnvironmentBar";
 import { COLLAPSED_WIDTH, Sidebar } from "@/components/Sidebar";
 import { useMediaQuery } from "@/hooks/useMediaQuery";
 

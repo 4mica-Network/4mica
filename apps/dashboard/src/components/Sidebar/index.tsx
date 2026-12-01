@@ -24,7 +24,6 @@ import {
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { NavLink, useLocation, useNavigate } from "react-router-dom";
-import { EnvironmentToggle } from "@/components/Project/EnvironmentToggle";
 import { ProjectSwitcher } from "@/components/Project/ProjectSwitcher";
 import { SidebarBanners } from "@/components/SidebarBanners";
 import { showsProjects, useWorkspaceMode } from "@/hooks/useWorkspaceMode";
@@ -484,10 +483,11 @@ export function Sidebar({ collapsed }: { collapsed: boolean }) {
         ) : (
           <WorkspaceMenu collapsed={collapsed} />
         )}
-        <div className="mt-1 flex flex-col gap-1.5">
-          {showProjects && <ProjectSwitcher collapsed={collapsed} />}
-          <EnvironmentToggle collapsed={collapsed} />
-        </div>
+        {showProjects && (
+          <div className="mt-1">
+            <ProjectSwitcher collapsed={collapsed} />
+          </div>
+        )}
       </div>
 
       <nav className="flex flex-1 flex-col gap-0.5 overflow-y-auto overflow-x-hidden px-3 pb-3">

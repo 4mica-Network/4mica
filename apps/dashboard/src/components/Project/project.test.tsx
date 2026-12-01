@@ -9,7 +9,7 @@ import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { createStore } from "redux";
 import { describe, expect, it } from "vitest";
 import "@/i18n";
-import { EnvironmentBar, EnvironmentToggle } from "./EnvironmentToggle";
+import { EnvironmentBar } from "./EnvironmentBar";
 import { ProjectSwitcher } from "./ProjectSwitcher";
 import { listPathFor } from "./useLeaveDetail";
 
@@ -152,14 +152,9 @@ describe("project switcher", () => {
   });
 });
 
-describe("environment toggle", () => {
+describe("environment bar", () => {
   it("marks sandbox as active and says the data is test data", () => {
-    renderWith(
-      <>
-        <EnvironmentToggle collapsed={false} />
-        <EnvironmentBar />
-      </>,
-    );
+    renderWith(<EnvironmentBar />);
 
     expect(screen.getByTestId("environment-sandbox")).toHaveAttribute(
       "aria-pressed",
@@ -170,8 +165,8 @@ describe("environment toggle", () => {
     );
   });
 
-  it("switches to production", () => {
-    renderWith(<EnvironmentToggle collapsed={false} />);
+  it("switches to production from the bar", () => {
+    renderWith(<EnvironmentBar />);
     fireEvent.click(screen.getByTestId("environment-production"));
 
     expect(dispatched).toContainEqual({

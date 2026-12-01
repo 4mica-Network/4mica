@@ -137,12 +137,6 @@ describe("sidebar in a personal workspace", () => {
     expect(navLabels()).not.toContain("Reports");
   });
 
-  it("keeps the environment toggle", () => {
-    renderSidebar(storeFor([organization()], "personal"));
-
-    expect(screen.getByTestId("environment-toggle")).toBeInTheDocument();
-  });
-
   it("names the personal workspace in the header", () => {
     renderSidebar(storeFor([organization(), ACME], "personal"));
 
