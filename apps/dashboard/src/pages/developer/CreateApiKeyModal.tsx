@@ -118,16 +118,14 @@ export function CreateApiKeyModal({
             onChange={setName}
           />
         </FieldRow>
-        <div className="py-3">
-          <ScopePicker
-            idPrefix="api-key-scope"
-            value={scopes}
-            onChange={setScopes}
-            error={
-              scopes.length === 0 ? t("apiKey.scopesRequired") : issues.scopes
-            }
-          />
-        </div>
+        <ScopePicker
+          idPrefix="api-key-scope"
+          value={scopes}
+          onChange={setScopes}
+          error={
+            scopes.length === 0 ? t("apiKey.scopesRequired") : issues.scopes
+          }
+        />
         <IpAllowlistField
           id="api-key-ip"
           value={ipAllowlist}

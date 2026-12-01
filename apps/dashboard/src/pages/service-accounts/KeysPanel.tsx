@@ -258,14 +258,12 @@ function NewKeyForm({
           value={ipAllowlist}
           onChange={setIpAllowlist}
         />
-        <div className="py-3">
-          <ScopePicker
-            idPrefix={`new-key-scope-${accountId}`}
-            value={scopes}
-            onChange={setScopes}
-            error={scopes.length === 0 ? t("apiKey.scopesRequired") : undefined}
-          />
-        </div>
+        <ScopePicker
+          idPrefix={`new-key-scope-${accountId}`}
+          value={scopes}
+          onChange={setScopes}
+          error={scopes.length === 0 ? t("apiKey.scopesRequired") : undefined}
+        />
         <div className="flex justify-end">
           <Button
             type="submit"

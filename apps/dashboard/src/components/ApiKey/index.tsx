@@ -1,10 +1,11 @@
-import { Checkbox, Tag } from "@4mica/ui";
+import { Tag } from "@4mica/ui";
 import {
   API_KEY_SCOPES,
   type ApiKey,
   type ApiKeyScope,
 } from "@stores/developer/type";
 import { useTranslation } from "react-i18next";
+import { ComboBox, FieldRow } from "@/components/form";
 
 export function ApiKeyTags({ apiKey }: { apiKey: ApiKey }) {
   const { t } = useTranslation();
@@ -50,35 +51,31 @@ export function ScopePicker({
   error?: string;
 }) {
   const { t } = useTranslation();
-  const toggle = (scope: ApiKeyScope) =>
-    onChange(
-      value.includes(scope)
-        ? value.filter((item) => item !== scope)
-        : API_KEY_SCOPES.filter(
-            (item) => item === scope || value.includes(item),
-          ),
-    );
+  const titles = API_KEY_SCOPES.filter((scope) => value.includes(scope)).map(
+    (scope) => t(`apiKey.scope.${scope}`),
+  );
 
   return (
-    <fieldset className="m-0 flex min-w-0 flex-col gap-1.5 border-0 p-0">
-      <legend className="mb-1 font-medium text-ink-strong text-xs">
-        {t("apiKey.scopes")}
-      </legend>
-      <div className="flex flex-wrap gap-x-4 gap-y-1.5">
-        {API_KEY_SCOPES.map((scope) => (
-          <Checkbox
-            key={scope}
-            variant="square"
-            className="w-auto"
-            checked={value.includes(scope)}
-            onChange={() => toggle(scope)}
-            data-testid={`${idPrefix}-${scope}`}
-          >
-            {t(`apiKey.scope.${scope}`)}
-          </Checkbox>
-        ))}
-      </div>
-      {error && <p className="text-danger text-xs">{error}</p>}
-    </fieldset>
+    <FieldRow title={t("apiKey.scopes")} htmlFor={idPrefix} required>
+      <ComboBox
+        id={idPrefix}
+        searchable={false}
+        options={API_KEY_SCOPES.map((scope) => ({
+          value: scope,
+          title: t(`apiKey.scope.${scope}`),
+        }))}
+        selectedValues={value}
+        selectedText={() => titles.join(", ")}
+        onChange={(selected) =>
+          onChange(API_KEY_SCOPES.filter((scope) => selected.includes(scope)))
+        }
+        data-testid={idPrefix}
+      />
+      {error && (
+        <p className="mt-2 text-danger text-xs" role="alert">
+          {error}
+        </p>
+      )}
+    </FieldRow>
   );
 }
