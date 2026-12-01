@@ -1,4 +1,4 @@
-import { Button, Checkbox, Modal, Segmented } from "@4mica/ui";
+import { Button, Modal, Segmented } from "@4mica/ui";
 import {
   createCliToken,
   selectDeveloperError,
@@ -12,7 +12,12 @@ import type {
 import { useAppDispatch, useAppSelector } from "@stores/hooks";
 import { type FormEvent, useEffect, useId, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { FieldRow, InlineFieldRow, TextInput } from "@/components/form";
+import {
+  ComboBox,
+  FieldRow,
+  InlineFieldRow,
+  TextInput,
+} from "@/components/form";
 import { useOnSuccess } from "@/hooks/useOnSuccess";
 
 const CHOOSABLE: { scope: CliScope; key: string }[] = [
@@ -53,11 +58,6 @@ export function CreateCliTokenModal({
   }, [isOpen]);
 
   useOnSuccess(isCreating, error !== null, onClose);
-
-  const toggle = (scope: CliScope, on: boolean) =>
-    setScopes((current) =>
-      on ? [...current, scope] : current.filter((s) => s !== scope),
-    );
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
@@ -126,21 +126,29 @@ export function CreateCliTokenModal({
             onChange={setName}
           />
         </FieldRow>
-        <FieldRow title={t("developer.cli.permissions")}>
-          <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:gap-x-5">
-            {CHOOSABLE.map(({ scope, key }) => (
-              <Checkbox
-                key={scope}
-                variant="square"
-                className="w-auto text-ink-body text-sm"
-                checked={scopes.includes(scope)}
-                onChange={(on) => toggle(scope, on)}
-                data-testid={`cli-scope-${scope}`}
-              >
-                {t(key)}
-              </Checkbox>
-            ))}
-          </div>
+        <FieldRow title={t("developer.cli.permissions")} htmlFor="cli-scopes">
+          <ComboBox
+            id="cli-scopes"
+            searchable={false}
+            options={CHOOSABLE.map(({ scope, key }) => ({
+              value: scope,
+              title: t(key),
+            }))}
+            selectedValues={scopes}
+            selectedText={() =>
+              CHOOSABLE.filter(({ scope }) => scopes.includes(scope))
+                .map(({ key }) => t(key))
+                .join(", ")
+            }
+            onChange={(selected) =>
+              setScopes(
+                CHOOSABLE.map(({ scope }) => scope).filter((scope) =>
+                  selected.includes(scope),
+                ),
+              )
+            }
+            data-testid="cli-scopes"
+          />
         </FieldRow>
         <InlineFieldRow title={t("developer.cli.lifetime")}>
           <Segmented
