@@ -32,7 +32,7 @@ export function FinanceAlerts() {
       titleKey="finance.alerts.title"
       descriptionKey="finance.alerts.description"
     >
-      <div className="flex flex-col gap-4">
+      <div className="flex min-h-0 flex-1 flex-col gap-4">
         <ListToolbar>
           <ListToolbar.Filters>
             <ListToolbar.Filter
@@ -74,7 +74,10 @@ export function FinanceAlerts() {
           onRetry={() => dispatch(fetchList("alerts"))}
           data-testid="alerts"
         >
-          <div className="flex flex-col gap-2" data-testid="alerts-list">
+          <div
+            className="divide-y divide-overlay/10 overflow-hidden rounded-lg border border-overlay/10"
+            data-testid="alerts-list"
+          >
             {alerts.items.map((alert) => (
               <AlertRow key={alert.id} alert={alert} canManage={canManage} />
             ))}

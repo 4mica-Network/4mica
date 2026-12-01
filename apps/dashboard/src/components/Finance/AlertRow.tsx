@@ -1,4 +1,4 @@
-import { Button, Card, cn, Tag } from "@4mica/ui";
+import { Button, cn, Tag } from "@4mica/ui";
 import {
   acknowledgeAlert,
   financePendingKeys,
@@ -35,8 +35,11 @@ export function AlertRow({
   const acknowledged = Boolean(alert.acknowledgedAt);
 
   return (
-    <Card
-      className={cn("flex items-start gap-4", acknowledged && "opacity-70")}
+    <div
+      className={cn(
+        "flex w-full items-start gap-4 bg-surface px-4 py-3.5 transition-colors hover:bg-overlay/5",
+        acknowledged && "opacity-70",
+      )}
       data-testid={`alert-${alert.id}`}
     >
       <div className="min-w-0 flex-1">
@@ -74,6 +77,6 @@ export function AlertRow({
           {t("finance.alerts.acknowledge")}
         </Button>
       )}
-    </Card>
+    </div>
   );
 }

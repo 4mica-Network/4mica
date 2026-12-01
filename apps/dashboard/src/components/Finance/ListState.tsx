@@ -29,6 +29,7 @@ export function ListState({
   if (status === "failed") {
     return (
       <EmptyState
+        className="flex-1"
         icon={<TriangleAlert className="h-5 w-5" />}
         title={t("finance.loadFailed")}
         description={error ?? undefined}
@@ -40,6 +41,7 @@ export function ListState({
   if (isEmpty) {
     return (
       <EmptyState
+        className="flex-1"
         icon={empty.icon}
         title={empty.title}
         description={empty.description}
