@@ -28,10 +28,12 @@ const listing = (
 });
 
 describe("isPayable", () => {
-  it("requires both a network and a recipient", () => {
+  it("requires a network, a recipient, an endpoint and a price", () => {
     expect(isPayable(listing())).toBe(true);
     expect(isPayable(listing({ network: null }))).toBe(false);
     expect(isPayable(listing({ payToAddress: null }))).toBe(false);
+    expect(isPayable(listing({ url: null }))).toBe(false);
+    expect(isPayable(listing({ priceAmount: null }))).toBe(false);
   });
 });
 
@@ -82,11 +84,8 @@ describe("buildApiListingSnippets", () => {
     expect(snippets?.python).toContain("session.post(");
   });
 
-  it("falls back to a marked placeholder when the URL is unset", () => {
-    const snippets = buildApiListingSnippets(listing({ url: null }));
-
-    expect(snippets?.typescript).toContain("https://api.example.com");
-    expect(snippets?.typescript).not.toContain("undefined");
+  it("returns null rather than inventing an endpoint", () => {
+    expect(buildApiListingSnippets(listing({ url: null }))).toBeNull();
   });
 
   it("never leaks a nullish interpolation", () => {
@@ -116,29 +115,48 @@ describe("buildApiListingSnippets", () => {
     const snippets = buildApiListingSnippets(listing({ assetAddress: null }));
 
     expect(snippets?.typescript).toContain("native asset");
-    expect(snippets?.curl).toContain('"asset": null');
+    expect(snippets?.curl).toContain(
+      '"asset": "0x0000000000000000000000000000000000000000"',
+    );
   });
 
-  it("puts the raw amount, not the display price, on the wire", () => {
+  it("puts the price on the wire in the asset's base units", () => {
+    expect(buildApiListingSnippets(listing())?.curl).toContain(
+      '"amount": "10000000000000000"',
+    );
+    expect(
+      buildApiListingSnippets(
+        listing({
+          assetAddress: "0x036CbD53842c5426634e7929541eC2318f3dCF7e",
+          priceAmount: "0.01",
+        }),
+      )?.curl,
+    ).toContain('"amount": "10000"');
+  });
+
+  it("speaks x402 v2, the version the seller middleware answers with", () => {
     const snippets = buildApiListingSnippets(listing());
 
-    // "$0.01" is the human form; the requirements carry the bare number.
-    expect(snippets?.curl).toContain('"maxAmountRequired": "0.01"');
-    expect(snippets?.curl).not.toContain('"maxAmountRequired": "$0.01"');
+    expect(snippets?.curl).toContain('"x402Version": 2');
+    expect(snippets?.curl).toContain("PAYMENT-REQUIRED");
+    expect(snippets?.curl).toContain('-H "PAYMENT-SIGNATURE: $PAYMENT_HEADER"');
+    expect(snippets?.receipt).toContain('headers.get("PAYMENT-RESPONSE")');
+    for (const snippet of Object.values(snippets ?? {})) {
+      expect(snippet).not.toContain("X-PAYMENT");
+      expect(snippet).not.toContain("maxAmountRequired");
+    }
   });
 
-  it("omits the wire amount when only a display label was published", () => {
-    const snippets = buildApiListingSnippets(
-      listing({
-        priceAmount: null,
-        priceCurrency: null,
-        priceLabel: "Usage-based",
-      }),
-    );
-
-    expect(snippets?.curl).not.toContain("maxAmountRequired");
-    // The label still reaches the human-readable comment.
-    expect(snippets?.typescript).toContain("Usage-based per call");
+  it("returns null when only a display label was published", () => {
+    expect(
+      buildApiListingSnippets(
+        listing({
+          priceAmount: null,
+          priceCurrency: null,
+          priceLabel: "Usage-based",
+        }),
+      ),
+    ).toBeNull();
   });
 
   it("advertises the tab-free requirements", () => {

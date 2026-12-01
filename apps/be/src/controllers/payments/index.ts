@@ -1,5 +1,6 @@
-import { PAYMENT_NETWORKS } from "@4mica/rules";
+import { findPaymentAsset, PAYMENT_NETWORKS } from "@4mica/rules";
 import { GuaranteeReceipt } from "@4mica/sdk";
+import { toDisplayAmount } from "@4mica/sdk/app";
 import { requireApiKeyOwner } from "@auth/api-key";
 import { redeemPaymentBenefits } from "@controllers/customers/repository";
 import { MAX_OFFSET } from "@controllers/schema-primitives";
@@ -88,7 +89,7 @@ export const getPaymentHandler: RouteHandler = async (request, reply) => {
 const checkGuarantee = async (
   data: ReportPaymentInput,
 ): Promise<
-  | { kind: "ok" }
+  | { kind: "ok"; amount?: string; decimals?: number }
   | { kind: "missing" | "mismatch"; path: keyof ReportPaymentInput }
 > => {
   const core = await getCoreClient();
@@ -121,7 +122,39 @@ const checkGuarantee = async (
     : PAYMENT_NETWORKS[data.network].currency.decimals;
 
   const mismatch = guaranteeMismatch(guarantee, data, decimals);
-  return mismatch ? { kind: "mismatch", path: mismatch } : { kind: "ok" };
+  return mismatch
+    ? { kind: "mismatch", path: mismatch }
+    : {
+        kind: "ok",
+        amount: toDisplayAmount(guarantee.amount, decimals),
+        decimals,
+      };
+};
+
+/**
+ * A failed payment needs no guarantee, but when it carries one the receipt
+ * still says which units the amount is in, so the row lands in display units
+ * like every verified one. The signature is not checked: the receipt only
+ * picks between two spellings of the amount the report already claims.
+ */
+const failedReportAmount = (
+  data: ReportPaymentInput,
+  decimals: number | null,
+): string | null => {
+  if (!data.guaranteeClaims || decimals === null) {
+    return null;
+  }
+  try {
+    const guarantee = new GuaranteeReceipt(
+      data.guaranteeClaims,
+      data.guaranteeSignature ?? "0x",
+    ).guarantee();
+    return guaranteeMismatch(guarantee, data, decimals)
+      ? null
+      : toDisplayAmount(guarantee.amount, decimals);
+  } catch {
+    return null;
+  }
 };
 
 export const reportPaymentHandler: RouteHandler = async (request, reply) => {
@@ -164,7 +197,13 @@ export const reportPaymentHandler: RouteHandler = async (request, reply) => {
     ]);
   }
 
-  if (data.status !== "FAILED") {
+  let decimals =
+    findPaymentAsset(data.network, data.assetAddress ?? null)?.decimals ?? null;
+  let verified = false;
+
+  if (data.status === "FAILED") {
+    data.amount = failedReportAmount(data, decimals) ?? data.amount;
+  } else {
     let check: Awaited<ReturnType<typeof checkGuarantee>>;
     try {
       check = await checkGuarantee(data);
@@ -196,6 +235,12 @@ export const reportPaymentHandler: RouteHandler = async (request, reply) => {
           { path: check.path, message: "does not match the core guarantee" },
         ],
       });
+    }
+
+    if (check.kind === "ok" && check.amount) {
+      data.amount = check.amount;
+      decimals = check.decimals ?? decimals;
+      verified = true;
     }
   }
 
@@ -230,7 +275,10 @@ export const reportPaymentHandler: RouteHandler = async (request, reply) => {
     targets.agentId = key.agentId;
   }
 
-  const outcome = await reportPayment(ownerId, data, targets);
+  const outcome = await reportPayment(ownerId, data, targets, {
+    decimals,
+    verified,
+  });
 
   if (outcome.kind === "conflict") {
     appLogger.warn("Payment report conflicts with an earlier one", {

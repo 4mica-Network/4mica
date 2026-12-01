@@ -481,6 +481,24 @@ async fn e2e_facilitator_endpoints() {
     }
     eprintln!("[e2e] negative /clearing/claim reached core's clearing-action route");
 
+    let (status, body) = post_json(
+        &client,
+        &format!("{base}/clearing/claim"),
+        &json!({ "creditor": "0x00000000000000000000000000000000000e2e01" }),
+    )
+    .await;
+    assert!(status.is_success(), "clearing/claim HTTP status: {status}");
+    assert_eq!(
+        body["success"], true,
+        "listing core's positions for the creditor should succeed: {body}"
+    );
+    assert_eq!(
+        body["claims"],
+        json!([]),
+        "nothing should be claimed: {body}"
+    );
+    eprintln!("[e2e] /clearing/claim without a cycle reached core's positions route");
+
     // --- /verify rejection cases (the facilitator's own routing/validation) ---
     assert_verify_rejected(
         &client,

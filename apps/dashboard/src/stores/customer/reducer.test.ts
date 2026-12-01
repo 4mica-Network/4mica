@@ -117,16 +117,16 @@ describe("customer reducer", () => {
       actions.deleteCustomer({ id: "customer_1" }),
     );
 
-    expect(requested.pending["customer:customer_1"]).toBe(true);
+    expect(requested.pending["customerDelete:customer_1"]).toBe(true);
 
     const done = reducer(
       requested,
       actions.deleteCustomerSucceeded("customer_1", {
-        pendingKey: "customer:customer_1",
+        pendingKey: "customerDelete:customer_1",
       }),
     );
 
-    expect(done.pending["customer:customer_1"]).toBeUndefined();
+    expect(done.pending["customerDelete:customer_1"]).toBeUndefined();
   });
 
   it("keeps the list and the activity list on separate pages", () => {

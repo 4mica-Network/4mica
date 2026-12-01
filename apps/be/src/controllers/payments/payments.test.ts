@@ -1404,6 +1404,16 @@ describe("payment routes", () => {
       expect(res.statusCode).toBe(201);
     });
 
+    it("stores the guaranteed amount in display units when it was reported in base units", async () => {
+      const res = await report({
+        ...(await signedReceipt({ amount: 10_000_000_000_000_000n })),
+        amount: "10000000000000000",
+      });
+
+      expect(res.statusCode).toBe(201);
+      expect(payment.create.mock.calls[0][0].data.amount).toBe("0.01");
+    });
+
     it("reads an ERC-20's decimals from core to check a display amount", async () => {
       const res = await report({
         ...(await signedReceipt({ asset: CHECKSUMMED, amount: 1_500_000n })),
@@ -1422,6 +1432,75 @@ describe("payment routes", () => {
 
       expect(res.statusCode).toBe(503);
       expect(res.json().error).toBe("core_unavailable");
+    });
+
+    it("stores a failed payment's base-unit amount in display units when it carries a receipt", async () => {
+      const res = await report({
+        ...(await signedReceipt({ amount: 10_000_000_000_000_000n })),
+        amount: "10000000000000000",
+        status: "FAILED",
+        failureReason: "declined",
+      });
+
+      expect(res.statusCode).toBe(201);
+      expect(payment.create.mock.calls[0][0].data.amount).toBe("0.01");
+    });
+
+    it("fails a pending payment reported in display units with the same amount in base units", async () => {
+      payment.findUnique
+        .mockResolvedValueOnce(existingPayment({ status: "PENDING" }))
+        .mockResolvedValueOnce(storedPayment({ status: "FAILED" }));
+
+      const res = await report({
+        amount: "10000000000000000",
+        status: "FAILED",
+        failureReason: "declined",
+      });
+
+      expect(res.statusCode).toBe(200);
+      expect(payment.updateMany.mock.calls[0][0].data).toMatchObject({
+        status: "FAILED",
+      });
+      expect(payment.updateMany.mock.calls[0][0].data).not.toHaveProperty(
+        "amount",
+      );
+    });
+
+    it("rewrites a row stored in base units once a verified report names it", async () => {
+      payment.findUnique
+        .mockResolvedValueOnce(
+          existingPayment({
+            status: "PENDING",
+            amount: { toFixed: () => "10000000000000000" },
+          }),
+        )
+        .mockResolvedValueOnce(storedPayment());
+
+      const res = await report({
+        ...(await signedReceipt({ amount: 10_000_000_000_000_000n })),
+        amount: "0.01",
+      });
+
+      expect(res.statusCode).toBe(200);
+      expect(payment.updateMany.mock.calls[0][0].data).toMatchObject({
+        amount: "0.01",
+        status: "SETTLED",
+      });
+    });
+
+    it("still refuses a different amount once units are accounted for", async () => {
+      payment.findUnique.mockResolvedValueOnce(
+        existingPayment({ status: "PENDING" }),
+      );
+
+      const res = await report({
+        amount: "20000000000000000",
+        status: "FAILED",
+        failureReason: "declined",
+      });
+
+      expect(res.statusCode).toBe(409);
+      expect(res.json().issues[0].path).toBe("amount");
     });
 
     it("does not ask for a receipt on a failed payment", async () => {

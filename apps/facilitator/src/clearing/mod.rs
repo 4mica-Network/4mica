@@ -42,7 +42,7 @@ use crate::deposit::{
 use crate::limits::{SponsorGuard, SponsorLimits, SponsorPermit};
 use crate::relayer::{ClearingHouse, DepositToken, Relayer};
 
-pub use actions::{ClaimTerms, ClearingActions, PayTerms};
+pub use actions::{ClaimTerms, ClearingActions, OpenCredit, PayTerms};
 pub use error::{ClaimError, PayError};
 
 use error::{classify_call_error, classify_pay_call_error};
