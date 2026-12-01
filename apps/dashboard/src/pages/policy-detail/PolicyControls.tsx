@@ -69,9 +69,9 @@ export function PolicyControls({ policy }: { policy: SpendingPolicy }) {
         action={
           <Button
             type="button"
-            intent="danger"
+            intent="ghost"
             size="sm"
-            className="btn-no-lift"
+            className="btn-no-lift border border-danger/40 text-danger hover:border-danger hover:bg-danger hover:text-white"
             icon={<Trash2 aria-hidden="true" className="h-4 w-4" />}
             disabled={isPending}
             onClick={() => setConfirming("delete")}
