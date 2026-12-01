@@ -11,10 +11,13 @@ import { useAppDispatch, useAppSelector } from "@stores/hooks";
 import { selectProjects } from "@stores/project/selector";
 import { Pencil, Snowflake, Sun, Trash2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
+import { Link } from "react-router-dom";
 import { ConfirmAction } from "@/components/ConfirmAction";
 import { assetSymbol, tokenLabel } from "@/components/Finance/token";
 import { Masked } from "@/components/Masked";
 import { Spinner } from "@/components/Spinner";
+import { useWorkspaceMode } from "@/hooks/useWorkspaceMode";
+import { scopeLabelKey } from "./usePolicyFields";
 
 export const usagePercent = (spent: string, limit: string): number => {
   const ceiling = Number(limit);
@@ -76,8 +79,9 @@ function UsageBar({
 function useTargetLabel(policy: SpendingPolicy): string {
   const { t } = useTranslation();
   const projects = useAppSelector(selectProjects);
+  const { personal } = useWorkspaceMode();
   if (policy.scope === "ORGANIZATION") {
-    return t("finance.scope.ORGANIZATION");
+    return t(scopeLabelKey("ORGANIZATION", personal));
   }
   if (policy.scope === "PROJECT") {
     const project = projects.find((item) => item.id === policy.projectId);
@@ -90,11 +94,11 @@ function useTargetLabel(policy: SpendingPolicy): string {
 export function PolicyCard({
   policy,
   canManage,
-  onEdit,
+  linked = true,
 }: {
   policy: SpendingPolicy;
   canManage: boolean;
-  onEdit: (policy: SpendingPolicy) => void;
+  linked?: boolean;
 }) {
   const { t } = useTranslation();
   const dispatch = useAppDispatch();
@@ -116,7 +120,17 @@ export function PolicyCard({
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
             <h3 className="truncate font-semibold text-ink-strong text-sm">
-              {policy.name}
+              {linked ? (
+                <Link
+                  to={`/finance/policies/${policy.id}`}
+                  className="hover:underline"
+                  data-testid={`policy-link-${policy.id}`}
+                >
+                  {policy.name}
+                </Link>
+              ) : (
+                policy.name
+              )}
             </h3>
             <Tag
               size="sm"
@@ -151,18 +165,24 @@ export function PolicyCard({
         {canManage && (
           <div className="flex shrink-0 items-center gap-1">
             {isPending && <Spinner size="sm" className="text-ink-subtle" />}
-            <Button
-              type="button"
-              intent="ghost"
-              size="sm"
-              className="btn-no-lift px-2"
-              aria-label={t("finance.policy.editLabel", { name: policy.name })}
-              disabled={isPending}
-              onClick={() => onEdit(policy)}
-              data-testid={`policy-edit-${policy.id}`}
-            >
-              <Pencil aria-hidden="true" className="h-4 w-4" />
-            </Button>
+            {linked && (
+              <Button
+                asChild
+                intent="ghost"
+                size="sm"
+                className="btn-no-lift px-2"
+              >
+                <Link
+                  to={`/finance/policies/${policy.id}`}
+                  aria-label={t("finance.policy.editLabel", {
+                    name: policy.name,
+                  })}
+                  data-testid={`policy-edit-${policy.id}`}
+                >
+                  <Pencil aria-hidden="true" className="h-4 w-4" />
+                </Link>
+              </Button>
+            )}
             <ConfirmAction
               title={
                 policy.frozen

@@ -5,7 +5,6 @@ import {
   selectPoliciesError,
   selectPoliciesStatus,
 } from "@stores/finance";
-import type { SpendingPolicy } from "@stores/finance/type";
 import { useAppDispatch, useAppSelector } from "@stores/hooks";
 import { selectCan } from "@stores/organization/selector";
 import { PERMISSION } from "@stores/organization/type";
@@ -27,17 +26,11 @@ export function SpendingPolicies() {
   const error = useAppSelector(selectPoliciesError);
   const canManage = useAppSelector(selectCan(PERMISSION.FINANCE_MANAGE));
   const { personal } = useWorkspaceMode();
-  const [editing, setEditing] = useState<SpendingPolicy | null>(null);
   const [open, setOpen] = useState(false);
 
   useEffect(() => {
     dispatch(fetchPolicies());
   }, [dispatch]);
-
-  const openForm = (policy: SpendingPolicy | null) => {
-    setEditing(policy);
-    setOpen(true);
-  };
 
   return (
     <FinancePage
@@ -53,7 +46,7 @@ export function SpendingPolicies() {
             size="sm"
             className="btn-no-lift"
             icon={<Plus aria-hidden="true" className="h-4 w-4" />}
-            onClick={() => openForm(null)}
+            onClick={() => setOpen(true)}
             data-testid="policy-create"
           >
             {personal
@@ -77,12 +70,7 @@ export function SpendingPolicies() {
       >
         <div className="flex flex-col gap-3" data-testid="policies-list">
           {policies.map((policy) => (
-            <PolicyCard
-              key={policy.id}
-              policy={policy}
-              canManage={canManage}
-              onEdit={openForm}
-            />
+            <PolicyCard key={policy.id} policy={policy} canManage={canManage} />
           ))}
         </div>
       </ListState>
@@ -93,7 +81,6 @@ export function SpendingPolicies() {
         <PolicyFormModal
           isOpen={open}
           simple={personal}
-          policy={editing}
           onClose={() => setOpen(false)}
         />
       )}

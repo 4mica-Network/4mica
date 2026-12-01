@@ -36,6 +36,7 @@ export const LAZY_TRANSLATIONS = {
   "pages/service-accounts": ["developer"],
   "pages/spend-authorizations": ["finance"],
   "pages/spending-policies": ["finance"],
+  "pages/policy-detail": ["finance"],
   "pages/team": ["settings", "security"],
   "pages/wallet": ["wallet"],
   "components/Onboarding/Wizard": ["onboarding"],

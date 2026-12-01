@@ -59,6 +59,9 @@ const Disputes = lazyPage("pages/disputes", () =>
 const SpendingPolicies = lazyPage("pages/spending-policies", () =>
   import("@/pages/spending-policies").then((page) => page.SpendingPolicies),
 );
+const PolicyDetail = lazyPage("pages/policy-detail", () =>
+  import("@/pages/policy-detail").then((page) => page.PolicyDetail),
+);
 const Approvals = lazyPage("pages/approvals", () =>
   import("@/pages/approvals").then((page) => page.Approvals),
 );
@@ -163,6 +166,7 @@ export const APP_PAGES: RouteMeta[] = [
       createElement(Navigate, { to: "/finance/policies", replace: true }),
   },
   { path: "finance/policies", component: SpendingPolicies },
+  { path: "finance/policies/:id", component: PolicyDetail },
   { path: "finance/approvals", component: Approvals },
   { path: "finance/alerts", component: FinanceAlerts },
   { path: "finance/reports", component: FinanceReports },

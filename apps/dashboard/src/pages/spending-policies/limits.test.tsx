@@ -4,16 +4,16 @@ import type { FinancialAlert, SpendingPolicy } from "@stores/finance/type";
 import { INITIAL_STATE as ORGANIZATION_INITIAL_STATE } from "@stores/organization/reducer";
 import type { OrganizationSummary } from "@stores/organization/type";
 import { INITIAL_STATE as PROJECT_INITIAL_STATE } from "@stores/project/reducer";
+import { INITIAL_STATE as USER_INITIAL_STATE } from "@stores/user/reducer";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Provider } from "react-redux";
-import { MemoryRouter } from "react-router-dom";
+import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { createStore } from "redux";
 import { describe, expect, it } from "vitest";
 import "@/i18n";
-import { emptyDraft } from "./form";
+import { PolicyDetail } from "@/pages/policy-detail";
 import { SpendingPolicies } from "./index";
-import { hasAdvancedValues } from "./PolicyFormModal";
 
 const organization = (
   over: Partial<OrganizationSummary> = {},
@@ -44,7 +44,36 @@ const ALERT: FinancialAlert = {
 
 let dispatched: { type: string; payload?: unknown }[] = [];
 
-const renderPolicies = (org: OrganizationSummary) => {
+const POLICY: SpendingPolicy = {
+  id: "pol_1",
+  name: "Research budget",
+  scope: "ORGANIZATION",
+  projectId: null,
+  agentId: null,
+  apiKeyId: null,
+  mode: "ENFORCE",
+  network: "BASE_SEPOLIA",
+  assetAddress: null,
+  perPaymentLimit: "5",
+  dailyLimit: "100",
+  monthlyLimit: null,
+  approvalThreshold: null,
+  approvalsRequired: 1,
+  allowedRecipients: [],
+  alertThresholds: [80, 100],
+  frozen: false,
+  frozenAt: null,
+  enabled: true,
+  createdAt: "2026-11-01T00:00:00.000Z",
+  updatedAt: "2026-11-01T00:00:00.000Z",
+  createdBy: null,
+  usage: null,
+};
+
+const renderPolicies = (
+  org: OrganizationSummary,
+  { path = "/finance/policies", policies = [] as SpendingPolicy[] } = {},
+) => {
   dispatched = [];
   const state = {
     organization: {
@@ -54,9 +83,10 @@ const renderPolicies = (org: OrganizationSummary) => {
       status: "loaded" as const,
     },
     project: { ...PROJECT_INITIAL_STATE, organizationId: org.id },
+    user: USER_INITIAL_STATE,
     finance: {
       ...FINANCE_INITIAL_STATE,
-      policies: [] as SpendingPolicy[],
+      policies,
       policiesStatus: "loaded" as const,
       alerts: {
         ...FINANCE_INITIAL_STATE.alerts,
@@ -71,8 +101,11 @@ const renderPolicies = (org: OrganizationSummary) => {
   });
   return render(
     <Provider store={store}>
-      <MemoryRouter>
-        <SpendingPolicies />
+      <MemoryRouter initialEntries={[path]}>
+        <Routes>
+          <Route path="/finance/policies" element={<SpendingPolicies />} />
+          <Route path="/finance/policies/:id" element={<PolicyDetail />} />
+        </Routes>
       </MemoryRouter>
     </Provider>,
   );
@@ -84,6 +117,20 @@ const openScopes = async () => {
   await user.keyboard("{ArrowDown}");
   await screen.findByRole("listbox");
 };
+
+const startPolicy = (name = "Research budget") => {
+  fireEvent.click(screen.getByTestId("policy-create"));
+  fireEvent.change(screen.getByLabelText(/Name/), {
+    target: { value: name },
+  });
+};
+
+const next = () => fireEvent.click(screen.getByTestId("policy-form-continue"));
+
+const saved = () =>
+  dispatched.filter(
+    (action) => action.type === financeActionTypes.SAVE_POLICY_REQUESTED,
+  );
 
 describe("spending limits in a personal workspace", () => {
   it("is called Spending limits and shows budget alerts inline", () => {
@@ -107,58 +154,199 @@ describe("spending limits in a personal workspace", () => {
     );
   });
 
-  it("keeps recipients behind Advanced and offers no approvals", () => {
+  it("creates a limit from its name, its target and its limits only", () => {
     renderPolicies(organization());
-    fireEvent.click(screen.getByTestId("policy-create"));
+    startPolicy();
+    next();
+    next();
 
     expect(screen.getByLabelText("Per payment")).toBeInTheDocument();
+    expect(screen.getByTestId("policy-alerts-note")).toHaveTextContent("80%");
     expect(screen.queryByLabelText(/Allowed recipients/)).toBeNull();
-
-    fireEvent.click(screen.getByRole("button", { name: "Advanced" }));
-
-    expect(screen.getByLabelText(/Allowed recipients/)).toBeInTheDocument();
     expect(screen.queryByLabelText(/Approvals needed/)).toBeNull();
-    expect(screen.queryByLabelText(/Approval threshold/)).toBeNull();
+    expect(screen.queryByLabelText(/Alert at/)).toBeNull();
   });
 
-  it("only offers the whole workspace or one agent as a scope", async () => {
+  it("offers all your agents or one agent as a scope", async () => {
     renderPolicies(organization());
-    fireEvent.click(screen.getByTestId("policy-create"));
+    startPolicy();
+    next();
     await openScopes();
 
     await waitFor(() =>
       expect(
         screen.getAllByRole("option").map((option) => option.textContent),
-      ).toEqual(["Whole organization", "Agent"]),
+      ).toEqual(["All your agents", "Agent"]),
     );
   });
 });
 
 describe("spending policies in an organization", () => {
-  it("keeps every field and scope in view", async () => {
+  it("offers every scope", async () => {
     renderPolicies(organization({ id: "acme", personal: false }));
 
     expect(
       screen.getByRole("heading", { name: "Policies & budgets" }),
     ).toBeInTheDocument();
     expect(screen.queryByText("Budget alerts")).toBeNull();
+    expect(screen.queryByText(/isn't in the payment path/)).toBeNull();
 
-    fireEvent.click(screen.getByTestId("policy-create"));
-    expect(screen.getByLabelText(/Approvals needed/)).toBeInTheDocument();
+    startPolicy();
+    next();
     await openScopes();
-
-    await waitFor(() => expect(screen.getAllByRole("option")).toHaveLength(4));
+    await waitFor(() =>
+      expect(
+        screen.getAllByRole("option").map((option) => option.textContent),
+      ).toContain("Whole organization"),
+    );
+    expect(screen.getAllByRole("option")).toHaveLength(4);
   });
 });
 
-describe("advanced policy values", () => {
-  it("opens Advanced only when one of its fields is set", () => {
-    expect(hasAdvancedValues(emptyDraft())).toBe(false);
-    expect(
-      hasAdvancedValues({ ...emptyDraft(), approvalThreshold: "50" }),
-    ).toBe(true);
-    expect(hasAdvancedValues({ ...emptyDraft(), approvalsRequired: "2" })).toBe(
-      true,
+describe("creating a policy step by step", () => {
+  it("stays on the first step until the policy has a name", () => {
+    renderPolicies(organization());
+    fireEvent.click(screen.getByTestId("policy-create"));
+    next();
+
+    expect(screen.getByText("Give the policy a name.")).toBeInTheDocument();
+    expect(screen.queryByLabelText("Applies to")).toBeNull();
+  });
+
+  it("goes back without losing what was entered", () => {
+    renderPolicies(organization());
+    startPolicy("Daily cap");
+    next();
+    fireEvent.click(screen.getByTestId("policy-form-back"));
+
+    expect(screen.getByLabelText(/Name/)).toHaveValue("Daily cap");
+  });
+
+  it("picks a token and offers no policy without one", () => {
+    renderPolicies(organization());
+    startPolicy();
+    next();
+    next();
+
+    expect(screen.getByLabelText(/Token/)).not.toHaveTextContent("Any token");
+    expect(screen.getByLabelText("Per payment")).toBeEnabled();
+  });
+
+  it("refuses to create a policy without a limit", () => {
+    renderPolicies(organization());
+    startPolicy();
+    next();
+    next();
+    fireEvent.click(screen.getByTestId("policy-form-submit"));
+
+    expect(screen.getByText("Set at least one limit.")).toBeInTheDocument();
+    expect(saved()).toHaveLength(0);
+  });
+
+  it("saves the policy from the last step", () => {
+    renderPolicies(organization());
+    startPolicy("Daily cap");
+    next();
+    next();
+    expect(saved()).toHaveLength(0);
+
+    fireEvent.change(screen.getByLabelText("Daily limit"), {
+      target: { value: "25" },
+    });
+    fireEvent.click(screen.getByTestId("policy-form-submit"));
+
+    expect(saved()).toContainEqual(
+      expect.objectContaining({
+        payload: expect.objectContaining({
+          data: expect.objectContaining({
+            name: "Daily cap",
+            scope: "ORGANIZATION",
+            dailyLimit: "25",
+            network: expect.any(String),
+            alertThresholds: [80, 100],
+          }),
+        }),
+      }),
     );
+  });
+});
+
+describe("a policy's page", () => {
+  const team = organization({ id: "acme", personal: false });
+
+  it("is where the list sends you to edit a policy", () => {
+    renderPolicies(team, { policies: [POLICY] });
+
+    expect(screen.getByTestId("policy-link-pol_1")).toHaveAttribute(
+      "href",
+      "/finance/policies/pol_1",
+    );
+    expect(screen.getByTestId("policy-edit-pol_1")).toHaveAttribute(
+      "href",
+      "/finance/policies/pol_1",
+    );
+  });
+
+  it("offers the advanced setup", () => {
+    renderPolicies(team, {
+      path: "/finance/policies/pol_1",
+      policies: [POLICY],
+    });
+
+    expect(
+      screen.getByRole("heading", { name: "Research budget" }),
+    ).toBeInTheDocument();
+    expect(screen.getByLabelText(/Approvals needed/)).toBeInTheDocument();
+    expect(screen.getByLabelText(/Allowed recipients/)).toBeInTheDocument();
+    expect(screen.getByLabelText(/Alert at/)).toHaveValue("80, 100");
+  });
+
+  it("saves only the section that changed, keeping the rest", () => {
+    renderPolicies(team, {
+      path: "/finance/policies/pol_1",
+      policies: [POLICY],
+    });
+
+    fireEvent.change(screen.getByLabelText(/Alert at/), {
+      target: { value: "50, 90" },
+    });
+    fireEvent.change(screen.getByLabelText("Per payment"), {
+      target: { value: "9" },
+    });
+    fireEvent.submit(
+      screen.getByTestId("policy-advanced").closest("form") as HTMLFormElement,
+    );
+
+    expect(saved()).toEqual([
+      expect.objectContaining({
+        payload: {
+          id: "pol_1",
+          data: expect.objectContaining({
+            alertThresholds: [50, 90],
+            perPaymentLimit: "5",
+            dailyLimit: "100",
+          }),
+        },
+      }),
+    ]);
+  });
+
+  it("names a personal policy after your agents and hides approvals", () => {
+    renderPolicies(organization(), {
+      path: "/finance/policies/pol_1",
+      policies: [POLICY],
+    });
+
+    expect(screen.getAllByText(/All your agents/).length).toBeGreaterThan(0);
+    expect(screen.queryByLabelText(/Approvals needed/)).toBeNull();
+    expect(screen.getByLabelText(/Allowed recipients/)).toBeInTheDocument();
+  });
+
+  it("says when the policy is gone", () => {
+    renderPolicies(team, { path: "/finance/policies/nope" });
+
+    expect(
+      screen.getByText("That policy no longer exists."),
+    ).toBeInTheDocument();
   });
 });
