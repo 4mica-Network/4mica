@@ -99,7 +99,12 @@ describe("POST /api/revalidate", () => {
       "profile:ada",
       `resource:agent:${AGENT_ID}`,
     ]);
-    expect(paths()).toEqual(["/old-ada", "/ada"]);
+    expect(paths()).toEqual([
+      "/old-ada",
+      "/api/og/old-ada",
+      "/ada",
+      "/api/og/ada",
+    ]);
     expect(revalidateTag).toHaveBeenCalledWith(`owner:${OWNER_ID}`, {
       expire: 0,
     });
@@ -144,7 +149,7 @@ describe("POST /api/revalidate", () => {
       expect.objectContaining({ where: { username: "ada" } }),
     );
     expect(tags()).toEqual([`owner:${OWNER_ID}`, "profile:ada"]);
-    expect(paths()).toEqual(["/ada"]);
+    expect(paths()).toEqual(["/ada", "/api/og/ada"]);
   });
 
   it("clears a handle nobody owns any more", async () => {

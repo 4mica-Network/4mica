@@ -1,5 +1,6 @@
 import { Prisma, prisma } from "@4mica/db";
 import { amountText } from "@utils/amount";
+import { sameAmount } from "@utils/guarantee";
 import type { ListPaymentsQuery, ReportPaymentInput } from "./schema";
 
 export const PAYMENT_SELECT = {
@@ -321,9 +322,6 @@ export const resolveReportTargets = async (
   return { listingId: listing?.id ?? null, agentId: agent?.id ?? null };
 };
 
-const canonicalAmount = (value: string): string =>
-  value.includes(".") ? value.replace(/\.?0+$/, "") : value;
-
 const IDENTITY_FIELDS = [
   "payerAddress",
   "recipientAddress",
@@ -385,18 +383,19 @@ const isUniqueViolation = (error: unknown): boolean =>
 const identityConflict = (
   existing: ExistingPayment,
   incoming: Record<(typeof IDENTITY_FIELDS)[number], string | null>,
+  decimals: number | null,
 ): string | null => {
   for (const field of IDENTITY_FIELDS) {
-    const before =
+    const same =
       field === "amount"
-        ? canonicalAmount(amountText(existing.amount))
-        : (existing[field] as string | null);
-    const after =
-      field === "amount"
-        ? canonicalAmount(incoming.amount ?? "")
-        : incoming[field];
+        ? sameAmount(
+            amountText(existing.amount),
+            incoming.amount ?? "",
+            decimals,
+          )
+        : existing[field] === incoming[field];
 
-    if (before !== after) {
+    if (!same) {
       return field;
     }
   }
@@ -408,10 +407,18 @@ const isRedeemable = (row: RawPayment): boolean =>
   row.redeemedAt === null &&
   (row.couponCode !== null || row.creditApplied !== null);
 
+export interface ReportAmount {
+  /** The asset's decimals, so a base-unit and a display amount compare equal. */
+  decimals: number | null;
+  /** `data.amount` came from a verified guarantee, so it is in display units. */
+  verified: boolean;
+}
+
 export const reportPayment = async (
   ownerId: string,
   data: ReportPaymentInput,
   targets: ReportResolution,
+  { decimals, verified }: ReportAmount = { decimals: null, verified: false },
 ): Promise<ReportOutcome> => {
   const identity = {
     payerAddress: data.payerAddress,
@@ -472,7 +479,7 @@ export const reportPayment = async (
       }
     }
 
-    const field = identityConflict(existing, identity);
+    const field = identityConflict(existing, identity, decimals);
     if (field) {
       return {
         kind: "conflict",
@@ -496,6 +503,13 @@ export const reportPayment = async (
       if (value !== null && (!final || existing[key] === null)) {
         update[key] = value;
       }
+    }
+
+    if (
+      verified &&
+      !sameAmount(amountText(existing.amount), data.amount, null)
+    ) {
+      update.amount = data.amount;
     }
 
     if (!final && data.status !== existing.status) {

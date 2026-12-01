@@ -19,7 +19,7 @@ export function DeleteCustomerDialog({
   const isPending = useAppSelector(
     selectIsCustomerPending(
       customer
-        ? customerPendingKeys.row(customer.id)
+        ? customerPendingKeys.remove(customer.id)
         : customerPendingKeys.batchDelete,
     ),
   );

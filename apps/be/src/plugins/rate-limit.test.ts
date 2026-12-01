@@ -28,7 +28,7 @@ vi.mock("@clerk/backend", () => ({
 vi.mock("@4mica/db", () => ({
   prisma: {
     $queryRaw: vi.fn(async () => [{ "?column?": 1 }]),
-    user: { findUnique, upsert },
+    user: { findUnique, upsert, update: vi.fn(async () => ({})) },
     apiKey: {
       findUnique: apiKeyFind,
       update: vi.fn(async () => ({})),
@@ -77,12 +77,14 @@ const loadApp = async (limits: Record<string, string>) => {
   const [
     { initApp },
     { healthRoutes },
+    { meRoutes },
     { guards },
     { apiKeyRateLimit, publicSensitiveRateLimit, sensitiveRateLimit },
     { authenticateApiKey },
   ] = await Promise.all([
     import("@/server"),
     import("@routes/health"),
+    import("@routes/me"),
     import("@routes/guards"),
     import("./rate-limit"),
     import("@auth/api-key"),
@@ -126,7 +128,11 @@ const loadApp = async (limits: Record<string, string>) => {
     done();
   };
 
-  return initApp([{ plugin: healthRoutes }, { plugin: testRoutes }]);
+  return initApp([
+    { plugin: healthRoutes },
+    { plugin: meRoutes },
+    { plugin: testRoutes },
+  ]);
 };
 
 const AUTH = { authorization: "Bearer good" };
@@ -268,6 +274,33 @@ describe("rate limiting", () => {
     expect((await from("203.0.113.1")).statusCode).toBe(200);
     expect((await from("203.0.113.1")).statusCode).toBe(429);
     expect((await from("203.0.113.2")).statusCode).toBe(200);
+
+    await app.close();
+  });
+
+  it("holds account updates to the sensitive budget only when they change contact details", async () => {
+    const app = await loadApp({ user: "50", sensitive: "1" });
+
+    const patch = (payload: Record<string, unknown>) =>
+      app.inject({
+        method: "PATCH",
+        url: "/me/account",
+        headers: AUTH,
+        payload,
+      });
+
+    for (const payload of [
+      { theme: "dark" },
+      { language: "de" },
+      { timeZone: "Europe/Berlin" },
+      { completeOnboarding: true },
+    ]) {
+      expect((await patch(payload)).statusCode).not.toBe(429);
+    }
+
+    expect((await patch({ email: "a@example.com" })).statusCode).not.toBe(429);
+    expect((await patch({ phoneNumber: "+14155550100" })).statusCode).toBe(429);
+    expect((await patch({ theme: "light" })).statusCode).not.toBe(429);
 
     await app.close();
   });

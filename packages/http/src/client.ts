@@ -12,7 +12,11 @@ import {
   retryAfterMs,
   sleep,
 } from "./resilience";
-import { notifyUnauthorized, resolveAuthToken } from "./token";
+import {
+  notifyUnauthorized,
+  refreshAuthToken,
+  resolveAuthToken,
+} from "./token";
 
 export enum HttpMethod {
   GET = "GET",
@@ -218,13 +222,15 @@ export class HttpClient {
     let response = await send();
 
     if (response.status === 401 && attachesToken) {
-      const fresh = await resolveAuthToken({ forceRefresh: true });
-      if (fresh && fresh !== fetchHeaders.get("Authorization")?.slice(7)) {
-        fetchHeaders.set("Authorization", `Bearer ${fresh}`);
-        response = await send();
-      }
-      if (response.status === 401) {
-        notifyUnauthorized();
+      const fresh = await refreshAuthToken();
+      if (fresh) {
+        if (fresh !== fetchHeaders.get("Authorization")?.slice(7)) {
+          fetchHeaders.set("Authorization", `Bearer ${fresh}`);
+          response = await send();
+        }
+        if (response.status === 401) {
+          notifyUnauthorized();
+        }
       }
     }
 

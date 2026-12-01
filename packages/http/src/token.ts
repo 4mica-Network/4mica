@@ -40,3 +40,12 @@ export const resolveAuthToken = async (
     return null;
   }
 };
+
+let refreshing: Promise<string | null> | null = null;
+
+export const refreshAuthToken = (): Promise<string | null> => {
+  refreshing ??= resolveAuthToken({ forceRefresh: true }).finally(() => {
+    refreshing = null;
+  });
+  return refreshing;
+};

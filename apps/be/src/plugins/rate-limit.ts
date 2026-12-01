@@ -206,6 +206,18 @@ export const sensitiveRateLimit = (
   app: FastifyInstance,
 ): preHandlerAsyncHookHandler => app.sharedRateLimits?.sensitive ?? noLimit;
 
+export const sensitiveRateLimitWhen = (
+  app: FastifyInstance,
+  applies: (request: FastifyRequest) => boolean,
+): preHandlerAsyncHookHandler => {
+  const limit = sensitiveRateLimit(app);
+  return async function (request, reply) {
+    if (applies(request)) {
+      return limit.call(this, request, reply);
+    }
+  };
+};
+
 export const publicSensitiveRateLimit = (
   app: FastifyInstance,
 ): preHandlerAsyncHookHandler =>

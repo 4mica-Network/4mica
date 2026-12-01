@@ -85,7 +85,7 @@ try {
 }`;
 
   const receipt = `// Each paid response carries its settled payment on this header.
-const receipt = response.headers.get("X-PAYMENT-RESPONSE");
+const receipt = response.headers.get("PAYMENT-RESPONSE");
 
 // Guarantees this agent signed are netted into a settlement cycle. When it
 // ends up a net debtor, pay the committed amount on-chain:
@@ -115,7 +115,7 @@ export const buildAgentBuyerSnippets = (
   }
 
   const { caip2, sdkName } = PAYMENT_NETWORKS[agent.network];
-  const url = agent.endpointUrl;
+  const url = sellerText ? agent.endpointUrl : PLACEHOLDER.endpointUrl;
   const price = formatPrice(
     agent.priceAmount,
     agent.priceCurrency,
@@ -180,16 +180,17 @@ data = response.json()`;
   const curl = buildCurlHandshake({
     method: "POST",
     url,
+    network: agent.network,
     caip2,
     payTo: agent.payToAddress,
     assetAddress: agent.assetAddress,
-    wireAmount: agent.priceAmount,
+    priceAmount: agent.priceAmount,
   });
 
   const receipt = `import { Client, ConfigBuilder } from "@4mica/sdk";
 
 // Every paid response carries its settled payment on this header.
-const receipt = response.headers.get("X-PAYMENT-RESPONSE");
+const receipt = response.headers.get("PAYMENT-RESPONSE");
 
 const client = await Client.connect(
   new ConfigBuilder()

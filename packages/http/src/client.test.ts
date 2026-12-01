@@ -144,6 +144,63 @@ describe("HttpClient", () => {
     expect(onUnauthorized).toHaveBeenCalledTimes(1);
   });
 
+  it("keeps the session when the refresh itself fails, as on a network blip", async () => {
+    setAuthTokenProvider(async (options) => {
+      if (options?.forceRefresh) {
+        throw new TypeError("Failed to fetch");
+      }
+      return "tok_stale";
+    });
+    const onUnauthorized = vi.fn();
+    setUnauthorizedHandler(onUnauthorized);
+    fetchMock.mockImplementation(async () => json({}, 401));
+
+    const error = await client.get("/me").catch((e: unknown) => e);
+
+    expect((error as HttpError).status).toBe(401);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(onUnauthorized).not.toHaveBeenCalled();
+  });
+
+  it("shares one refresh between requests rejected together", async () => {
+    let release: (token: string) => void = () => {};
+    const provider = vi.fn((options?: { forceRefresh?: boolean }) =>
+      options?.forceRefresh
+        ? new Promise<string>((resolve) => {
+            release = resolve;
+          })
+        : "tok_stale",
+    );
+    setAuthTokenProvider(provider);
+    fetchMock.mockImplementation(async (_url, init: RequestInit) =>
+      (init.headers as Headers).get("authorization") === "Bearer tok_fresh"
+        ? json({ ok: true })
+        : json({}, 401),
+    );
+
+    const requests = Promise.all([
+      client.get("/a"),
+      client.get("/b"),
+      client.get("/c"),
+    ]);
+    await vi.waitFor(() => {
+      expect(
+        provider.mock.calls.filter(([options]) => options?.forceRefresh),
+      ).toHaveLength(1);
+      expect(fetchMock).toHaveBeenCalledTimes(3);
+    });
+    release("tok_fresh");
+
+    await expect(requests).resolves.toEqual([
+      { ok: true },
+      { ok: true },
+      { ok: true },
+    ]);
+    expect(
+      provider.mock.calls.filter(([options]) => options?.forceRefresh),
+    ).toHaveLength(1);
+  });
+
   it("does not retry or report a 401 on a request it did not authenticate", async () => {
     setAuthTokenProvider(() => "tok");
     const onUnauthorized = vi.fn();

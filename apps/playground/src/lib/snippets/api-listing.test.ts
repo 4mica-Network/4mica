@@ -115,15 +115,36 @@ describe("buildApiListingSnippets", () => {
     const snippets = buildApiListingSnippets(listing({ assetAddress: null }));
 
     expect(snippets?.typescript).toContain("native asset");
-    expect(snippets?.curl).toContain('"asset": null');
+    expect(snippets?.curl).toContain(
+      '"asset": "0x0000000000000000000000000000000000000000"',
+    );
   });
 
-  it("puts the raw amount, not the display price, on the wire", () => {
+  it("puts the price on the wire in the asset's base units", () => {
+    expect(buildApiListingSnippets(listing())?.curl).toContain(
+      '"amount": "10000000000000000"',
+    );
+    expect(
+      buildApiListingSnippets(
+        listing({
+          assetAddress: "0x036CbD53842c5426634e7929541eC2318f3dCF7e",
+          priceAmount: "0.01",
+        }),
+      )?.curl,
+    ).toContain('"amount": "10000"');
+  });
+
+  it("speaks x402 v2, the version the seller middleware answers with", () => {
     const snippets = buildApiListingSnippets(listing());
 
-    // "$0.01" is the human form; the requirements carry the bare number.
-    expect(snippets?.curl).toContain('"maxAmountRequired": "0.01"');
-    expect(snippets?.curl).not.toContain('"maxAmountRequired": "$0.01"');
+    expect(snippets?.curl).toContain('"x402Version": 2');
+    expect(snippets?.curl).toContain("PAYMENT-REQUIRED");
+    expect(snippets?.curl).toContain('-H "PAYMENT-SIGNATURE: $PAYMENT_HEADER"');
+    expect(snippets?.receipt).toContain('headers.get("PAYMENT-RESPONSE")');
+    for (const snippet of Object.values(snippets ?? {})) {
+      expect(snippet).not.toContain("X-PAYMENT");
+      expect(snippet).not.toContain("maxAmountRequired");
+    }
   });
 
   it("returns null when only a display label was published", () => {

@@ -1,4 +1,3 @@
-import { trimAmount } from "@4mica/rules";
 import type { WalletBalance } from "@stores/balance/type";
 import type {
   MonthlyBucket,
@@ -14,8 +13,19 @@ export const sumVolume = (volume: PaymentVolume[]): string =>
 export const formatAmount = (value: number): string =>
   value.toLocaleString(currentLocale(), { maximumFractionDigits: 6 });
 
+// Intl formats a decimal string exactly; this lib's types only admit number.
+const formatDecimal = (
+  value: string,
+  options: Intl.NumberFormatOptions,
+): string =>
+  new Intl.NumberFormat(currentLocale(), options).format(
+    value as unknown as number,
+  );
+
 export const formatBalance = (value: string | bigint, decimals: number) =>
-  trimAmount(formatUnits(BigInt(value), decimals));
+  formatDecimal(formatUnits(BigInt(value), decimals), {
+    maximumFractionDigits: Math.min(decimals, 20),
+  });
 
 export const monthLabel = (month: string): string => {
   const [year, index] = month.split("-");

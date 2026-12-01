@@ -4,19 +4,34 @@ import { useCallback, useEffect, useState } from "react";
 
 export const EPHEMERAL_SECRET_TTL_MS = 60_000;
 
+interface Held {
+  secret: RevealedSecret;
+  shown: boolean;
+}
+
 export function useEphemeralSecret(ttlMs = EPHEMERAL_SECRET_TTL_MS) {
   const { isSignedIn } = useAuth();
-  const [secret, setSecret] = useState<RevealedSecret | null>(null);
+  const [held, setHeld] = useState<Held | null>(null);
 
-  const clear = useCallback(() => setSecret(null), []);
+  const clear = useCallback(() => setHeld(null), []);
   const reveal = useCallback(
-    (next: RevealedSecret) => setSecret(document.hidden ? null : next),
+    (secret: RevealedSecret) => setHeld({ secret, shown: !document.hidden }),
     [],
   );
 
   useEffect(() => {
-    if (!secret) {
+    if (!held) {
       return;
+    }
+    if (!held.shown) {
+      const onVisibilityChange = () => {
+        if (!document.hidden) {
+          setHeld((current) => current && { ...current, shown: true });
+        }
+      };
+      document.addEventListener("visibilitychange", onVisibilityChange);
+      return () =>
+        document.removeEventListener("visibilitychange", onVisibilityChange);
     }
     const onVisibilityChange = () => {
       if (document.hidden) {
@@ -29,7 +44,7 @@ export function useEphemeralSecret(ttlMs = EPHEMERAL_SECRET_TTL_MS) {
       clearTimeout(timer);
       document.removeEventListener("visibilitychange", onVisibilityChange);
     };
-  }, [secret, ttlMs, clear]);
+  }, [held, ttlMs, clear]);
 
   useEffect(() => {
     if (!isSignedIn) {
@@ -37,5 +52,9 @@ export function useEphemeralSecret(ttlMs = EPHEMERAL_SECRET_TTL_MS) {
     }
   }, [isSignedIn, clear]);
 
-  return { secret: isSignedIn ? secret : null, reveal, clear };
+  return {
+    secret: isSignedIn && held?.shown ? held.secret : null,
+    reveal,
+    clear,
+  };
 }

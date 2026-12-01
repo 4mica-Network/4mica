@@ -1,9 +1,30 @@
-import { trimAmount } from "@4mica/rules";
+import { findPaymentAsset, type PaymentNetwork } from "@4mica/rules";
 
 export const PLACEHOLDER = {
   baseUrl: "https://api.example.com",
   agentWallet: "0xYourAgentWallet",
+  endpointUrl: "<endpoint.url from the listing data>",
 } as const;
+
+const NATIVE_ASSET = "0x0000000000000000000000000000000000000000";
+
+export const toBaseUnits = (
+  amount: string,
+  decimals: number,
+): string | null => {
+  const match = /^(\d+)(?:\.(\d+))?$/.exec(amount.trim());
+  if (!match) {
+    return null;
+  }
+  const fraction = (match[2] ?? "").replace(/0+$/, "");
+  if (fraction.length > decimals) {
+    return null;
+  }
+  return (
+    BigInt(match[1]) * 10n ** BigInt(decimals) +
+    BigInt(fraction.padEnd(decimals, "0") || "0")
+  ).toString();
+};
 
 export const commentLine = (parts: (string | null)[], prefix = "//"): string =>
   `${prefix} ${parts
@@ -22,41 +43,52 @@ export const shellQuote = (value: string): string =>
 export interface CurlHandshakeInput {
   method: string;
   url: string;
+  network: PaymentNetwork;
   caip2: string;
   payTo: string;
   assetAddress: string | null;
-  wireAmount: string | null;
+  priceAmount: string | null;
 }
 
 export const buildCurlHandshake = ({
   method,
   url,
+  network,
   caip2,
   payTo,
   assetAddress,
-  wireAmount,
-}: CurlHandshakeInput): string => `# 1. An unpaid request answers 402 with the payment requirements.
+  priceAmount,
+}: CurlHandshakeInput): string => {
+  const decimals = findPaymentAsset(network, assetAddress)?.decimals;
+  const amount =
+    priceAmount === null || decimals === undefined
+      ? null
+      : toBaseUnits(priceAmount, decimals);
+
+  return `# 1. An unpaid request answers 402. The payment requirements travel
+#    base64-encoded in its PAYMENT-REQUIRED header.
 curl -i -X ${method} ${shellQuote(url)}
 
+# PAYMENT-REQUIRED decodes to:
 # {
-#   "x402Version": 1,
+#   "x402Version": 2,
 #   "accepts": [
 #     {
 #       "scheme": "4mica-credit",
 #       "network": "${caip2}",
 #       "payTo": "${payTo}",
-#       "asset": ${assetAddress === null ? "null" : `"${assetAddress}"`}${
-  wireAmount === null
-    ? ""
-    : `,\n#       "maxAmountRequired": "${trimAmount(wireAmount)}"`
-}
+#       "asset": "${assetAddress ?? NATIVE_ASSET}"${
+    amount === null ? "" : `,\n#       "amount": "${amount}"`
+  }
 #     }
 #   ]
 # }
-# "asset": null means the chain's native asset. Amounts on the wire are in
-# the asset's base units.
+# The zero address is the chain's native asset. "amount" is in the asset's
+# base units.
 
 # 2. Sign a guarantee for those requirements, then retry with the header.
+#    The paid response carries the settled payment in PAYMENT-RESPONSE.
 #    The SDK does steps 1 and 2 for you — this is the wire format.
 curl -X ${method} ${shellQuote(url)} \\
-  -H "X-PAYMENT: $PAYMENT_HEADER"`;
+  -H "PAYMENT-SIGNATURE: $PAYMENT_HEADER"`;
+};

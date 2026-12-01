@@ -21,7 +21,7 @@ export function RemovePanel({ customer }: { customer: Customer }) {
   const navigate = useNavigate();
 
   const isDeleting = useAppSelector(
-    selectIsCustomerPending(customerPendingKeys.row(customer.id)),
+    selectIsCustomerPending(customerPendingKeys.remove(customer.id)),
   );
 
   const error = useAppSelector(selectCustomerError);
