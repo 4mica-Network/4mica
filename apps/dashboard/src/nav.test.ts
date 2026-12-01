@@ -39,15 +39,19 @@ const labels = (sections: NavSection[]) =>
   sections.flatMap((section) => section.items.map((item) => item.labelKey));
 
 describe("navigation in a personal workspace", () => {
-  it("shows one Spending limits entry for finance", () => {
+  it("shows Spending limits and Alerts for finance", () => {
     const finance = resolveNav(NAV_SECTIONS, PERSONAL, everything).find(
       (section) => section.titleKey === "nav.section.finance",
     );
 
     expect(finance?.items.map((item) => item.labelKey)).toEqual([
       "nav.spendingLimits",
+      "nav.alerts",
     ]);
-    expect(finance?.items[0]?.to).toBe("/finance/policies");
+    expect(finance?.items.map((item) => item.to)).toEqual([
+      "/finance/policies",
+      "/finance/alerts",
+    ]);
   });
 
   it("keeps only the personal settings", () => {
@@ -66,7 +70,6 @@ describe("navigation in a personal workspace", () => {
 
   it.each([
     "/finance/approvals",
-    "/finance/alerts",
     "/finance/reports",
     "/finance/authorizations",
     "/settings/team",

@@ -14,7 +14,6 @@ import { useTranslation } from "react-i18next";
 import { FinancePage } from "@/components/Finance/FinancePage";
 import { ListState } from "@/components/Finance/ListState";
 import { useWorkspaceMode } from "@/hooks/useWorkspaceMode";
-import { BudgetAlerts } from "./BudgetAlerts";
 import { PolicyCard } from "./PolicyCard";
 import { PolicyFormModal } from "./PolicyFormModal";
 
@@ -74,8 +73,6 @@ export function SpendingPolicies() {
           ))}
         </div>
       </ListState>
-
-      {personal && <BudgetAlerts canManage={canManage} />}
 
       {canManage && (
         <PolicyFormModal

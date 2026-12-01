@@ -1,6 +1,6 @@
 import financeActionTypes from "@stores/finance/actionTypes";
 import { INITIAL_STATE as FINANCE_INITIAL_STATE } from "@stores/finance/reducer";
-import type { FinancialAlert, SpendingPolicy } from "@stores/finance/type";
+import type { SpendingPolicy } from "@stores/finance/type";
 import { INITIAL_STATE as ORGANIZATION_INITIAL_STATE } from "@stores/organization/reducer";
 import type { OrganizationSummary } from "@stores/organization/type";
 import { INITIAL_STATE as PROJECT_INITIAL_STATE } from "@stores/project/reducer";
@@ -29,18 +29,6 @@ const organization = (
   createdAt: "2026-11-01T00:00:00.000Z",
   ...over,
 });
-
-const ALERT: FinancialAlert = {
-  id: "al_1",
-  kind: "BUDGET_THRESHOLD",
-  title: "Daily limit at 80%",
-  detail: null,
-  policyId: "pol_1",
-  projectId: null,
-  acknowledgedAt: null,
-  acknowledgedBy: null,
-  createdAt: "2026-11-20T00:00:00.000Z",
-};
 
 let dispatched: { type: string; payload?: unknown }[] = [];
 
@@ -88,11 +76,6 @@ const renderPolicies = (
       ...FINANCE_INITIAL_STATE,
       policies,
       policiesStatus: "loaded" as const,
-      alerts: {
-        ...FINANCE_INITIAL_STATE.alerts,
-        items: [ALERT],
-        status: "loaded" as const,
-      },
     },
   };
   const store = createStore((current = state, action) => {
@@ -133,23 +116,16 @@ const saved = () =>
   );
 
 describe("spending limits in a personal workspace", () => {
-  it("is called Spending limits and shows budget alerts inline", () => {
+  it("is called Spending limits and leaves alerts to the Alerts page", () => {
     renderPolicies(organization());
 
     expect(
       screen.getByRole("heading", { name: "Spending limits" }),
     ).toBeInTheDocument();
-    expect(screen.getByText("Budget alerts")).toBeInTheDocument();
-    expect(screen.getByTestId("alert-al_1")).toHaveTextContent(
-      "Daily limit at 80%",
-    );
-    expect(dispatched).toContainEqual(
+    expect(screen.queryByText("Budget alerts")).toBeNull();
+    expect(dispatched).not.toContainEqual(
       expect.objectContaining({
-        type: financeActionTypes.SET_LIST_FILTERS,
-        payload: {
-          list: "alerts",
-          filters: { kind: "BUDGET_THRESHOLD", acknowledged: "false" },
-        },
+        type: financeActionTypes.FETCH_LIST_REQUESTED,
       }),
     );
   });

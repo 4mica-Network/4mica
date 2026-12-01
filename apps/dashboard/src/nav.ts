@@ -125,7 +125,6 @@ export const NAV_SECTIONS: NavSection[] = [
         icon: BellRing,
         permission: PERMISSION.FINANCE_READ,
         badge: "alerts",
-        visibleIn: "team",
       },
       {
         to: "/finance/reports",
