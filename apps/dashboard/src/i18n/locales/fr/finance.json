@@ -20,7 +20,6 @@
   "finance.scope.API_KEY": "Clé API",
   "finance.policies.title": "Règles et budgets",
   "finance.policies.description": "Définissez ce que vos agents peuvent dépenser, par jeton, et qui doit approuver les paiements importants.",
-  "finance.policies.cooperative": "Les agents vérifient ces règles auprès de 4mica avant de payer. 4mica n’est pas dans le circuit de paiement et ne peut pas bloquer un paiement seul : toute dépense sans vérification est signalée quand le vendeur déclare le paiement, et compte quand même dans vos limites.",
   "finance.policies.create": "Nouvelle règle",
   "finance.policies.emptyTitle": "Aucune règle de dépense",
   "finance.policies.emptyDescription": "Ajoutez une règle pour donner à vos agents des budgets, des plafonds par paiement et des règles d’approbation.",

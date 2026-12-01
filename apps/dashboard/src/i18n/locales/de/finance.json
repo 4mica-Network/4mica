@@ -20,7 +20,6 @@
   "finance.scope.API_KEY": "API-Schlüssel",
   "finance.policies.title": "Richtlinien & Budgets",
   "finance.policies.description": "Lege fest, was deine Agenten pro Token ausgeben dürfen und wer größere Zahlungen freigeben muss.",
-  "finance.policies.cooperative": "Agenten prüfen diese Richtlinien bei 4mica, bevor sie zahlen. 4mica ist nicht Teil des Zahlungswegs und kann eine Zahlung nicht selbst stoppen: Ausgaben ohne Prüfung werden markiert, sobald der Verkäufer die Zahlung meldet, und zählen trotzdem zu deinen Limits.",
   "finance.policies.create": "Neue Richtlinie",
   "finance.policies.emptyTitle": "Noch keine Ausgaberichtlinien",
   "finance.policies.emptyDescription": "Füge eine Richtlinie hinzu, um Agenten Budgets, Zahlungsobergrenzen und Freigaberegeln zu geben.",

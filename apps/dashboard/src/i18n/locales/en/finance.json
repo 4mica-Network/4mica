@@ -20,7 +20,6 @@
   "finance.scope.API_KEY": "API key",
   "finance.policies.title": "Policies & budgets",
   "finance.policies.description": "Set what your agents may spend, per token, and who must approve larger payments.",
-  "finance.policies.cooperative": "Agents check these policies with 4mica before they pay. 4mica isn't in the payment path, so it can't stop a payment by itself: anything spent without a check is flagged when the seller reports the payment, and still counts toward your limits.",
   "finance.policies.create": "New policy",
   "finance.policies.emptyTitle": "No spending policies yet",
   "finance.policies.emptyDescription": "Add a policy to give your agents budgets, per-payment caps and approval rules.",

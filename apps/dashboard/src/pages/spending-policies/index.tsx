@@ -9,7 +9,7 @@ import type { SpendingPolicy } from "@stores/finance/type";
 import { useAppDispatch, useAppSelector } from "@stores/hooks";
 import { selectCan } from "@stores/organization/selector";
 import { PERMISSION } from "@stores/organization/type";
-import { Info, Plus, ShieldCheck } from "lucide-react";
+import { Plus, ShieldCheck } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { FinancePage } from "@/components/Finance/FinancePage";
@@ -18,19 +18,6 @@ import { useWorkspaceMode } from "@/hooks/useWorkspaceMode";
 import { BudgetAlerts } from "./BudgetAlerts";
 import { PolicyCard } from "./PolicyCard";
 import { PolicyFormModal } from "./PolicyFormModal";
-
-export function CooperativeNotice() {
-  const { t } = useTranslation();
-  return (
-    <div
-      className="mb-4 flex items-start gap-3 rounded-lg border border-overlay/10 bg-overlay/5 px-4 py-3 text-ink-muted text-sm"
-      data-testid="policy-cooperative-notice"
-    >
-      <Info aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0" />
-      <p>{t("finance.policies.cooperative")}</p>
-    </div>
-  );
-}
 
 export function SpendingPolicies() {
   const { t } = useTranslation();
@@ -76,7 +63,6 @@ export function SpendingPolicies() {
         )
       }
     >
-      <CooperativeNotice />
       <ListState
         status={status}
         error={error}
