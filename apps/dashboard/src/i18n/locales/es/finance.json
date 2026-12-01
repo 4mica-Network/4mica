@@ -124,7 +124,7 @@
   "finance.alertKind.UNAUTHORIZED_SPEND": "Gasto sin comprobación",
   "finance.alertKind.APPROVAL_REQUESTED": "Aprobación solicitada",
   "finance.alerts.title": "Alertas",
-  "finance.alerts.description": "Presupuestos cerca de su límite, comprobaciones rechazadas y pagos informados por vendedores sin comprobación de gasto.",
+  "finance.alerts.description": "Presupuestos cerca del límite, pagos rechazados y gastos sin comprobar.",
   "finance.alerts.open": "Abiertas",
   "finance.alerts.acknowledged": "Reconocidas",
   "finance.alerts.acknowledge": "Reconocer",

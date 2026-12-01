@@ -124,7 +124,7 @@
   "finance.alertKind.UNAUTHORIZED_SPEND": "Dépense sans vérification",
   "finance.alertKind.APPROVAL_REQUESTED": "Approbation demandée",
   "finance.alerts.title": "Alertes",
-  "finance.alerts.description": "Budgets proches de leurs limites, vérifications refusées et paiements déclarés par les vendeurs sans contrôle de dépense.",
+  "finance.alerts.description": "Budgets proches de leur limite, paiements refusés et dépenses non vérifiées.",
   "finance.alerts.open": "Ouvertes",
   "finance.alerts.acknowledged": "Prises en compte",
   "finance.alerts.acknowledge": "Prendre en compte",

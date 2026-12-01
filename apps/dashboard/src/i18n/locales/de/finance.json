@@ -124,7 +124,7 @@
   "finance.alertKind.UNAUTHORIZED_SPEND": "Ausgabe ohne Prüfung",
   "finance.alertKind.APPROVAL_REQUESTED": "Freigabe angefragt",
   "finance.alerts.title": "Warnungen",
-  "finance.alerts.description": "Budgets nahe ihrer Limits, abgelehnte Prüfungen und von Verkäufern gemeldete Zahlungen ohne Ausgabenprüfung.",
+  "finance.alerts.description": "Budgets nahe am Limit, abgelehnte Zahlungen und ungeprüfte Ausgaben.",
   "finance.alerts.open": "Offen",
   "finance.alerts.acknowledged": "Bestätigt",
   "finance.alerts.acknowledge": "Bestätigen",

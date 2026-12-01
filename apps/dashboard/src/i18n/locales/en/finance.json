@@ -124,7 +124,7 @@
   "finance.alertKind.UNAUTHORIZED_SPEND": "Spend without a check",
   "finance.alertKind.APPROVAL_REQUESTED": "Approval requested",
   "finance.alerts.title": "Alerts",
-  "finance.alerts.description": "Budgets nearing their limits, refused checks, and payments sellers reported that no spend check covered.",
+  "finance.alerts.description": "Budgets near their limits, refused payments and unchecked spending.",
   "finance.alerts.open": "Open",
   "finance.alerts.acknowledged": "Acknowledged",
   "finance.alerts.acknowledge": "Acknowledge",
