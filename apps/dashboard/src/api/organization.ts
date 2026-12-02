@@ -26,7 +26,11 @@ export const createOrganization = (data: { name: string; handle: string }) =>
     data,
   });
 
-export const updateOrganization = (data: { name?: string; handle?: string }) =>
+export const updateOrganization = (data: {
+  name?: string;
+  handle?: string;
+  bio?: string | null;
+}) =>
   httpClient.request<OrganizationSummary, typeof data>({
     url: "/me/organization",
     method: HttpMethod.PATCH,

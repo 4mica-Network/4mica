@@ -24,7 +24,7 @@ import { type ReactNode, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ConfirmAction } from "@/components/ConfirmAction";
 import { EditableCard } from "@/components/EditableCard";
-import { FieldRow, Select, TextInput } from "@/components/form";
+import { FieldRow, Select, TextArea, TextInput } from "@/components/form";
 import { SettingsSection } from "@/components/layout";
 import { handleProblemKey } from "@/components/Organization/handle";
 import { useDraft } from "@/hooks/useDraft";
@@ -49,17 +49,25 @@ function ActionRow({
   );
 }
 
+const BIO_MAX_LENGTH = 2000;
+
 function DetailsCard({ organization }: { organization: OrganizationSummary }) {
   const { t } = useTranslation();
   const dispatch = useAppDispatch();
   const canUpdate = allows(organization, PERMISSION.ORG_UPDATE);
+  const canEditBio =
+    !organization.personal && allows(organization, PERMISSION.ORG_PROFILE);
   const isSaving = useAppSelector(
     selectIsOrganizationPending(organizationPendingKeys.update),
   );
   const issues = useAppSelector(selectOrganizationIssues);
   const initial = useMemo(
-    () => ({ name: organization.name, handle: organization.handle ?? "" }),
-    [organization.name, organization.handle],
+    () => ({
+      name: organization.name,
+      handle: organization.handle ?? "",
+      bio: organization.bio ?? "",
+    }),
+    [organization.name, organization.handle, organization.bio],
   );
   const { draft, set, changes, isDirty, reset } = useDraft(initial);
 
@@ -76,12 +84,15 @@ function DetailsCard({ organization }: { organization: OrganizationSummary }) {
   const handleError = handleKey ? t(handleKey) : issues.handle;
 
   const save = () => {
-    const patch: { name?: string; handle?: string } = {};
+    const patch: { name?: string; handle?: string; bio?: string | null } = {};
     if ("name" in changes) {
       patch.name = name;
     }
     if ("handle" in changes && !organization.personal) {
       patch.handle = handle;
+    }
+    if ("bio" in changes && canEditBio) {
+      patch.bio = draft.bio.trim() || null;
     }
     dispatch(updateOrganization(patch));
   };
@@ -128,6 +139,22 @@ function DetailsCard({ organization }: { organization: OrganizationSummary }) {
           onChange={(value) => set("handle", value.toLowerCase())}
         />
       </FieldRow>
+      {canEditBio && (
+        <FieldRow
+          title={t("settings.organization.bio")}
+          description={t("settings.organization.bioHint")}
+          htmlFor="organization-bio"
+        >
+          <TextArea
+            id="organization-bio"
+            value={draft.bio}
+            maxLength={BIO_MAX_LENGTH}
+            placeholder={t("settings.organization.bioPlaceholder")}
+            error={issues.bio}
+            onChange={(value) => set("bio", value)}
+          />
+        </FieldRow>
+      )}
     </EditableCard>
   );
 }

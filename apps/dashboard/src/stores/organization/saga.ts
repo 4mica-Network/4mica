@@ -189,7 +189,7 @@ export function* createOrganization(action: {
 
 export function* updateOrganization(action: {
   type: string;
-  payload: { name?: string; handle?: string };
+  payload: { name?: string; handle?: string; bio?: string | null };
   meta: PendingMeta;
 }): Generator {
   try {

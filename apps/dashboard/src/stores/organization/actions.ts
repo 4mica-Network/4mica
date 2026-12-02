@@ -67,6 +67,7 @@ export const createOrganizationSucceeded = (
 export const updateOrganization = (payload: {
   name?: string;
   handle?: string;
+  bio?: string | null;
 }) => ({
   type: actionTypes.UPDATE_ORGANIZATION_REQUESTED,
   payload,

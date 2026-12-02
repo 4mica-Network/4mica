@@ -2,6 +2,7 @@ export const PERMISSION = {
   ORG_DELETE: "org.delete",
   ORG_TRANSFER: "org.transfer",
   ORG_UPDATE: "org.update",
+  ORG_PROFILE: "org.profile",
   MEMBERS_MANAGE: "members.manage",
   AUDIT_READ: "audit.read",
   WALLETS_MANAGE: "wallets.manage",
@@ -35,6 +36,7 @@ export interface OrganizationSummary {
   id: string;
   handle: string | null;
   name: string;
+  bio?: string | null;
   avatarUrl: string | null;
   personal: boolean;
   role: OrganizationRole;
