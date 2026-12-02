@@ -13,11 +13,6 @@ exports[`a key-file in the config that no longer exists > is not read when a key
       "name": "null",
       "source": "string",
     },
-    "project": {
-      "id": "null",
-      "name": "null",
-      "source": "string",
-    },
   },
   "facilitatorUrl": {
     "source": "string",

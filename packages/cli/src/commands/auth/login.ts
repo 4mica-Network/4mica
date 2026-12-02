@@ -196,7 +196,6 @@ export default class AuthLogin extends PlatformCommand {
     await writeContext(dir, {
       ...saved,
       org: { id: org.id, handle: org.handle, name: org.name },
-      project: saved.org?.id === org.id ? saved.project : undefined,
     });
     return org;
   }

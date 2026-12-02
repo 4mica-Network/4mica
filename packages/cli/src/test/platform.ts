@@ -24,28 +24,15 @@ export interface MockPlatform extends MockServer {
     personal: boolean;
     role: string;
   }[];
-  projects: Record<
-    string,
-    {
-      id: string;
-      slug: string;
-      name: string;
-      isDefault: boolean;
-      archived: boolean;
-      role: string;
-    }[]
-  >;
   contexts: {
     route: string;
     org?: string;
-    project?: string;
     environment?: string;
   }[];
 }
 
 export const PERSONAL_ORG = "019fce62-0000-7000-8000-0000000000a1";
 export const ACME_ORG = "019fce62-0000-7000-8000-0000000000ac";
-export const ACME_CHECKOUT = "019fce62-0000-7000-8000-00000000c0c0";
 
 export const ACCOUNT = {
   id: "019fce62-0000-7000-8000-000000000000",
@@ -117,36 +104,6 @@ export async function mockPlatform(): Promise<MockPlatform> {
         role: "DEVELOPER",
       },
     ],
-    projects: {
-      [PERSONAL_ORG]: [
-        {
-          id: "019fce62-0000-7000-8000-00000000d0d0",
-          slug: "default",
-          name: "Default",
-          isDefault: true,
-          archived: false,
-          role: "ADMIN",
-        },
-      ],
-      [ACME_ORG]: [
-        {
-          id: "019fce62-0000-7000-8000-00000000a0a0",
-          slug: "default",
-          name: "Default",
-          isDefault: true,
-          archived: false,
-          role: "DEVELOPER",
-        },
-        {
-          id: ACME_CHECKOUT,
-          slug: "checkout",
-          name: "Checkout",
-          isDefault: false,
-          archived: false,
-          role: "ADMIN",
-        },
-      ],
-    },
     contexts: [],
   } as unknown as MockPlatform;
   let issued = "";
@@ -234,10 +191,8 @@ export async function mockPlatform(): Promise<MockPlatform> {
     state.contexts.push({
       route,
       org: header("x-org-id"),
-      project: header("x-project-id"),
       environment: header("x-environment"),
     });
-    const orgId = state.boundOrg?.id ?? header("x-org-id") ?? PERSONAL_ORG;
     if (
       state.boundOrg &&
       header("x-org-id") &&
@@ -258,17 +213,6 @@ export async function mockPlatform(): Promise<MockPlatform> {
         defaultId: state.boundOrg?.id ?? PERSONAL_ORG,
       });
     }
-    if (route === "GET /me/projects") {
-      const projects = state.projects[orgId];
-      if (!projects) {
-        return send(res, 404, {
-          error: "not_found",
-          message: "organization not found",
-        });
-      }
-      return send(res, 200, { items: projects });
-    }
-
     if (route === "GET /v1/cli/session") {
       if (state.sessionDown) {
         return send(res, 503, { error: "unavailable", message: "down" });

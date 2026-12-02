@@ -40,12 +40,6 @@ export abstract class PlatformCommand extends BaseCommand {
       summary:
         "the organization to act in; FOURMICA_ORG does the same, `4mica orgs use` saves one",
     }),
-    project: Flags.string({
-      helpGroup: "GLOBAL",
-      helpValue: "<slug|id>",
-      summary:
-        "the project to act in; FOURMICA_PROJECT does the same, `4mica projects use` saves one",
-    }),
     env: Flags.string({
       helpGroup: "GLOBAL",
       helpValue: "<sandbox|production>",

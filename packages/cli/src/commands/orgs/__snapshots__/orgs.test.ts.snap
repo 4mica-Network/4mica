@@ -29,29 +29,3 @@ exports[`orgs > switches to an organization by handle, and acts in it from then 
   "role": "string",
 }
 `;
-
-exports[`projects > lists the projects in the organization in use > json shape: projects 1`] = `
-[
-  {
-    "active": "boolean",
-    "archived": "boolean",
-    "id": "string",
-    "isDefault": "boolean",
-    "name": "string",
-    "role": "string",
-    "slug": "string",
-  },
-]
-`;
-
-exports[`projects > switches project, and sends it with every request > json shape: projects use 1`] = `
-{
-  "active": "boolean",
-  "archived": "boolean",
-  "id": "string",
-  "isDefault": "boolean",
-  "name": "string",
-  "role": "string",
-  "slug": "string",
-}
-`;

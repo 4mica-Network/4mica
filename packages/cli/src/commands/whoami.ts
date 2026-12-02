@@ -11,8 +11,8 @@ export default class Whoami extends NetworkCommand {
     "Makes no network call. The address is derived from the wallet key, " +
     "which is never printed. The key is taken from --key-file, then " +
     "FOURMICA_WALLET_PRIVATE_KEY in the environment or in ./.env, then the " +
-    "key file named in the config file. The organization, project and " +
-    "environment are the ones saved or set in the environment; " +
+    "key file named in the config file. The organization and environment " +
+    "are the ones saved or set in the environment; " +
     "`4mica auth status` checks them with the platform.";
   static examples = [
     "<%= config.bin %> <%= command.id %>",

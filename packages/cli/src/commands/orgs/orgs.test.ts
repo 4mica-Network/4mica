@@ -1,9 +1,8 @@
-import { mkdtemp, readFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
-  ACME_CHECKOUT,
   ACME_ORG,
   type MockPlatform,
   mockPlatform,
@@ -15,8 +14,6 @@ import Account from "../account.js";
 import AuthLogin from "../auth/login.js";
 import AuthStatus from "../auth/status.js";
 import EnvUse from "../env/use.js";
-import Projects from "../projects/index.js";
-import ProjectsUse from "../projects/use.js";
 import Whoami from "../whoami.js";
 import Orgs from "./index.js";
 import OrgsUse from "./use.js";
@@ -89,8 +86,8 @@ describe("orgs", () => {
       )?.handle,
     ).toBe("acme");
 
-    await run(Projects, ["--json"]);
-    expect(sent("GET /me/projects")?.org).toBe(ACME_ORG);
+    await run(Account, ["--json"]);
+    expect(sent("GET /me/wallets")?.org).toBe(ACME_ORG);
   });
 
   it("refuses an organization the account is not in", async () => {
@@ -101,44 +98,32 @@ describe("orgs", () => {
   });
 });
 
-describe("projects", () => {
-  it("lists the projects in the organization in use", async () => {
+describe("a config file from an older version", () => {
+  it("ignores a saved project and drops it on the next save", async () => {
+    await mkdir(join(home, "4mica"), { recursive: true });
+    await writeFile(
+      join(home, "4mica", "config.json"),
+      JSON.stringify({
+        context: {
+          org: { id: ACME_ORG, handle: "acme", name: "Acme" },
+          project: {
+            id: "019fce62-0000-7000-8000-00000000c0c0",
+            slug: "checkout",
+            name: "Checkout",
+            orgId: ACME_ORG,
+          },
+        },
+      }),
+    );
+
+    const { error } = await run(Account, ["--json"]);
+    expect(error).toBeUndefined();
+    expect(sent("GET /me/wallets")?.org).toBe(ACME_ORG);
+
     await run(OrgsUse, ["acme"]);
-    const { json } = await run(Projects, ["--json"]);
-
-    expect(json).toEqual([
-      expect.objectContaining({ slug: "default", active: true }),
-      expect.objectContaining({ slug: "checkout", active: false }),
-    ]);
-    pinJson("projects", json);
-  });
-
-  it("switches project, and sends it with every request", async () => {
-    await run(OrgsUse, ["acme"]);
-    const { json } = await run(ProjectsUse, ["checkout", "--json"]);
-    expect(json).toMatchObject({ id: ACME_CHECKOUT, active: true });
-    pinJson("projects use", json);
-
-    await run(Account, ["--json"]);
-    expect(sent("GET /me/wallets")).toMatchObject({
-      org: ACME_ORG,
-      project: ACME_CHECKOUT,
+    expect(await savedContext()).toEqual({
+      org: { id: ACME_ORG, handle: "acme", name: "Acme" },
     });
-  });
-
-  it("goes back to the default project when the organization changes", async () => {
-    await run(OrgsUse, ["acme"]);
-    await run(ProjectsUse, ["checkout"]);
-    const { stderr } = await run(OrgsUse, ["ada"]);
-
-    expect(stderr).toContain("default project");
-    expect((await savedContext()).project).toBeUndefined();
-  });
-
-  it("refuses a project that is not in the organization", async () => {
-    const { error } = await run(ProjectsUse, ["checkout"]);
-
-    expect(error).toMatchObject({ code: "UNKNOWN_PROJECT" });
   });
 });
 
@@ -163,43 +148,32 @@ describe("env use", () => {
 
     expect(sent("GET /me/wallets")).toMatchObject({
       org: undefined,
-      project: undefined,
       environment: undefined,
     });
   });
 });
 
 describe("choosing for one run", () => {
-  it("takes --org, --project and --env ahead of what is saved", async () => {
+  it("takes --org and --env ahead of what is saved", async () => {
     await run(EnvUse, ["sandbox"]);
-    await run(Account, [
-      "--org",
-      "acme",
-      "--project",
-      "checkout",
-      "--env",
-      "production",
-    ]);
+    await run(Account, ["--org", "acme", "--env", "production"]);
 
     expect(sent("GET /me/wallets")).toEqual({
       route: "GET /me/wallets",
       org: ACME_ORG,
-      project: ACME_CHECKOUT,
       environment: "production",
     });
     expect(await savedContext()).toEqual({ environment: "sandbox" });
   });
 
-  it("takes FOURMICA_ORG, FOURMICA_PROJECT and FOURMICA_ENV", async () => {
+  it("takes FOURMICA_ORG and FOURMICA_ENV", async () => {
     await run(Account, [], {
       FOURMICA_ORG: ACME_ORG,
-      FOURMICA_PROJECT: "checkout",
       FOURMICA_ENV: "production",
     });
 
     expect(sent("GET /me/wallets")).toMatchObject({
       org: ACME_ORG,
-      project: ACME_CHECKOUT,
       environment: "production",
     });
   });
@@ -221,7 +195,6 @@ describe("what is in use", () => {
     expect(status.json).toMatchObject({
       context: {
         organization: { id: ACME_ORG, name: "acme", source: "config" },
-        project: { id: null, name: null, source: "default" },
         environment: { name: "production", source: "env" },
       },
     });

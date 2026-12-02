@@ -6,7 +6,7 @@ import { ENVIRONMENTS, requireEnvironment } from "../../core/workspace.js";
 export default class EnvUse extends BaseCommand {
   static summary = "choose the environment the cli acts in";
   static description =
-    "Sandbox and production keep a project's agents, APIs, keys and " +
+    "Sandbox and production keep an organization's agents, APIs, keys and " +
     "webhooks apart. Saves the choice in the config file; --env or " +
     "FOURMICA_ENV still take precedence for a run.";
   static args = {

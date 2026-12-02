@@ -17,7 +17,7 @@ export default class AuthStatus extends PlatformCommand {
   static description =
     "Asks the platform, so the answer is about the session as it is now: " +
     "one that was revoked in the dashboard is reported as invalid. It also " +
-    "names the organization, project and environment requests are made in. " +
+    "names the organization and environment requests are made in. " +
     "The token itself is never printed. For the wallet in use, see `4mica " +
     "whoami`: the two are separate.";
   static examples = ["<%= config.bin %> <%= command.id %>"];

@@ -7,8 +7,8 @@ export default class OrgsUse extends PlatformCommand {
   static summary = "make an organization the one the cli acts in";
   static description =
     "Saves the organization in the config file, so every request to the " +
-    "platform is made in it. Switching organization also goes back to its " +
-    "default project. --org or FOURMICA_ORG still take precedence for a run.";
+    "platform is made in it. --org or FOURMICA_ORG still take precedence " +
+    "for a run.";
   static args = {
     org: Args.string({
       description: "a handle or id from `4mica orgs`",
@@ -25,16 +25,11 @@ export default class OrgsUse extends PlatformCommand {
 
     const dir = this.config.configDir;
     const saved = await readContext(dir);
-    const moved = saved.org?.id !== org.id;
     await writeContext(dir, {
       ...saved,
       org: { id: org.id, handle: org.handle, name: org.name },
-      project: moved ? undefined : saved.project,
     });
     this.note(`now acting in ${org.handle ?? org.name}`);
-    if (moved && saved.project) {
-      this.note("using that organization's default project");
-    }
     return { ...org, active: true };
   }
 }

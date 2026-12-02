@@ -18,11 +18,6 @@ exports[`account > shows the account and its linked wallets > json shape: accoun
       "name": "null",
       "source": "string",
     },
-    "project": {
-      "id": "null",
-      "name": "null",
-      "source": "string",
-    },
   },
   "wallets": [
     {
@@ -87,11 +82,6 @@ exports[`auth status > names the account, and never the token > json shape: auth
       "source": "string",
     },
     "organization": {
-      "id": "null",
-      "name": "null",
-      "source": "string",
-    },
-    "project": {
       "id": "null",
       "name": "null",
       "source": "string",

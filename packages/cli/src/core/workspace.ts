@@ -3,7 +3,6 @@ import {
   readContext,
   type SavedContext,
   type SavedOrganization,
-  type SavedProject,
 } from "./config-file.js";
 import {
   api,
@@ -18,7 +17,6 @@ export const ENVIRONMENTS = ["sandbox", "production"] as const;
 export type Environment = (typeof ENVIRONMENTS)[number];
 
 export const ORG_HEADER = "x-org-id";
-export const PROJECT_HEADER = "x-project-id";
 export const ENVIRONMENT_HEADER = "x-environment";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -31,18 +29,8 @@ export interface Organization {
   role: string;
 }
 
-export interface Project {
-  id: string;
-  slug: string;
-  name: string;
-  isDefault: boolean;
-  archived: boolean;
-  role: string;
-}
-
 export interface ContextFlags {
   org?: string;
-  project?: string;
   env?: string;
 }
 
@@ -56,7 +44,6 @@ export interface ContextEntry {
 
 export interface ActiveContext {
   organization: ContextEntry;
-  project: ContextEntry;
   environment: { name: Environment; source: ContextSource };
 }
 
@@ -89,12 +76,6 @@ export function requireEnvironment(value: string): Environment {
   });
 }
 
-const savedProjectFor = (
-  saved: SavedContext,
-  orgId: string | null,
-): SavedProject | undefined =>
-  saved.project && saved.project.orgId === orgId ? saved.project : undefined;
-
 const organizationLabel = (org: SavedOrganization) => org.handle ?? org.name;
 
 export function offlineContext(
@@ -103,7 +84,6 @@ export function offlineContext(
   env: Env = process.env,
 ): ActiveContext {
   const org = choose(flags.org, env, "ORG");
-  const project = choose(flags.project, env, "PROJECT");
   const environment = choose(flags.env, env, "ENV");
 
   const organization: ContextEntry = org
@@ -120,20 +100,8 @@ export function offlineContext(
         }
       : { id: null, name: null, source: "default" };
 
-  const savedProject =
-    org === undefined ? savedProjectFor(saved, saved.org?.id ?? null) : null;
-
   return {
     organization,
-    project: project
-      ? {
-          id: UUID.test(project.value) ? project.value.toLowerCase() : null,
-          name: project.value,
-          source: project.source,
-        }
-      : savedProject
-        ? { id: savedProject.id, name: savedProject.slug, source: "config" }
-        : { id: null, name: null, source: "default" },
     environment: environment
       ? {
           name: requireEnvironment(environment.value),
@@ -148,11 +116,6 @@ export function offlineContext(
 const isOrganization = (value: unknown): value is Organization => {
   const org = (value ?? {}) as Partial<Organization>;
   return typeof org.id === "string" && typeof org.name === "string";
-};
-
-const isProject = (value: unknown): value is Project => {
-  const project = (value ?? {}) as Partial<Project>;
-  return typeof project.id === "string" && typeof project.slug === "string";
 };
 
 export async function listOrganizations(
@@ -173,19 +136,6 @@ export async function listOrganizations(
   };
 }
 
-export async function listProjects(
-  platform: Platform,
-  token: string,
-): Promise<Project[]> {
-  const body = await api<{ items?: unknown }>(platform, "/me/projects", {
-    token,
-  });
-  if (!Array.isArray(body?.items) || !body.items.every(isProject)) {
-    throw badResponse("a list of projects");
-  }
-  return body.items;
-}
-
 export function findOrganization(
   items: Organization[],
   reference: string,
@@ -201,32 +151,16 @@ export function findOrganization(
   });
 }
 
-export function findProject(items: Project[], reference: string): Project {
-  const wanted = reference.trim().toLowerCase();
-  const found = items.find(
-    (project) => project.id === wanted || project.slug.toLowerCase() === wanted,
-  );
-  if (found) return found;
-  throw usageError(`there is no project called "${reference}" you can use`, {
-    code: "UNKNOWN_PROJECT",
-    suggestions: ["`4mica projects` lists the ones in the organization in use"],
-  });
-}
-
 export const withHeaders = (
   platform: Platform,
   context: ActiveContext,
-  only: "org" | "all" = "all",
 ): Platform => ({
   ...platform,
   headers: {
     ...(context.organization.id
       ? { [ORG_HEADER]: context.organization.id }
       : {}),
-    ...(only === "all" && context.project.id
-      ? { [PROJECT_HEADER]: context.project.id }
-      : {}),
-    ...(only === "all" && context.environment.source !== "default"
+    ...(context.environment.source !== "default"
       ? { [ENVIRONMENT_HEADER]: context.environment.name }
       : {}),
   },
@@ -245,24 +179,6 @@ export async function resolveContext(
     const { items } = await listOrganizations(session.platform, session.token);
     const org = findOrganization(items, context.organization.name);
     context.organization = { ...context.organization, id: org.id };
-  }
-
-  const savedProject = savedProjectFor(saved, context.organization.id);
-  if (context.project.source === "default" && savedProject) {
-    context.project = {
-      id: savedProject.id,
-      name: savedProject.slug,
-      source: "config",
-    };
-  }
-
-  if (context.project.id === null && context.project.name !== null) {
-    const projects = await listProjects(
-      withHeaders(session.platform, context, "org"),
-      session.token,
-    );
-    const project = findProject(projects, context.project.name);
-    context.project = { ...context.project, id: project.id };
   }
 
   return {
@@ -308,7 +224,6 @@ const describeEntry = (entry: ContextEntry, fallback: string): string =>
 
 export const contextFields = (context: ActiveContext): [string, string][] => [
   ["organization", describeEntry(context.organization, "your default one")],
-  ["project", describeEntry(context.project, "the default one")],
   [
     "environment",
     `${context.environment.name} (${SOURCE_LABELS[context.environment.source]})`,

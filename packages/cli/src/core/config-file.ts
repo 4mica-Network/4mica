@@ -121,16 +121,8 @@ export interface SavedOrganization {
   name: string;
 }
 
-export interface SavedProject {
-  id: string;
-  slug: string;
-  name: string;
-  orgId: string | null;
-}
-
 export interface SavedContext {
   org?: SavedOrganization;
-  project?: SavedProject;
   environment?: string;
 }
 
@@ -145,7 +137,6 @@ const record = (value: unknown): Record<string, unknown> =>
 export async function readContext(configDir: string): Promise<SavedContext> {
   const raw = record((await readRaw(configDir)).context);
   const org = record(raw.org);
-  const project = record(raw.project);
   return {
     ...(isText(org.id)
       ? {
@@ -153,16 +144,6 @@ export async function readContext(configDir: string): Promise<SavedContext> {
             id: org.id,
             handle: isText(org.handle) ? org.handle : null,
             name: isText(org.name) ? org.name : org.id,
-          },
-        }
-      : {}),
-    ...(isText(project.id) && isText(project.slug)
-      ? {
-          project: {
-            id: project.id,
-            slug: project.slug,
-            name: isText(project.name) ? project.name : project.slug,
-            orgId: isText(project.orgId) ? project.orgId : null,
           },
         }
       : {}),
