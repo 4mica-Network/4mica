@@ -17,7 +17,7 @@ use entities::invocation::InvocationStatus;
 use entities::{account, credential, job};
 
 use crate::App;
-use crate::capacity::{Demand, Lease, credential_checks, payer_check};
+use crate::capacity::{Demand, Lease, Refusal};
 use crate::pricing::CreditPrice;
 use crate::providers::{JobRole, Provider, Route};
 use crate::repo::invocations::{self, NewInvocation, Outcome};
@@ -80,10 +80,11 @@ pub async fn handle(
     }
 
     let demand = Demand {
+        payer,
+        lease_id: invocation_id,
         bucket: route.bucket,
         class: route.class,
-        // Set per account, from what `max_cost` buys there.
-        cost: 0,
+        budget: max_cost,
         lease_ttl: provider.timeout + Duration::from_secs(5),
     };
 
@@ -106,17 +107,7 @@ pub async fn handle(
 
     let started = Instant::now();
     let pinned = job.as_ref().map(|j| j.credential_id);
-    let (response, outcome) = match lease_credential(
-        &app,
-        provider,
-        payer,
-        &demand,
-        max_cost,
-        pinned,
-        invocation_id,
-    )
-    .await
-    {
+    let (response, outcome) = match lease_credential(&app, provider, &demand, pinned).await {
         Ok((credential, account, key, lease)) => {
             let price = CreditPrice::of(&account, provider.credit_price);
             let mut done = send(
@@ -311,22 +302,14 @@ fn invalid_request(message: String) -> ApiError {
     ApiError::new(StatusCode::BAD_REQUEST, "invalid_request", message)
 }
 
-/// Picks the credential with the cheapest credits whose limits all have room, and takes the capacity
-/// that `budget` micro-USD buys on it.
+/// Leases one of the provider's credentials, or `pinned` alone, for the call.
 async fn lease_credential(
     app: &App,
     provider: &Provider,
-    payer: &str,
     demand: &Demand<'_>,
-    budget: u64,
     pinned: Option<i64>,
-    lease_id: &str,
 ) -> Result<(credential::Model, account::Model, String, Lease), ApiError> {
-    let now = Utc::now();
-    let price = |account: &account::Model| CreditPrice::of(account, provider.credit_price);
-    let mut candidates = credentials::candidates(&app.db, provider.id, pinned).await?;
-    // Stable, so accounts at the same price keep their random order.
-    candidates.sort_by(|(_, a), (_, b)| price(a).compare(&price(b)));
+    let candidates = credentials::candidates(&app.db, provider.id, pinned).await?;
     if pinned.is_some() && candidates.is_empty() {
         return Err(ApiError::new(
             StatusCode::SERVICE_UNAVAILABLE,
@@ -334,39 +317,30 @@ async fn lease_credential(
             "the credential running this job has been disabled",
         ));
     }
-    for (credential, account) in candidates {
-        let Ok(key) = std::env::var(&credential.key_env) else {
-            error!(credential = credential.id, env = %credential.key_env, "credential key is not set");
-            continue;
-        };
-        let demand = Demand {
-            cost: price(&account).credits_within(budget),
-            ..*demand
-        };
-        let mut checks = vec![payer_check(
-            provider.id,
-            payer,
+    let key_of = |credential: &credential::Model| std::env::var(&credential.key_env).ok();
+    let picked = app
+        .capacity
+        .pick(
+            provider,
             app.payer_rate_per_minute,
-            now,
-        )];
-        checks.extend(credential_checks(credential.id, &account, &demand, now));
-        match app.capacity.acquire(&checks, lease_id, now).await? {
-            Ok(lease) => return Ok((credential, account, key, lease)),
-            Err(0) => {
-                return Err(ApiError::new(
-                    StatusCode::TOO_MANY_REQUESTS,
-                    "payer_rate_limited",
-                    "too many requests from this payer",
-                ));
-            }
-            Err(_) => continue,
-        }
-    }
-    Err(ApiError::new(
-        StatusCode::TOO_MANY_REQUESTS,
-        "capacity_exhausted",
-        "no capacity available for this endpoint right now",
-    ))
+            demand,
+            candidates,
+            key_of,
+            Utc::now(),
+        )
+        .await?;
+    picked.map_err(|refusal| match refusal {
+        Refusal::PayerRateLimited => ApiError::new(
+            StatusCode::TOO_MANY_REQUESTS,
+            "payer_rate_limited",
+            "too many requests from this payer",
+        ),
+        Refusal::Exhausted => ApiError::new(
+            StatusCode::TOO_MANY_REQUESTS,
+            "capacity_exhausted",
+            "no capacity available for this endpoint right now",
+        ),
+    })
 }
 
 struct Done {

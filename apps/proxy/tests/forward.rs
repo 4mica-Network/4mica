@@ -21,6 +21,8 @@ use proxy_4mica::capacity::Capacity;
 use proxy_4mica::providers::{Auth, Jobs, Provider, Route};
 use proxy_4mica::{App, router};
 
+mod common;
+
 fn fake(base_url: String) -> Provider {
     Provider {
         id: "fake",
@@ -50,15 +52,13 @@ async fn serve(router: axum::Router) -> String {
 }
 
 #[tokio::test]
-#[ignore = "needs Postgres and Valkey: set TEST_DATABASE_URL and TEST_VALKEY_URL"]
+#[ignore = "needs Postgres and Valkey: set TEST_DATABASE_URL, and TEST_VALKEY_URL to a spare database"]
 async fn forwards_and_enforces_capacity() {
     let db = Database::connect(std::env::var("TEST_DATABASE_URL").unwrap())
         .await
         .unwrap();
     Migrator::up(&db, None).await.unwrap();
-    let capacity = Capacity::connect(&std::env::var("TEST_VALKEY_URL").unwrap())
-        .await
-        .unwrap();
+    let capacity = Capacity::connect(common::valkey_url()).await.unwrap();
 
     let run = chrono::Utc::now().timestamp_micros().to_string();
     let job_id = format!("job-{run}");
@@ -257,7 +257,7 @@ async fn forwards_and_enforces_capacity() {
         "proxy:quota:{account}:{}",
         chrono::Utc::now().format("%Y-%m")
     );
-    let mut conn = redis::Client::open(std::env::var("TEST_VALKEY_URL").unwrap())
+    let mut conn = redis::Client::open(common::valkey_url())
         .unwrap()
         .get_multiplexed_async_connection()
         .await

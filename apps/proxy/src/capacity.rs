@@ -3,8 +3,12 @@ use std::time::Duration;
 use chrono::{DateTime, Utc};
 use redis::Script;
 use redis::aio::ConnectionManager;
+use tracing::error;
 
-use entities::account;
+use entities::{account, credential};
+
+use crate::pricing::CreditPrice;
+use crate::providers::Provider;
 
 #[derive(Debug, PartialEq)]
 pub enum Check {
@@ -30,11 +34,22 @@ pub enum Check {
 
 /// What one call asks of an account.
 pub struct Demand<'a> {
+    pub payer: &'a str,
+    /// Names the call's concurrency slots; the invocation id.
+    pub lease_id: &'a str,
     pub bucket: &'a str,
     pub class: Option<&'a str>,
-    pub cost: u64,
+    /// The most the call may cost, in micro-USD.
+    pub budget: u64,
     /// How long a concurrency slot is held if the lease is never released.
     pub lease_ttl: Duration,
+}
+
+/// Why no credential could take a call.
+#[derive(Debug, PartialEq)]
+pub enum Refusal {
+    PayerRateLimited,
+    Exhausted,
 }
 
 pub struct Lease {
@@ -58,10 +73,12 @@ pub fn payer_check(provider: &str, payer: &str, per_minute: u32, now: DateTime<U
     }
 }
 
+/// The checks a call reserving `credits` on `account` must pass.
 pub fn credential_checks(
     credential_id: i64,
     account: &account::Model,
     demand: &Demand,
+    credits: u64,
     now: DateTime<Utc>,
 ) -> Vec<Check> {
     let limits = &account.limits;
@@ -90,7 +107,7 @@ pub fn credential_checks(
         checks.push(Check::Quota {
             key: quota_key(account, now),
             max,
-            cost: demand.cost,
+            cost: credits,
         });
     }
     checks
@@ -112,6 +129,49 @@ impl Capacity {
             conn,
             acquire: Script::new(include_str!("capacity.lua")),
         })
+    }
+
+    /// Leases the credential with the cheapest credits whose limits all have room, taking what
+    /// `demand.budget` buys on its account. Credentials `key_of` has no key for are skipped.
+    pub async fn pick(
+        &self,
+        provider: &Provider,
+        payer_per_minute: u32,
+        demand: &Demand<'_>,
+        mut candidates: Vec<(credential::Model, account::Model)>,
+        key_of: impl Fn(&credential::Model) -> Option<String>,
+        now: DateTime<Utc>,
+    ) -> redis::RedisResult<Result<(credential::Model, account::Model, String, Lease), Refusal>>
+    {
+        let price = |account: &account::Model| CreditPrice::of(account, provider.credit_price);
+        // Stable, so accounts at the same price keep their random order.
+        candidates.sort_by(|(_, a), (_, b)| price(a).compare(&price(b)));
+        for (credential, account) in candidates {
+            let Some(key) = key_of(&credential) else {
+                error!(credential = credential.id, env = %credential.key_env, "credential key is not set");
+                continue;
+            };
+            let credits = price(&account).credits_within(demand.budget);
+            let mut checks = vec![payer_check(
+                provider.id,
+                demand.payer,
+                payer_per_minute,
+                now,
+            )];
+            checks.extend(credential_checks(
+                credential.id,
+                &account,
+                demand,
+                credits,
+                now,
+            ));
+            match self.acquire(&checks, demand.lease_id, now).await? {
+                Ok(lease) => return Ok(Ok((credential, account, key, lease))),
+                Err(0) => return Ok(Err(Refusal::PayerRateLimited)),
+                Err(_) => continue,
+            }
+        }
+        Ok(Err(Refusal::Exhausted))
     }
 
     /// Applies every check atomically, or none. `Err(i)` is the index of the first check that failed.
@@ -206,9 +266,11 @@ mod tests {
 
     fn demand() -> Demand<'static> {
         Demand {
+            payer: "payer",
+            lease_id: "lease",
             bucket: "scrape",
             class: Some("browser"),
-            cost: 5,
+            budget: 10_000,
             lease_ttl: Duration::from_secs(35),
         }
     }
@@ -229,7 +291,7 @@ mod tests {
     fn unconfigured_account_only_checks_cooldown() {
         let now = Utc::now();
         assert_eq!(
-            credential_checks(7, &account(Limits::default()), &demand(), now),
+            credential_checks(7, &account(Limits::default()), &demand(), 5, now),
             vec![Check::Cooldown {
                 key: "proxy:cooldown:7".into()
             }]
@@ -255,7 +317,7 @@ mod tests {
         };
         let window = now.timestamp_millis() / 60_000;
         assert_eq!(
-            credential_checks(7, &account(limits), &demand(), now),
+            credential_checks(7, &account(limits), &demand(), 5, now),
             vec![
                 Check::Cooldown {
                     key: "proxy:cooldown:7".into()
