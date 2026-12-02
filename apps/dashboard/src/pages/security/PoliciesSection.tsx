@@ -24,11 +24,7 @@ import {
   withEntry,
 } from "./policies";
 
-const SIGN_IN_FIELDS = [
-  "requireMfa",
-  "sessionMaxAgeHours",
-  "reauthWindowMinutes",
-] as const;
+const SIGN_IN_FIELDS = ["sessionMaxAgeHours", "reauthWindowMinutes"] as const;
 const NETWORK_FIELDS = ["ipAllowlist", "enforceIpAllowlistForApiKeys"] as const;
 
 type Fields = readonly (keyof PoliciesDraft)[];
@@ -116,6 +112,9 @@ export function PoliciesSection({ canManage }: { canManage: boolean }) {
     selectSecurityFailure(securityPendingKeys.settings),
   );
   const [draft, setDraft] = useState<PoliciesDraft | null>(null);
+  const isSaving = useAppSelector(
+    selectIsSecurityPending(securityPendingKeys.settings),
+  );
 
   useEffect(() => {
     if (settings) {
@@ -157,6 +156,22 @@ export function PoliciesSection({ canManage }: { canManage: boolean }) {
 
   return (
     <div className="flex flex-col gap-6" data-testid="security-policies">
+      <SwitchCard
+        id="policies-mfa"
+        title={t("security.policies.requireMfa")}
+        description={t("security.policies.requireMfaHint")}
+        checked={initial.requireMfa}
+        disabled={!canManage || isSaving}
+        isSaving={isSaving}
+        onToggle={(on) =>
+          dispatch(
+            saveSecuritySettings(
+              toSecuritySettings({ ...initial, requireMfa: on }),
+            ),
+          )
+        }
+      />
+
       <PolicyCard
         {...shared}
         title={t("security.policies.signIn")}
@@ -164,14 +179,6 @@ export function PoliciesSection({ canManage }: { canManage: boolean }) {
         fields={SIGN_IN_FIELDS}
         saveTestId="policies-sign-in-save"
       >
-        <SwitchCard
-          id="policies-mfa"
-          title={t("security.policies.requireMfa")}
-          description={t("security.policies.requireMfaHint")}
-          checked={draft.requireMfa}
-          disabled={!canManage}
-          onToggle={(on) => set("requireMfa", on)}
-        />
         <div className="flex flex-col gap-5">
           <SettingRow
             title={t("security.policies.sessionMaxAge")}

@@ -248,6 +248,19 @@ describe("security settings", () => {
     );
   });
 
+  it("saves two-step verification as soon as it is switched", () => {
+    renderSecurity(OWNER, {}, SecuritySettingsPage);
+
+    fireEvent.click(screen.getByTestId("policies-mfa-switch"));
+
+    expect(dispatched).toContainEqual(
+      expect.objectContaining({
+        type: securityActionTypes.SAVE_SETTINGS_REQUESTED,
+        payload: { ...SETTINGS, requireMfa: true },
+      }),
+    );
+  });
+
   it("blocks saving an allowlist with an invalid entry", () => {
     renderSecurity(OWNER, {}, SecuritySettingsPage);
 
