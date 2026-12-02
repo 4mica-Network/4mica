@@ -40,6 +40,7 @@ export const ORGANIZATION_PROFILE_SELECT = {
   id: true,
   handle: true,
   name: true,
+  bio: true,
   avatarUrl: true,
   personal: true,
   createdAt: true,

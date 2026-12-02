@@ -34,6 +34,7 @@ export interface OrganizationProfileRow {
   id: string;
   handle: string | null;
   name: string;
+  bio: string | null;
   avatarUrl: string | null;
   personal: boolean;
   createdAt: Date;
@@ -61,7 +62,7 @@ export const toProfileRow = (org: OrganizationProfileRow): ProfileRow => {
     id: org.id,
     username: org.handle,
     name: org.name,
-    bio: null,
+    bio: org.bio,
     avatarUrl: org.avatarUrl,
     verified: false,
     createdAt: org.createdAt,

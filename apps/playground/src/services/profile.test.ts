@@ -51,6 +51,7 @@ const personalOrg = {
   id: PERSONAL_ORG_ID,
   handle: "ada",
   name: "Ada Lovelace",
+  bio: null,
   avatarUrl: null,
   personal: true,
   createdAt: new Date("2026-01-01T00:00:00.000Z"),
@@ -62,6 +63,7 @@ const teamOrg = {
   id: TEAM_ORG_ID,
   handle: "difference-labs",
   name: "Difference Labs",
+  bio: "We price compute for agents.",
   avatarUrl: "https://img.test/labs.png",
   personal: false,
   createdAt: new Date("2026-06-01T00:00:00.000Z"),
@@ -121,7 +123,7 @@ describe("getPublicProfile", () => {
     expect(await getPublicProfile("ada")).toBeNull();
   });
 
-  it("renders a team organization by its own name, avatar and handle", async () => {
+  it("renders a team organization by its own name, bio, avatar and handle", async () => {
     findFirst.mockResolvedValue(teamOrg);
 
     const result = await getAnonymousProfile("difference-labs");
@@ -131,7 +133,7 @@ describe("getPublicProfile", () => {
       username: "difference-labs",
       name: "Difference Labs",
       avatarUrl: "https://img.test/labs.png",
-      bio: null,
+      bio: "We price compute for agents.",
       email: null,
       verified: false,
       memberSince: "2026-06-01T00:00:00.000Z",
