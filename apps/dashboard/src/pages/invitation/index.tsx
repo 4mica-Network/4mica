@@ -71,7 +71,7 @@ function Message({
       {action}
       <Button
         type="button"
-        intent="outline"
+        intent="invert"
         size="sm"
         onClick={() => navigate("/", { replace: true })}
       >

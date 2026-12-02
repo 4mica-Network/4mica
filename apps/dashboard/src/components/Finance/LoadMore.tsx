@@ -20,7 +20,7 @@ export function LoadMore({
     <div className="flex justify-center">
       <Button
         type="button"
-        intent="outline"
+        intent="invert"
         size="sm"
         loading={loading}
         onClick={onClick}

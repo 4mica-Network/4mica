@@ -49,7 +49,7 @@ export function AlertRow({
       {canManage && !acknowledged && (
         <Button
           type="button"
-          intent="outline"
+          intent="invert"
           size="sm"
           className="btn-no-lift shrink-0"
           icon={<Check aria-hidden="true" className="h-4 w-4" />}

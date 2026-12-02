@@ -184,7 +184,7 @@ function TransferRow({ organization }: { organization: OrganizationSummary }) {
       >
         <Button
           type="button"
-          intent="outline"
+          intent="invert"
           size="sm"
           className="btn-no-lift"
           loading={isPending}
@@ -327,7 +327,7 @@ export function OrganizationSection() {
           >
             <Button
               type="button"
-              intent="outline"
+              intent="invert"
               size="sm"
               className="btn-no-lift"
               loading={isLeaving}
