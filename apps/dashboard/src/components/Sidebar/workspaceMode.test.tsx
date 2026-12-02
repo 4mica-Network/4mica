@@ -31,6 +31,7 @@ const ALL: Permission[] = [
   "finance.manage",
   "security.manage",
   "compliance.read",
+  "business.manage",
 ];
 
 const organization = (
@@ -230,6 +231,18 @@ describe("sidebar in an organization", () => {
     expect(navLabels()).not.toContain("Security policies");
     expect(screen.queryByText("Security")).toBeNull();
   });
+
+  it("hides business details from someone who cannot manage them", () => {
+    const viewer = {
+      ...ACME,
+      role: "VIEWER" as const,
+      permissions: ["finance.read" as const],
+    };
+    renderSidebar(storeFor([organization(), viewer], "acme"), "/settings/team");
+
+    expect(navLabels()).not.toContain("Business");
+    expect(navLabels()).not.toContain("Compliance");
+  });
 });
 
 function Where({ label }: { label: string }) {
@@ -244,17 +257,19 @@ const renderRoute = (store: ReturnType<typeof storeFor>, path: string) =>
           <Route path="/" element={<Where label="overview" />} />
           <Route path="settings" element={<SettingsLayout />}>
             <Route index element={<SettingsIndex />} />
-            {["team", "audit-log", "general", "profile"].map((page) => (
-              <Route
-                key={page}
-                path={page}
-                element={
-                  <WorkspaceGuard path={`/settings/${page}`}>
-                    <Where label={page} />
-                  </WorkspaceGuard>
-                }
-              />
-            ))}
+            {["team", "audit-log", "general", "profile", "compliance"].map(
+              (page) => (
+                <Route
+                  key={page}
+                  path={page}
+                  element={
+                    <WorkspaceGuard path={`/settings/${page}`}>
+                      <Where label={page} />
+                    </WorkspaceGuard>
+                  }
+                />
+              ),
+            )}
           </Route>
         </Routes>
       </MemoryRouter>
@@ -279,6 +294,29 @@ describe("deep links", () => {
     );
 
     expect(screen.getByTestId("where")).toHaveTextContent("general");
+  });
+
+  it("sends someone without the page's permission to their first settings page", () => {
+    const developer = {
+      ...ACME,
+      role: "DEVELOPER" as const,
+      permissions: ["resources.read" as const, "resources.write" as const],
+    };
+    renderRoute(
+      storeFor([organization(), developer], "acme"),
+      "/settings/compliance",
+    );
+
+    expect(screen.getByTestId("where")).toHaveTextContent("general");
+  });
+
+  it("lets a manager open a permission-gated settings page", () => {
+    renderRoute(
+      storeFor([organization(), ACME], "acme"),
+      "/settings/compliance",
+    );
+
+    expect(screen.getByTestId("where")).toHaveTextContent("compliance");
   });
 
   it("keeps the personal settings reachable", () => {

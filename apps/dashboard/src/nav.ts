@@ -191,6 +191,7 @@ const BUSINESS: NavItem = {
   to: "/settings/business",
   labelKey: "nav.business",
   icon: Building2,
+  permission: PERMISSION.BUSINESS_MANAGE,
 };
 const PLANS: NavItem = {
   to: "/settings/plans",
@@ -201,6 +202,7 @@ const COMPLIANCE: NavItem = {
   to: "/settings/compliance",
   labelKey: "nav.compliance",
   icon: ShieldCheck,
+  permission: PERMISSION.BUSINESS_MANAGE,
 };
 const DEVELOPER: NavItem = {
   to: "/settings/developer",
@@ -271,8 +273,13 @@ export const resolveNav = (
     }))
     .filter((section) => section.items.length > 0);
 
-const pathRules = (): Map<string, Visibility[][]> => {
-  const rules = new Map<string, Visibility[][]>();
+interface PathRule {
+  chain: Visibility[];
+  permission?: Permission;
+}
+
+const pathRules = (): Map<string, PathRule[]> => {
+  const rules = new Map<string, PathRule[]>();
   for (const section of [
     ...NAV_SECTIONS,
     ...SETTINGS_SECTIONS,
@@ -282,7 +289,10 @@ const pathRules = (): Map<string, Visibility[][]> => {
       const chain = [section.visibleIn, item.visibleIn].filter(
         (rule): rule is Visibility => Boolean(rule),
       );
-      rules.set(item.to, [...(rules.get(item.to) ?? []), chain]);
+      rules.set(item.to, [
+        ...(rules.get(item.to) ?? []),
+        { chain, permission: item.permission },
+      ]);
     }
   }
   return rules;
@@ -290,11 +300,19 @@ const pathRules = (): Map<string, Visibility[][]> => {
 
 const PATH_RULES = pathRules();
 
-export const isPathVisible = (path: string, mode: WorkspaceMode): boolean => {
-  const chains = PATH_RULES.get(path);
+export const isPathVisible = (
+  path: string,
+  mode: WorkspaceMode,
+  permitted: (permission: Permission) => boolean = () => true,
+): boolean => {
+  const rules = PATH_RULES.get(path);
   return (
-    !chains ||
-    chains.some((chain) => chain.every((rule) => isVisible(rule, mode)))
+    !rules ||
+    rules.some(
+      ({ chain, permission }) =>
+        chain.every((rule) => isVisible(rule, mode)) &&
+        (!permission || permitted(permission)),
+    )
   );
 };
 

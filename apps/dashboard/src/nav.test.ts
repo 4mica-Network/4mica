@@ -162,6 +162,14 @@ describe("navigation in an organization", () => {
     expect(isPathVisible("/settings/audit-log", DEVELOPER)).toBe(false);
     expect(isPathVisible("/settings/team", DEVELOPER)).toBe(true);
   });
+
+  it("hides a page whose permission is missing", () => {
+    expect(isPathVisible("/settings/compliance", OWNER, () => false)).toBe(
+      false,
+    );
+    expect(isPathVisible("/settings/compliance", OWNER, everything)).toBe(true);
+    expect(isPathVisible("/settings/profile", OWNER, () => false)).toBe(true);
+  });
 });
 
 describe("settings landing page", () => {

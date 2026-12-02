@@ -18,11 +18,11 @@ export function WorkspaceGuard({
 }) {
   const mode = useWorkspaceMode();
   const organization = useAppSelector(selectActiveOrganization);
-  if (!isPathVisible(path, mode)) {
+  const permitted = (permission: Permission) =>
+    allows(organization, permission);
+  if (!isPathVisible(path, mode, permitted)) {
     const fallback = path.startsWith("/settings/")
-      ? firstSettingsPath(mode, (permission: Permission) =>
-          allows(organization, permission),
-        )
+      ? firstSettingsPath(mode, permitted)
       : "/";
     return <Navigate to={fallback} replace />;
   }
