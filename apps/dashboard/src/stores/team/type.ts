@@ -58,10 +58,10 @@ export interface AuditFilters {
 
 export interface AuditLogState {
   items: AuditLogItem[];
-  nextCursor: string | null;
+  page: number;
+  total: number;
   filters: AuditFilters;
   status: LoadStatus;
-  isLoadingMore: boolean;
   error: string | null;
 }
 

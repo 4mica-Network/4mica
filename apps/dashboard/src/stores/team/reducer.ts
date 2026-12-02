@@ -21,10 +21,10 @@ export const INITIAL_AUDIT_FILTERS: AuditFilters = {
 
 const INITIAL_AUDIT: AuditLogState = {
   items: [],
-  nextCursor: null,
+  page: 1,
+  total: 0,
   filters: INITIAL_AUDIT_FILTERS,
   status: "idle",
-  isLoadingMore: false,
   error: null,
 };
 
@@ -175,32 +175,30 @@ export default function teamReducer(
       };
     }
 
-    case actionTypes.FETCH_AUDIT_LOG_PENDING: {
-      const { append } = action.payload as { append: boolean };
+    case actionTypes.FETCH_AUDIT_LOG_PENDING:
       return {
         ...state,
-        audit: append
-          ? { ...state.audit, isLoadingMore: true, error: null }
-          : { ...state.audit, status: "loading", error: null },
+        audit: {
+          ...state.audit,
+          status: state.audit.status === "loaded" ? "loaded" : "loading",
+          error: null,
+        },
       };
-    }
 
     case actionTypes.FETCH_AUDIT_LOG_SUCCEEDED: {
       const payload = action.payload as {
         items: AuditLogItem[];
-        nextCursor: string | null;
-        append: boolean;
+        total: number;
+        page: number;
       };
       return {
         ...state,
         audit: {
           ...state.audit,
-          items: payload.append
-            ? [...state.audit.items, ...payload.items]
-            : payload.items,
-          nextCursor: payload.nextCursor,
+          items: payload.items,
+          total: payload.total,
+          page: payload.page,
           status: "loaded",
-          isLoadingMore: false,
           error: null,
         },
       };
@@ -212,7 +210,6 @@ export default function teamReducer(
         audit: {
           ...state.audit,
           status: state.audit.status === "loaded" ? "loaded" : "failed",
-          isLoadingMore: false,
           error: messageOf(action.payload, "Failed to load the audit log."),
         },
       };
@@ -226,7 +223,7 @@ export default function teamReducer(
             ...state.audit.filters,
             ...(action.payload as Partial<AuditFilters>),
           },
-          nextCursor: null,
+          page: 1,
         },
       };
 

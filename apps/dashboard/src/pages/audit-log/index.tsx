@@ -1,4 +1,11 @@
-import { Avatar, Button, cn, EmptyState, InputField } from "@4mica/ui";
+import {
+  Avatar,
+  Button,
+  cn,
+  EmptyState,
+  InputField,
+  Pagination,
+} from "@4mica/ui";
 import { exportAuditLog } from "@api/exports";
 import { useAppDispatch, useAppSelector } from "@stores/hooks";
 import { selectCan } from "@stores/organization/selector";
@@ -11,7 +18,7 @@ import {
   setAuditFilters,
 } from "@stores/team";
 import { INITIAL_AUDIT_FILTERS } from "@stores/team/reducer";
-import { auditParams } from "@stores/team/saga";
+import { AUDIT_PAGE_SIZE, auditParams } from "@stores/team/saga";
 import type { AuditFilters, AuditLogItem } from "@stores/team/type";
 import { formatDateTime } from "@utils/format";
 import { useDebounceEffect } from "ahooks";
@@ -333,19 +340,20 @@ function AuditLog() {
         </ListCard>
       )}
 
-      {audit.status === "loaded" && audit.nextCursor && (
-        <div className="flex justify-center">
-          <Button
-            type="button"
-            intent="ghost"
-            size="sm"
-            className="btn-no-lift"
-            loading={audit.isLoadingMore}
-            onClick={() => dispatch(fetchAuditLog({ append: true }))}
-            data-testid="audit-load-more"
-          >
-            {t("auditLog.loadMore")}
-          </Button>
+      {audit.status === "loaded" && audit.total > AUDIT_PAGE_SIZE && (
+        <div className="flex justify-end">
+          <Pagination
+            page={audit.page}
+            perPage={AUDIT_PAGE_SIZE}
+            total={audit.total}
+            onPrev={() => dispatch(fetchAuditLog({ page: audit.page - 1 }))}
+            onNext={() => dispatch(fetchAuditLog({ page: audit.page + 1 }))}
+            labels={{
+              previous: t("auditLog.pagination.previous"),
+              next: t("auditLog.pagination.next"),
+            }}
+            data-testid="audit"
+          />
         </div>
       )}
     </SectionCard>

@@ -124,3 +124,64 @@ describe("team enterprise sagas", () => {
     expect(notifyError.mock.calls[0][0].content).toContain("verified domains");
   });
 });
+
+describe("audit log paging", () => {
+  beforeEach(() => {
+    api.getAuditLogs.mockReset();
+  });
+
+  it("asks for the requested page and stores the total", async () => {
+    api.getAuditLogs.mockResolvedValue({
+      items: [],
+      total: 120,
+      page: 2,
+      limit: 50,
+    });
+
+    const dispatched = await record(
+      saga.fetchAuditLog,
+      actions.fetchAuditLog({ page: 2 }),
+    );
+
+    expect(api.getAuditLogs).toHaveBeenCalledWith(
+      expect.objectContaining({ page: 2, limit: saga.AUDIT_PAGE_SIZE }),
+    );
+    expect(dispatched.at(-1)).toEqual(
+      actions.fetchAuditLogSucceeded({ items: [], total: 120, page: 2 }),
+    );
+  });
+
+  it("stays on the current page when none is given", async () => {
+    api.getAuditLogs.mockResolvedValue({
+      items: [],
+      total: 0,
+      page: 1,
+      limit: 50,
+    });
+
+    await record(saga.fetchAuditLog, actions.fetchAuditLog());
+
+    expect(api.getAuditLogs).toHaveBeenCalledWith(
+      expect.objectContaining({ page: 1 }),
+    );
+  });
+
+  it("keeps the shown page while the next one loads and resets it on a filter change", () => {
+    const loaded = reducer(
+      INITIAL_STATE,
+      actions.fetchAuditLogSucceeded({ items: [], total: 120, page: 3 }),
+    );
+    expect(loaded.audit).toMatchObject({
+      page: 3,
+      total: 120,
+      status: "loaded",
+    });
+
+    expect(reducer(loaded, actions.fetchAuditLogPending()).audit.status).toBe(
+      "loaded",
+    );
+    expect(
+      reducer(loaded, actions.setAuditFilters({ q: "wallet" })).audit.page,
+    ).toBe(1);
+  });
+});

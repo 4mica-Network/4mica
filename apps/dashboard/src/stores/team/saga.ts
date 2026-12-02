@@ -285,20 +285,26 @@ export function* revokeInvitation(action: {
 
 export function* fetchAuditLog(action: {
   type: string;
-  payload: { append: boolean };
+  payload: { page?: number };
 }): Generator {
-  const { append } = action.payload;
   try {
-    yield put(fetchAuditLogPending(append));
+    yield put(fetchAuditLogPending());
     const audit = (yield select(selectAuditLog)) as AuditLogState;
+    const page = action.payload.page ?? audit.page;
     const result = (yield call(() =>
       api.getAuditLogs({
         limit: AUDIT_PAGE_SIZE,
+        page,
         ...auditParams(audit.filters),
-        ...definedParams({ cursor: append ? audit.nextCursor : null }),
       }),
-    )) as { items: AuditLogItem[]; nextCursor: string | null };
-    yield put(fetchAuditLogSucceeded({ ...result, append }));
+    )) as { items: AuditLogItem[]; total: number; page: number };
+    yield put(
+      fetchAuditLogSucceeded({
+        items: result.items,
+        total: result.total,
+        page: result.page,
+      }),
+    );
   } catch (error) {
     yield put(
       fetchAuditLogFailed(

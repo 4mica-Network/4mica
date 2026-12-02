@@ -155,20 +155,19 @@ export const revokeInvitationSucceeded = (id: string, meta: PendingMeta) => ({
   meta,
 });
 
-export const fetchAuditLog = (options: { append?: boolean } = {}) => ({
+export const fetchAuditLog = (options: { page?: number } = {}) => ({
   type: actionTypes.FETCH_AUDIT_LOG_REQUESTED,
-  payload: { append: Boolean(options.append) },
+  payload: { page: options.page },
 });
 
-export const fetchAuditLogPending = (append: boolean) => ({
+export const fetchAuditLogPending = () => ({
   type: actionTypes.FETCH_AUDIT_LOG_PENDING,
-  payload: { append },
 });
 
 export const fetchAuditLogSucceeded = (payload: {
   items: AuditLogItem[];
-  nextCursor: string | null;
-  append: boolean;
+  total: number;
+  page: number;
 }) => ({
   type: actionTypes.FETCH_AUDIT_LOG_SUCCEEDED,
   payload,

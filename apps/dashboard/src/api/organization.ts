@@ -146,7 +146,12 @@ export const revokeInvitation = (id: string) =>
 export const getAuditLogs = (
   params: Record<string, string | number | undefined>,
 ) =>
-  httpClient.request<{ items: AuditLogItem[]; nextCursor: string | null }>({
+  httpClient.request<{
+    items: AuditLogItem[];
+    total: number;
+    page: number;
+    limit: number;
+  }>({
     url: "/me/organization/audit-logs",
     method: HttpMethod.GET,
     params,
