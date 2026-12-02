@@ -235,6 +235,7 @@
   "security.report.status.fail": "Fail",
   "security.report.keys.title": "API keys",
   "security.report.keys.description": "Active keys and their protection.",
+  "security.report.keys.manage": "Manage keys",
   "security.report.keys.emptyTitle": "No active API keys",
   "security.report.keys.emptyDescription": "Create keys in Developer settings.",
   "security.report.key.age_one": "{{count}} day old",

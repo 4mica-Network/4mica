@@ -239,6 +239,7 @@
   "security.report.status.fail": "Fallo",
   "security.report.keys.title": "Claves de API",
   "security.report.keys.description": "Claves activas y su protección.",
+  "security.report.keys.manage": "Gestionar claves",
   "security.report.keys.emptyTitle": "No hay claves de API activas",
   "security.report.keys.emptyDescription": "Crea claves en los ajustes de Desarrollador.",
   "security.report.key.age_one": "{{count}} día",

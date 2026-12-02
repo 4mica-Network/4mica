@@ -235,6 +235,7 @@
   "security.report.status.fail": "Fehlgeschlagen",
   "security.report.keys.title": "API-Schlüssel",
   "security.report.keys.description": "Aktive Schlüssel und ihr Schutz.",
+  "security.report.keys.manage": "Schlüssel verwalten",
   "security.report.keys.emptyTitle": "Keine aktiven API-Schlüssel",
   "security.report.keys.emptyDescription": "Erstelle Schlüssel in den Entwicklereinstellungen.",
   "security.report.key.age_one": "{{count}} Tag alt",

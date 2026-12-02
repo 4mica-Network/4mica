@@ -2,6 +2,7 @@ import { EmptyState, Tag } from "@4mica/ui";
 import { downloadComplianceCsv, downloadComplianceJson } from "@api/security";
 import { useAppDispatch, useAppSelector } from "@stores/hooks";
 import {
+  allows,
   selectActiveOrganization,
   selectCan,
 } from "@stores/organization/selector";
@@ -18,15 +19,18 @@ import type {
   ComplianceReport,
 } from "@stores/security/type";
 import { formatDate } from "@utils/format";
-import { KeyRound, TriangleAlert } from "lucide-react";
+import { ArrowRight, KeyRound, TriangleAlert } from "lucide-react";
 import { useEffect } from "react";
 import { useTranslation } from "react-i18next";
+import { Link } from "react-router-dom";
 import { ExportCsvButton } from "@/components/ExportCsv";
 import { ListCard, ListItem } from "@/components/ListCard";
 import { SectionCard } from "@/components/layout";
 import { PageSpinner } from "@/components/PageSpinner";
 import { Unavailable } from "@/components/SecurityNotice";
 import { SettingsPage } from "@/components/SettingsPage";
+import { useWorkspaceMode } from "@/hooks/useWorkspaceMode";
+import { NAV_SECTIONS, navItems, resolveNav, SETTINGS_SECTIONS } from "@/nav";
 
 const CHECK_VARIANT: Record<CheckStatus, "success" | "warning" | "error"> = {
   pass: "success",
@@ -35,6 +39,54 @@ const CHECK_VARIANT: Record<CheckStatus, "success" | "warning" | "error"> = {
 };
 
 const CHECK_ORDER: Record<CheckStatus, number> = { fail: 0, warn: 1, pass: 2 };
+
+export const CHECK_DESTINATIONS: Record<string, string> = {
+  mfa_required: "/settings/security",
+  mfa_coverage: "/settings/team",
+  sso_enforced: "/settings/sso",
+  owner_redundancy: "/settings/team",
+  ip_allowlist: "/settings/security",
+  session_max_age: "/settings/security",
+  api_key_rotation: "/settings/developer",
+  api_key_usage: "/settings/developer",
+  api_key_ip_restriction: "/settings/developer",
+  spending_policies: "/finance/policies",
+  audit_streaming: "/settings/audit-streams",
+  audit_retention: "/settings/governance",
+};
+
+function useDestinations() {
+  const mode = useWorkspaceMode();
+  const organization = useAppSelector(selectActiveOrganization);
+  const items = navItems(
+    resolveNav([...NAV_SECTIONS, ...SETTINGS_SECTIONS], mode, (permission) =>
+      allows(organization, permission),
+    ),
+  );
+  return (path: string | undefined) =>
+    path ? items.find((item) => item.to === path) : undefined;
+}
+
+function GoTo({
+  to,
+  label,
+  testId,
+}: {
+  to: string;
+  label: string;
+  testId: string;
+}) {
+  return (
+    <Link
+      to={to}
+      className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-ink-muted text-xs transition-colors hover:bg-overlay/5 hover:text-ink-strong"
+      data-testid={testId}
+    >
+      {label}
+      <ArrowRight aria-hidden="true" className="h-3.5 w-3.5" />
+    </Link>
+  );
+}
 
 export const countChecks = (report: ComplianceReport) => ({
   pass: report.checks.filter((check) => check.status === "pass").length,
@@ -49,6 +101,7 @@ function ChecksCard({ report }: { report: ComplianceReport }) {
   const { t } = useTranslation();
   const counts = countChecks(report);
   const attention = counts.warn + counts.fail;
+  const destination = useDestinations();
 
   return (
     <SectionCard
@@ -72,19 +125,31 @@ function ChecksCard({ report }: { report: ComplianceReport }) {
       }
     >
       <ListCard>
-        {sortChecks(report.checks).map((check) => (
-          <ListItem
-            key={check.id}
-            data-testid={`check-${check.id}`}
-            title={check.title}
-            hint={check.detail}
-            actions={
-              <Tag size="sm" variant={CHECK_VARIANT[check.status]}>
-                {t(`security.report.status.${check.status}`)}
-              </Tag>
-            }
-          />
-        ))}
+        {sortChecks(report.checks).map((check) => {
+          const target = destination(CHECK_DESTINATIONS[check.id]);
+          return (
+            <ListItem
+              key={check.id}
+              data-testid={`check-${check.id}`}
+              title={check.title}
+              hint={check.detail}
+              actions={
+                <>
+                  {target && (
+                    <GoTo
+                      to={target.to}
+                      label={t(target.labelKey)}
+                      testId={`check-link-${check.id}`}
+                    />
+                  )}
+                  <Tag size="sm" variant={CHECK_VARIANT[check.status]}>
+                    {t(`security.report.status.${check.status}`)}
+                  </Tag>
+                </>
+              }
+            />
+          );
+        })}
       </ListCard>
     </SectionCard>
   );
@@ -92,12 +157,22 @@ function ChecksCard({ report }: { report: ComplianceReport }) {
 
 function ApiKeysCard({ keys }: { keys: ComplianceApiKey[] }) {
   const { t } = useTranslation();
+  const developer = useDestinations()("/settings/developer");
 
   return (
     <SectionCard
       title={t("security.report.keys.title")}
       description={t("security.report.keys.description")}
       data-testid="report-credentials"
+      action={
+        developer && (
+          <GoTo
+            to={developer.to}
+            label={t("security.report.keys.manage")}
+            testId="report-keys-link"
+          />
+        )
+      }
     >
       {keys.length === 0 ? (
         <EmptyState

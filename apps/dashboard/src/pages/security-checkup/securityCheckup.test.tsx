@@ -33,9 +33,19 @@ const REPORT: ComplianceReport = {
   generatedAt: "2026-11-27T10:00:00.000Z",
   organization: { id: "acme", name: "Acme" },
   checks: [
-    { id: "mfa", title: "MFA required", status: "pass", detail: "On" },
-    { id: "sso", title: "SSO enforced", status: "warn", detail: "Not yet" },
-    { id: "keys", title: "Old API keys", status: "fail", detail: "2 keys" },
+    { id: "mfa_required", title: "MFA required", status: "pass", detail: "On" },
+    {
+      id: "sso_enforced",
+      title: "SSO enforced",
+      status: "warn",
+      detail: "Not yet",
+    },
+    {
+      id: "api_key_rotation",
+      title: "Old API keys",
+      status: "fail",
+      detail: "2 keys",
+    },
   ],
   identity: { mfaCoveragePercent: 80, suspended: 1 },
   access: { customRoles: 2 },
@@ -108,7 +118,9 @@ describe("compliance report", () => {
     expect(dispatched.map((action) => action.type)).toContain(
       securityActionTypes.FETCH_REPORT_REQUESTED,
     );
-    expect(screen.getByTestId("check-keys")).toHaveTextContent("Fail");
+    expect(screen.getByTestId("check-api_key_rotation")).toHaveTextContent(
+      "Fail",
+    );
     expect(screen.getByTestId("report-summary-tag")).toHaveTextContent(
       "2 need attention",
     );
@@ -118,6 +130,34 @@ describe("compliance report", () => {
     expect(screen.getByTestId("report-key-key_1")).toHaveTextContent(
       "Production",
     );
+  });
+
+  it("links each check to the page that sets it", () => {
+    renderReport(["compliance.read", "members.manage"]);
+
+    expect(screen.getByTestId("check-link-mfa_required")).toHaveAttribute(
+      "href",
+      "/settings/security",
+    );
+    expect(screen.getByTestId("check-link-sso_enforced")).toHaveAttribute(
+      "href",
+      "/settings/sso",
+    );
+    expect(screen.getByTestId("check-link-api_key_rotation")).toHaveAttribute(
+      "href",
+      "/settings/developer",
+    );
+    expect(screen.getByTestId("report-keys-link")).toHaveAttribute(
+      "href",
+      "/settings/developer",
+    );
+  });
+
+  it("leaves out links to pages the member cannot open", () => {
+    renderReport(["compliance.read"]);
+
+    expect(screen.queryByTestId("check-link-mfa_required")).toBeNull();
+    expect(screen.getByTestId("check-link-api_key_rotation")).toBeVisible();
   });
 
   it("downloads the JSON and CSV through the authenticated client", async () => {
@@ -139,9 +179,9 @@ describe("compliance report", () => {
   it("counts checks and lists the ones needing attention first", () => {
     expect(countChecks(REPORT)).toEqual({ pass: 1, warn: 1, fail: 1 });
     expect(sortChecks(REPORT.checks).map((check) => check.id)).toEqual([
-      "keys",
-      "sso",
-      "mfa",
+      "api_key_rotation",
+      "sso_enforced",
+      "mfa_required",
     ]);
   });
 });
