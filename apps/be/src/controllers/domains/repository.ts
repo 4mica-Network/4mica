@@ -1,8 +1,8 @@
 import { type OrgRole, type Prisma, prisma } from "@4mica/db";
 import { writeAudit } from "@controllers/audit/repository";
 
-export const VERIFICATION_PREFIX = "_4mica-verification";
-export const VERIFICATION_VALUE_PREFIX = "4mica-verification=";
+export const VERIFICATION_PREFIX = "_4mica";
+export const VERIFICATION_VALUE_PREFIX = "4mica=";
 
 const DOMAIN_SELECT = {
   id: true,

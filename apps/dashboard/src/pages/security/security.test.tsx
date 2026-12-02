@@ -45,8 +45,8 @@ const domain = (over: Record<string, unknown>) => ({
   verifiedAt: null,
   verificationRecord: {
     type: "TXT" as const,
-    name: "_4mica-verification.acme.com",
-    value: "4mica-verification=tok",
+    name: "_4mica.acme.com",
+    value: "4mica=tok",
   },
   autoJoin: false,
   autoJoinRole: "VIEWER" as const,
@@ -146,8 +146,8 @@ describe("security settings", () => {
     renderSecurity(OWNER);
 
     const record = screen.getByTestId("domain-record-dom_1");
-    expect(record).toHaveTextContent("_4mica-verification.acme.com");
-    expect(record).toHaveTextContent("4mica-verification=tok");
+    expect(record).toHaveTextContent("_4mica.acme.com");
+    expect(record).toHaveTextContent("4mica=tok");
     expect(
       within(record).getAllByRole("button", { name: /Copy/ }),
     ).toHaveLength(2);

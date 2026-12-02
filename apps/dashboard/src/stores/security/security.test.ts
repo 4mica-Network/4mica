@@ -80,8 +80,8 @@ const DOMAIN = {
   verifiedAt: null,
   verificationRecord: {
     type: "TXT" as const,
-    name: "_4mica-verification.acme.com",
-    value: "4mica-verification=abc",
+    name: "_4mica.acme.com",
+    value: "4mica=abc",
   },
   autoJoin: false,
   autoJoinRole: "VIEWER" as const,

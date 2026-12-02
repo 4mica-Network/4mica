@@ -99,12 +99,10 @@ describe("claiming a domain", () => {
       autoJoin: false,
       verificationRecord: {
         type: "TXT",
-        name: "_4mica-verification.acme.com",
+        name: "_4mica.acme.com",
       },
     });
-    expect(body.verificationRecord.value).toMatch(
-      /^4mica-verification=[0-9a-f]{48}$/,
-    );
+    expect(body.verificationRecord.value).toMatch(/^4mica=[0-9a-f]{32}$/);
     expect(auditActions()).toContain("domain.added");
   });
 
@@ -197,7 +195,7 @@ describe("verifying a domain", () => {
     const domain = fake.domain();
     vi.mocked(txtResolver.resolveTxt).mockResolvedValue([
       ["unrelated"],
-      ["4mica-verification=", "tok123"],
+      ["4mica=", "tok123"],
     ]);
     const instance = await app();
     const res = await instance.inject({
@@ -208,17 +206,13 @@ describe("verifying a domain", () => {
 
     expect(res.statusCode).toBe(200);
     expect(res.json().verified).toBe(true);
-    expect(txtResolver.resolveTxt).toHaveBeenCalledWith(
-      "_4mica-verification.acme.com",
-    );
+    expect(txtResolver.resolveTxt).toHaveBeenCalledWith("_4mica.acme.com");
     expect(auditActions()).toContain("domain.verified");
   });
 
   it("answers 422 with what was found when the record is missing", async () => {
     const domain = fake.domain();
-    vi.mocked(txtResolver.resolveTxt).mockResolvedValue([
-      ["4mica-verification=nope"],
-    ]);
+    vi.mocked(txtResolver.resolveTxt).mockResolvedValue([["4mica=nope"]]);
     const instance = await app();
     const res = await instance.inject({
       method: "POST",
@@ -229,8 +223,8 @@ describe("verifying a domain", () => {
     expect(res.statusCode).toBe(422);
     expect(res.json()).toMatchObject({
       error: "domain_unverified",
-      found: ["4mica-verification=nope"],
-      expected: { value: "4mica-verification=tok123" },
+      found: ["4mica=nope"],
+      expected: { value: "4mica=tok123" },
     });
     expect(tables.organizationDomain[0]?.verifiedAt).toBeNull();
     expect(tables.organizationDomain[0]?.lastCheckedAt).toBeInstanceOf(Date);
@@ -254,9 +248,7 @@ describe("verifying a domain", () => {
   it("refuses when another organization verified it first", async () => {
     const domain = fake.domain();
     fake.domain({ organizationId: OTHER_ORG_ID, verifiedAt: new Date() });
-    vi.mocked(txtResolver.resolveTxt).mockResolvedValue([
-      ["4mica-verification=tok123"],
-    ]);
+    vi.mocked(txtResolver.resolveTxt).mockResolvedValue([["4mica=tok123"]]);
     const instance = await app();
     const res = await instance.inject({
       method: "POST",

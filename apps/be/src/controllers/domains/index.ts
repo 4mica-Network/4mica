@@ -98,7 +98,7 @@ export const createDomainHandler: RouteHandler = async (request, reply) => {
           tenant.orgId,
           tenant.userId,
           domain,
-          randomBytes(24).toString("hex"),
+          randomBytes(16).toString("hex"),
           tx,
         ),
       (created) => ({
