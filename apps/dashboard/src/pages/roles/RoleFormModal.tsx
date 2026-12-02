@@ -32,6 +32,7 @@ export function PermissionPicker({
   return (
     <ComboBox
       id="role-permissions"
+      placeholder={t("security.roles.fields.permissionsPlaceholder")}
       options={assignable.map((permission) => ({
         value: permission,
         title: label(permission),
@@ -133,6 +134,8 @@ export function RoleFormModal({
           <TextInput
             id="role-name"
             value={name}
+            autoFocus
+            placeholder={t("security.roles.fields.namePlaceholder")}
             maxLength={80}
             error={failure?.issues.name}
             onChange={setName}
@@ -145,6 +148,7 @@ export function RoleFormModal({
           <TextArea
             id="role-description"
             value={description}
+            placeholder={t("security.roles.fields.descriptionPlaceholder")}
             rows={2}
             maxLength={500}
             onChange={setDescription}
