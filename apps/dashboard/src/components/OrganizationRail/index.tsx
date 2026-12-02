@@ -9,13 +9,15 @@ import {
 import { LogOut, Plus, UserCog } from "lucide-react";
 import { lazy, type ReactNode, Suspense, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { NavLink } from "react-router-dom";
 import {
   OrganizationAvatar,
   UserAvatar,
   useDisplayName,
 } from "@/components/Sidebar/identity";
-import { useSwitchOrganization } from "@/hooks/useSwitchOrganization";
+import {
+  useOpenPersonalPage,
+  useSwitchOrganization,
+} from "@/hooks/useSwitchOrganization";
 
 const CreateOrganizationModal = lazy(() =>
   import("@/components/Organization/CreateOrganizationModal").then(
@@ -85,6 +87,7 @@ function UserMenu() {
   const [open, setOpen] = useState(false);
   const anchorRef = useRef<HTMLButtonElement>(null);
   const menuId = useId();
+  const openPersonalPage = useOpenPersonalPage();
 
   return (
     <>
@@ -119,15 +122,18 @@ function UserMenu() {
           <p className="truncate px-2.5 pt-1.5 pb-1 font-medium text-ink-strong text-sm">
             {displayName}
           </p>
-          <NavLink
-            to="/settings/profile"
+          <button
+            type="button"
             role="menuitem"
-            onClick={() => setOpen(false)}
+            onClick={() => {
+              setOpen(false);
+              openPersonalPage("/settings/profile");
+            }}
             className={MENU_ITEM}
           >
             <UserCog aria-hidden="true" className="h-4 w-4" />
             {t("rail.profilePreferences")}
-          </NavLink>
+          </button>
           <button
             type="button"
             role="menuitem"

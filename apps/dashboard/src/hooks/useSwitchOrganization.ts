@@ -2,8 +2,10 @@ import { useAppDispatch, useAppSelector } from "@stores/hooks";
 import { switchOrganization } from "@stores/organization/actions";
 import {
   allows,
+  selectActiveOrganization,
   selectActiveOrganizationId,
   selectOrganizations,
+  selectPersonalOrganization,
 } from "@stores/organization/selector";
 import type { Permission } from "@stores/organization/type";
 import { useLocation, useNavigate } from "react-router-dom";
@@ -31,5 +33,19 @@ export function useSwitchOrganization(): (id: string) => void {
       : "/";
     navigate(destination);
     dispatch(switchOrganization(id));
+  };
+}
+
+export function useOpenPersonalPage(): (path: string) => void {
+  const dispatch = useAppDispatch();
+  const navigate = useNavigate();
+  const active = useAppSelector(selectActiveOrganization);
+  const personal = useAppSelector(selectPersonalOrganization);
+
+  return (path: string) => {
+    navigate(path);
+    if (personal && active && !active.personal) {
+      dispatch(switchOrganization(personal.id));
+    }
   };
 }

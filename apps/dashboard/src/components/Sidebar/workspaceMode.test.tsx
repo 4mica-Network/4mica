@@ -195,7 +195,7 @@ describe("sidebar in an organization", () => {
 
     expect(screen.getByText("Organization")).toBeInTheDocument();
     expect(screen.getByText("Security")).toBeInTheDocument();
-    expect(screen.getByText("Your account")).toBeInTheDocument();
+    expect(screen.queryByText("Your account")).not.toBeInTheDocument();
     expect(navLabels()).toEqual([
       "General",
       "Team",
@@ -211,8 +211,6 @@ describe("sidebar in an organization", () => {
       "Audit streaming",
       "Security checkup",
       "Governance",
-      "Profile",
-      "Notifications",
     ]);
     expect(screen.getByRole("link", { name: "Audit log" })).toHaveAttribute(
       "href",

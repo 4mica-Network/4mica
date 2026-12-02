@@ -316,7 +316,6 @@
   "rail.personal": "Persönlicher Arbeitsbereich",
   "rail.account": "Kontomenü für {{name}}",
   "rail.profilePreferences": "Profil & Einstellungen",
-  "nav.section.yourAccount": "Dein Konto",
   "auth.signIn.invitation": "{{inviter}} hat dich eingeladen, {{organization}} auf 4Mica beizutreten. Melde dich mit Google über {{email}} an, um die Einladung anzunehmen.",
   "auth.signIn.invitationNoInviter": "Du wurdest eingeladen, {{organization}} auf 4Mica beizutreten. Melde dich mit Google über {{email}} an, um die Einladung anzunehmen."
 }

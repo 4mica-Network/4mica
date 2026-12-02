@@ -100,13 +100,12 @@ describe("navigation in an organization", () => {
     ]);
   });
 
-  it("lists the organization first, then security, then the caller's own pages", () => {
+  it("lists the organization, then security, and no personal pages", () => {
     const sections = resolveNav(SETTINGS_SECTIONS, OWNER, everything);
 
     expect(sections.map((section) => section.titleKey)).toEqual([
       "nav.section.organization",
       "nav.section.security",
-      "nav.section.yourAccount",
     ]);
     expect(sections[0]?.items.map((item) => item.labelKey)).toEqual([
       "nav.account",
@@ -125,10 +124,6 @@ describe("navigation in an organization", () => {
       "nav.auditStreams",
       "nav.securityCheckup",
       "nav.governance",
-    ]);
-    expect(sections[2]?.items.map((item) => item.labelKey)).toEqual([
-      "nav.profile",
-      "nav.notifications",
     ]);
   });
 
@@ -166,7 +161,14 @@ describe("navigation in an organization", () => {
       false,
     );
     expect(isPathVisible("/settings/compliance", OWNER, everything)).toBe(true);
-    expect(isPathVisible("/settings/profile", OWNER, () => false)).toBe(true);
+    expect(isPathVisible("/settings/plans", OWNER, () => false)).toBe(true);
+  });
+
+  it("keeps the account owner's pages out of an organization", () => {
+    expect(isPathVisible("/settings/profile", OWNER)).toBe(false);
+    expect(isPathVisible("/settings/notifications", OWNER)).toBe(false);
+    expect(isPathVisible("/settings/profile", PERSONAL)).toBe(true);
+    expect(isPathVisible("/settings/notifications", PERSONAL)).toBe(true);
   });
 });
 
@@ -181,9 +183,6 @@ describe("settings landing page", () => {
   });
 
   it("keeps a page that exists in the next workspace", () => {
-    expect(settingsPathFor("/settings/profile", OWNER, everything)).toBe(
-      "/settings/profile",
-    );
     expect(settingsPathFor("/settings/developer", PERSONAL, everything)).toBe(
       "/settings/developer",
     );
@@ -193,6 +192,9 @@ describe("settings landing page", () => {
   });
 
   it("falls back to the next workspace's first page", () => {
+    expect(settingsPathFor("/settings/profile", OWNER, everything)).toBe(
+      "/settings/general",
+    );
     expect(settingsPathFor("/settings/team", PERSONAL, everything)).toBe(
       "/settings/profile",
     );

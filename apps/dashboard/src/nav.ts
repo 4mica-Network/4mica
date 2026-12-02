@@ -224,11 +224,6 @@ export const SETTINGS_SECTIONS: NavSection[] = [
   },
   SECURITY,
   {
-    titleKey: "nav.section.yourAccount",
-    visibleIn: "team",
-    items: [PROFILE, NOTIFICATIONS],
-  },
-  {
     titleKey: "nav.section.workspace",
     visibleIn: "personal",
     items: [

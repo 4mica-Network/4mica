@@ -274,7 +274,7 @@ describe("organization rail", () => {
     );
   });
 
-  it("opens profile and preferences from the account menu", () => {
+  it("opens profile and preferences in the personal workspace", () => {
     renderRail("acme");
 
     fireEvent.click(
@@ -285,6 +285,23 @@ describe("organization rail", () => {
     );
 
     expect(screen.getByTestId("where")).toHaveTextContent("/settings/profile");
+    expect(switches()).toEqual([
+      expect.objectContaining({ payload: { id: "personal" } }),
+    ]);
+  });
+
+  it("opens profile without switching when already personal", () => {
+    renderRail("personal");
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Account menu for Ada Lovelace" }),
+    );
+    fireEvent.click(
+      screen.getByRole("menuitem", { name: "Profile & preferences" }),
+    );
+
+    expect(screen.getByTestId("where")).toHaveTextContent("/settings/profile");
+    expect(switches()).toEqual([]);
   });
 
   it("signs out from the account menu", () => {
@@ -301,7 +318,7 @@ describe("organization rail", () => {
 
 describe("switching on a settings page", () => {
   it.each([
-    ["personal", "acme", "/settings/profile", "/settings/profile"],
+    ["personal", "acme", "/settings/profile", "/settings/general"],
     ["personal", "acme", "/settings/developer", "/settings/developer"],
     ["acme", "personal", "/settings/team", "/settings/profile"],
     ["acme", "personal", "/settings/notifications", "/settings/notifications"],

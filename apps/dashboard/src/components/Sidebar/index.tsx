@@ -25,6 +25,7 @@ import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { NavLink, useLocation, useNavigate } from "react-router-dom";
 import { SidebarBanners } from "@/components/SidebarBanners";
+import { useOpenPersonalPage } from "@/hooks/useSwitchOrganization";
 import { useWorkspaceMode } from "@/hooks/useWorkspaceMode";
 import { links } from "@/lib/links";
 import {
@@ -384,6 +385,7 @@ export function Sidebar({ collapsed }: { collapsed: boolean }) {
   const { t } = useTranslation();
   const inSettings = useLocation().pathname.startsWith("/settings");
   const navigate = useNavigate();
+  const openPersonalPage = useOpenPersonalPage();
   const { copied, copy } = useCopyToClipboard();
   const currentUser = useAppSelector(selectUser);
   const profileUrl = currentUser?.username
@@ -392,7 +394,7 @@ export function Sidebar({ collapsed }: { collapsed: boolean }) {
 
   const copyProfile = async () => {
     if (!profileUrl) {
-      navigate("/settings/profile");
+      openPersonalPage("/settings/profile");
       return;
     }
     await copy(profileUrl);
@@ -400,7 +402,7 @@ export function Sidebar({ collapsed }: { collapsed: boolean }) {
 
   const viewProfile = () => {
     if (!profileUrl) {
-      navigate("/settings/profile");
+      openPersonalPage("/settings/profile");
       return;
     }
     window.open(profileUrl, "_blank", "noopener,noreferrer");

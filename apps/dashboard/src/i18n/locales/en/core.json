@@ -316,7 +316,6 @@
   "rail.personal": "Personal workspace",
   "rail.account": "Account menu for {{name}}",
   "rail.profilePreferences": "Profile & preferences",
-  "nav.section.yourAccount": "Your account",
   "auth.signIn.invitation": "{{inviter}} invited you to join {{organization}} on 4Mica. Sign in with Google using {{email}} to accept.",
   "auth.signIn.invitationNoInviter": "You've been invited to join {{organization}} on 4Mica. Sign in with Google using {{email}} to accept."
 }

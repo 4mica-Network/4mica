@@ -320,7 +320,6 @@
   "rail.personal": "Espacio personal",
   "rail.account": "Menú de la cuenta de {{name}}",
   "rail.profilePreferences": "Perfil y preferencias",
-  "nav.section.yourAccount": "Tu cuenta",
   "auth.signIn.invitation": "{{inviter}} te ha invitado a unirte a {{organization}} en 4Mica. Inicia sesión con Google usando {{email}} para aceptar.",
   "auth.signIn.invitationNoInviter": "Te han invitado a unirte a {{organization}} en 4Mica. Inicia sesión con Google usando {{email}} para aceptar."
 }
