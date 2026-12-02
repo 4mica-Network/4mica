@@ -163,8 +163,8 @@ const SECURITY: NavSection = {
       permission: PERMISSION.AUDIT_READ,
     },
     {
-      to: "/settings/compliance-report",
-      labelKey: "nav.complianceReport",
+      to: "/settings/security-checkup",
+      labelKey: "nav.securityCheckup",
       icon: ClipboardCheck,
       permission: PERMISSION.COMPLIANCE_READ,
     },

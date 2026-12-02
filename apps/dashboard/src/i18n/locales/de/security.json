@@ -144,7 +144,7 @@
   "security.permission.finance.manage": "Ausgaberichtlinien verwalten",
   "security.permission.governance.manage": "Governance verwalten",
   "security.permission.reports.export": "Berichte exportieren",
-  "security.permission.compliance.read": "Compliance-Bericht lesen",
+  "security.permission.compliance.read": "Sicherheitscheck ansehen",
   "security.roles.title": "Rollen",
   "security.roles.description": "Nur-Inhaber-Berechtigungen können nicht vergeben werden.",
   "security.roles.readOnly": "Nur Inhaber können eigene Rollen anlegen oder ändern.",

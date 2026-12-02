@@ -71,7 +71,7 @@ describe("navigation in a personal workspace", () => {
     "/settings/sso",
     "/settings/scim",
     "/settings/audit-streams",
-    "/settings/compliance-report",
+    "/settings/security-checkup",
     "/settings/audit-log",
     "/settings/service-accounts",
   ])("hides %s", (path) => {
@@ -125,7 +125,7 @@ describe("navigation in an organization", () => {
       "nav.scim",
       "nav.auditLog",
       "nav.auditStreams",
-      "nav.complianceReport",
+      "nav.securityCheckup",
       "nav.governance",
     ]);
     expect(sections[2]?.items.map((item) => item.labelKey)).toEqual([

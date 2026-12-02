@@ -216,14 +216,14 @@ function ReportContent() {
   );
 }
 
-export function ComplianceReportSettings() {
+export function SecurityCheckupSettings() {
   const organization = useAppSelector(selectActiveOrganization);
   const canRead = useAppSelector(selectCan(PERMISSION.COMPLIANCE_READ));
 
   return (
     <SettingsPage
-      titleKey="page.settings.complianceReport.title"
-      descriptionKey="page.settings.complianceReport.description"
+      titleKey="page.settings.securityCheckup.title"
+      descriptionKey="page.settings.securityCheckup.description"
     >
       {!canRead || organization?.personal ? (
         <Unavailable

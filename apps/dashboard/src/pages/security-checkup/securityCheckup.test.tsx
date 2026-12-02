@@ -25,7 +25,7 @@ vi.mock("@api/security", async (importOriginal) => ({
   downloadComplianceJson,
 }));
 
-const { ComplianceReportSettings, countChecks, sortChecks } = await import(
+const { SecurityCheckupSettings, countChecks, sortChecks } = await import(
   "./index"
 );
 
@@ -96,7 +96,7 @@ const renderReport = (permissions: Permission[]) => {
   render(
     <Provider store={store}>
       <MemoryRouter>
-        <ComplianceReportSettings />
+        <SecurityCheckupSettings />
       </MemoryRouter>
     </Provider>,
   );

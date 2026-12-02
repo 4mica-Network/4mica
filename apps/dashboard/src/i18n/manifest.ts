@@ -9,7 +9,7 @@ export const LAZY_TRANSLATIONS = {
   "pages/apis": ["apis", "wallet"],
   "pages/audit-log": ["settings"],
   "pages/audit-streams": ["security"],
-  "pages/compliance-report": ["security"],
+  "pages/security-checkup": ["security"],
   "pages/roles": ["security"],
   "pages/scim": ["security"],
   "pages/security": ["security"],

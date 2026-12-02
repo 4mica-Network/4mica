@@ -144,7 +144,7 @@
   "security.permission.finance.manage": "Gestionar políticas de gasto",
   "security.permission.governance.manage": "Gestionar la gobernanza",
   "security.permission.reports.export": "Exportar informes",
-  "security.permission.compliance.read": "Leer el informe de cumplimiento",
+  "security.permission.compliance.read": "Ver la revisión de seguridad",
   "security.roles.title": "Roles",
   "security.roles.description": "Los permisos exclusivos del propietario no se pueden conceder.",
   "security.roles.readOnly": "Solo los propietarios pueden crear o cambiar roles personalizados.",

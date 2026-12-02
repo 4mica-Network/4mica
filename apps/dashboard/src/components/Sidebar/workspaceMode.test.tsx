@@ -209,7 +209,7 @@ describe("sidebar in an organization", () => {
       "Provisioning",
       "Audit log",
       "Audit streaming",
-      "Compliance report",
+      "Security checkup",
       "Governance",
       "Profile",
       "Notifications",

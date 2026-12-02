@@ -144,7 +144,7 @@
   "security.permission.finance.manage": "Manage spending policies",
   "security.permission.governance.manage": "Manage governance",
   "security.permission.reports.export": "Export reports",
-  "security.permission.compliance.read": "Read the compliance report",
+  "security.permission.compliance.read": "See the security checkup",
   "security.roles.title": "Roles",
   "security.roles.description": "Owner-only permissions can't be granted.",
   "security.roles.readOnly": "Only owners can create or change custom roles.",

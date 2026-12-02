@@ -115,9 +115,9 @@ const ScimSettings = lazyPage("pages/scim", () =>
 const AuditStreamsSettings = lazyPage("pages/audit-streams", () =>
   import("@/pages/audit-streams").then((page) => page.AuditStreamsSettings),
 );
-const ComplianceReportSettings = lazyPage("pages/compliance-report", () =>
-  import("@/pages/compliance-report").then(
-    (page) => page.ComplianceReportSettings,
+const SecurityCheckupSettings = lazyPage("pages/security-checkup", () =>
+  import("@/pages/security-checkup").then(
+    (page) => page.SecurityCheckupSettings,
   ),
 );
 const Wallet = lazyPage("pages/wallet", () =>
@@ -185,7 +185,7 @@ export const SETTINGS_PAGES: SettingsRouteMeta[] = [
   { path: "security", component: SecuritySettingsPage },
   { path: "sso", component: DomainsSsoSettings },
   { path: "scim", component: ScimSettings },
-  { path: "compliance-report", component: ComplianceReportSettings },
+  { path: "security-checkup", component: SecurityCheckupSettings },
 ];
 
 export const pageAt = (to: string): ComponentType | undefined => {
