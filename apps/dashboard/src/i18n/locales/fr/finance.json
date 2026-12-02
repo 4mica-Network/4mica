@@ -1,6 +1,4 @@
 {
-  "finance.noAccess.title": "Vous ne pouvez pas voir les finances",
-  "finance.noAccess.description": "Demandez l’accès à un propriétaire ou admin de cette organisation.",
   "finance.loadFailed": "Impossible de charger cette page",
   "finance.retry": "Réessayer",
   "finance.loadMore": "Charger plus",
@@ -58,10 +56,7 @@
   "finance.alerts.emptyDescription": "Tout est à jour.",
   "governance.title": "Gouvernance",
   "governance.description": "Alertes de dépenses et historique d’audit.",
-  "governance.readOnly": "Seuls les propriétaires peuvent modifier ces paramètres.",
   "governance.loadFailed": "Impossible de charger les paramètres de gouvernance",
-  "governance.personal.title": "Les espaces personnels n’ont pas de gouvernance",
-  "governance.personal.description": "Créez une organisation pour choisir qui est informé des dépenses et combien de temps le journal d’audit est conservé.",
   "governance.alerts.title": "Alertes financières",
   "governance.alerts.description": "Par e-mail quand les dépenses approchent d’un budget.",
   "governance.fields.recipients": "Destinataires",

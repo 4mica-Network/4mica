@@ -135,11 +135,9 @@ describe("compliance report", () => {
     });
   });
 
-  it("needs compliance.read", () => {
+  it("shows nothing without compliance.read", () => {
     renderReport(["members.manage"]);
-    expect(
-      screen.getByTestId("report-unavailable-empty-state"),
-    ).toBeInTheDocument();
+    expect(screen.queryByTestId("report-checks")).toBeNull();
   });
 
   it("counts checks and lists the ones needing attention first", () => {

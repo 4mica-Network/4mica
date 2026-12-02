@@ -198,8 +198,6 @@
   "auditLog.retry": "Réessayer",
   "auditLog.pagination.previous": "Précédent",
   "auditLog.pagination.next": "Suivant",
-  "auditLog.noAccess.title": "Vous ne pouvez pas consulter le journal d'audit",
-  "auditLog.noAccess.description": "Demandez l’accès à un propriétaire ou un admin.",
   "auditLog.title": "Événements",
   "auditLog.description": "Ouvrez un événement pour voir ses détails.",
   "auditLog.ip": "Adresse IP",

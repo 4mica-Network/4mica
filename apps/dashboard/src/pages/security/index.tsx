@@ -6,7 +6,7 @@ import {
 import { PERMISSION } from "@stores/organization/type";
 import { fetchSecurity, fetchSecuritySettings } from "@stores/security";
 import { useEffect } from "react";
-import { ReadOnlyNotice, Unavailable } from "@/components/SecurityNotice";
+import { Unavailable } from "@/components/SecurityNotice";
 import { SettingsPage } from "@/components/SettingsPage";
 import { DomainsSection } from "./DomainsSection";
 import { PoliciesSection } from "./PoliciesSection";
@@ -34,7 +34,6 @@ function SecurityContent({ section }: { section: SecuritySection }) {
 
   return (
     <div className="flex flex-col gap-6">
-      {!canManage && <ReadOnlyNotice testId="security-read-only" />}
       {section === "sso" && canSeeMembers && (
         <DomainsSection canManage={canManage} />
       )}
@@ -65,10 +64,7 @@ function SecurityPage({
   return (
     <SettingsPage titleKey={titleKey} descriptionKey={descriptionKey}>
       {!canRead || organization?.personal ? (
-        <Unavailable
-          personal={Boolean(organization?.personal)}
-          testId="security-unavailable"
-        />
+        <Unavailable />
       ) : (
         <SecurityContent section={section} />
       )}

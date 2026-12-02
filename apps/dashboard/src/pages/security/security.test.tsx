@@ -273,24 +273,24 @@ describe("security settings", () => {
     expect(screen.getByTestId("policies-save")).toBeDisabled();
   });
 
-  it("is read-only for an admin and hides SSO details", () => {
+  it("hides editing and SSO details from an admin", () => {
     renderSecurity(["members.manage", "compliance.read"]);
 
-    expect(screen.getByTestId("security-read-only")).toBeInTheDocument();
+    expect(screen.queryByTestId("security-read-only")).toBeNull();
     expect(
       screen.getByTestId("sso-owner-only-empty-state"),
     ).toBeInTheDocument();
     expect(screen.queryByTestId("domain-verify-dom_1")).toBeNull();
   });
 
-  it("keeps the access policies read-only for an admin", () => {
+  it("hides policy editing from an admin", () => {
     renderSecurity(
       ["members.manage", "compliance.read"],
       {},
       SecuritySettingsPage,
     );
 
-    expect(screen.getByTestId("security-read-only")).toBeInTheDocument();
+    expect(screen.queryByTestId("security-read-only")).toBeNull();
     expect(screen.queryByTestId("policies-save")).toBeNull();
     expect(screen.queryByTestId("domain-verify-dom_1")).toBeNull();
   });

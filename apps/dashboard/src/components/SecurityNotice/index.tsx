@@ -1,48 +1,9 @@
-import { Button, Card, CopyButton, EmptyState } from "@4mica/ui";
-import { Lock } from "lucide-react";
+import { Button, Card, CopyButton } from "@4mica/ui";
 import { useTranslation } from "react-i18next";
+import { Navigate } from "react-router-dom";
 
-export function ReadOnlyNotice({
-  message,
-  testId,
-}: {
-  message?: string;
-  testId: string;
-}) {
-  const { t } = useTranslation();
-  return (
-    <div
-      className="flex items-start gap-3 rounded-lg border border-overlay/10 bg-overlay/5 px-4 py-3 text-ink-muted text-sm"
-      data-testid={testId}
-    >
-      <Lock aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0" />
-      <p>{message ?? t("security.readOnly")}</p>
-    </div>
-  );
-}
-
-export function Unavailable({
-  personal,
-  testId,
-}: {
-  personal: boolean;
-  testId: string;
-}) {
-  const { t } = useTranslation();
-  return (
-    <EmptyState
-      icon={<Lock className="h-5 w-5" />}
-      title={
-        personal ? t("security.personal.title") : t("security.noAccess.title")
-      }
-      description={
-        personal
-          ? t("security.personal.description")
-          : t("security.noAccess.description")
-      }
-      data-testid={testId}
-    />
-  );
+export function Unavailable() {
+  return <Navigate to="/settings" replace />;
 }
 
 export function OneTimeSecret({

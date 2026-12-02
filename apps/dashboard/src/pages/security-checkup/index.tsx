@@ -225,14 +225,7 @@ export function SecurityCheckupSettings() {
       titleKey="page.settings.securityCheckup.title"
       descriptionKey="page.settings.securityCheckup.description"
     >
-      {!canRead || organization?.personal ? (
-        <Unavailable
-          personal={Boolean(organization?.personal)}
-          testId="report-unavailable"
-        />
-      ) : (
-        <ReportContent />
-      )}
+      {!canRead || organization?.personal ? <Unavailable /> : <ReportContent />}
     </SettingsPage>
   );
 }

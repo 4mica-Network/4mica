@@ -215,7 +215,6 @@
   "organization.create.handleInvalid": "Utilisez 2 à 64 lettres minuscules, chiffres, tirets ou tirets bas.",
   "organization.create.handleReserved": "Cet identifiant est réservé à une page 4Mica.",
   "organization.create.handleBlacklisted": "Cet identifiant n'est pas disponible.",
-  "organization.restricted": "Votre rôle dans cette organisation ne permet pas de modifier ceci.",
   "store.organization.lastOwner": "Une organisation doit avoir au moins un propriétaire. Désignez d'abord un autre propriétaire.",
   "store.organization.personal": "Ce n'est pas possible dans un espace personnel.",
   "store.organization.forbidden": "Votre rôle dans cette organisation ne le permet pas.",

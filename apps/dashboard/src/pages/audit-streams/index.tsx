@@ -35,11 +35,7 @@ import { RetryState } from "@/components/LoadFailure";
 import { SectionCard } from "@/components/layout";
 import { PageSpinner } from "@/components/PageSpinner";
 import { RowActionsMenu } from "@/components/RowActionsMenu";
-import {
-  OneTimeSecret,
-  ReadOnlyNotice,
-  Unavailable,
-} from "@/components/SecurityNotice";
+import { OneTimeSecret, Unavailable } from "@/components/SecurityNotice";
 import { SettingsPage } from "@/components/SettingsPage";
 import { Spinner } from "@/components/Spinner";
 import { useEphemeralSecret } from "@/hooks/useEphemeralSecret";
@@ -273,13 +269,6 @@ function Streams() {
 
   return (
     <>
-      {!canManage && (
-        <ReadOnlyNotice
-          message={t("security.streams.readOnly")}
-          testId="streams-read-only"
-        />
-      )}
-
       {secret?.kind === "streamSecret" && (
         <OneTimeSecret
           title={t("security.streams.secretTitle", { name: secret.name })}
@@ -367,14 +356,7 @@ export function AuditStreamsSettings() {
       titleKey="page.settings.auditStreams.title"
       descriptionKey="page.settings.auditStreams.description"
     >
-      {!canRead || organization?.personal ? (
-        <Unavailable
-          personal={Boolean(organization?.personal)}
-          testId="streams-unavailable"
-        />
-      ) : (
-        <Streams />
-      )}
+      {!canRead || organization?.personal ? <Unavailable /> : <Streams />}
     </SettingsPage>
   );
 }

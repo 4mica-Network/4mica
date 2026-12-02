@@ -198,8 +198,6 @@
   "auditLog.retry": "Reintentar",
   "auditLog.pagination.previous": "Anterior",
   "auditLog.pagination.next": "Siguiente",
-  "auditLog.noAccess.title": "No puede ver el registro de auditoría",
-  "auditLog.noAccess.description": "Pide acceso a un propietario o administrador.",
   "auditLog.title": "Eventos",
   "auditLog.description": "Abra un evento para ver sus detalles.",
   "auditLog.ip": "Dirección IP",

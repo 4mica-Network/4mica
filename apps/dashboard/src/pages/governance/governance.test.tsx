@@ -102,19 +102,18 @@ describe("governance settings", () => {
     expect(screen.getByTestId("governance-save")).toBeDisabled();
   });
 
-  it("shows the rules read-only to anyone who can only read finance", () => {
+  it("shows the rules without edit controls to anyone who can only read finance", () => {
     renderGovernance("FINANCE", ["finance.read", "finance.manage"]);
 
-    expect(screen.getByTestId("governance-read-only")).toBeInTheDocument();
+    expect(screen.queryByTestId("governance-read-only")).toBeNull();
     expect(screen.queryByTestId("governance-save")).toBeNull();
     expect(screen.queryByTestId("governance-recipients-add")).toBeNull();
     expect(screen.getByLabelText("Keep entries for (days)")).toBeDisabled();
   });
 
-  it("explains the page is unavailable without finance.read", () => {
+  it("shows nothing without finance.read", () => {
     renderGovernance("VIEWER", ["resources.read"]);
-    expect(
-      screen.getByTestId("governance-unavailable-empty-state"),
-    ).toBeInTheDocument();
+    expect(screen.queryByLabelText("Keep entries for (days)")).toBeNull();
+    expect(screen.queryByTestId("governance-recipients-add")).toBeNull();
   });
 });

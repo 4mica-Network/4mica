@@ -198,8 +198,6 @@
   "auditLog.retry": "Erneut versuchen",
   "auditLog.pagination.previous": "Zurück",
   "auditLog.pagination.next": "Weiter",
-  "auditLog.noAccess.title": "Sie können das Audit-Protokoll nicht einsehen",
-  "auditLog.noAccess.description": "Bitte einen Inhaber oder Admin um Zugriff.",
   "auditLog.title": "Ereignisse",
   "auditLog.description": "Öffnen Sie ein Ereignis, um die Details zu sehen.",
   "auditLog.ip": "IP-Adresse",

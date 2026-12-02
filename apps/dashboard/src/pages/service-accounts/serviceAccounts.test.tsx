@@ -167,11 +167,11 @@ describe("service accounts settings", () => {
     );
   });
 
-  it("is read-only for a viewer", () => {
+  it("hides editing from a viewer", () => {
     renderPage(READ);
     fireEvent.click(screen.getByTestId("keys-toggle-sa_1"));
 
-    expect(screen.getByTestId("role-restricted")).toBeInTheDocument();
+    expect(screen.queryByTestId("role-restricted")).toBeNull();
     expect(screen.queryByTestId("create-service-account-form")).toBeNull();
     expect(screen.queryByTestId("suspend-sa_1")).toBeNull();
     expect(screen.queryByTestId("new-key-form-sa_1")).toBeNull();

@@ -22,9 +22,10 @@ import { AUDIT_PAGE_SIZE, auditParams } from "@stores/team/saga";
 import type { AuditFilters, AuditLogItem } from "@stores/team/type";
 import { formatDateTime } from "@utils/format";
 import { useDebounceEffect } from "ahooks";
-import { ChevronDown, Lock, ScrollText, SlidersHorizontal } from "lucide-react";
+import { ChevronDown, ScrollText, SlidersHorizontal } from "lucide-react";
 import { type ReactNode, useEffect, useId, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { Navigate } from "react-router-dom";
 import { ExportCsvButton } from "@/components/ExportCsv";
 import { TextInput } from "@/components/form";
 import { ListCard } from "@/components/ListCard";
@@ -361,7 +362,6 @@ function AuditLog() {
 }
 
 export function AuditLogSettings() {
-  const { t } = useTranslation();
   const canRead = useAppSelector(selectCan(PERMISSION.AUDIT_READ));
 
   return (
@@ -369,16 +369,7 @@ export function AuditLogSettings() {
       titleKey="page.settings.auditLog.title"
       descriptionKey="page.settings.auditLog.description"
     >
-      {canRead ? (
-        <AuditLog />
-      ) : (
-        <EmptyState
-          icon={<Lock className="h-5 w-5" />}
-          title={t("auditLog.noAccess.title")}
-          description={t("auditLog.noAccess.description")}
-          data-testid="audit-no-access"
-        />
-      )}
+      {canRead ? <AuditLog /> : <Navigate to="/settings" replace />}
     </SettingsPage>
   );
 }

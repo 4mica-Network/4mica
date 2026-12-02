@@ -1,10 +1,9 @@
-import { EmptyState } from "@4mica/ui";
 import { useAppSelector } from "@stores/hooks";
 import { selectCan } from "@stores/organization/selector";
 import { PERMISSION } from "@stores/organization/type";
-import { Lock } from "lucide-react";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
+import { Navigate } from "react-router-dom";
 import { usePageTitle } from "@/hooks/usePageTitle";
 
 export function FinancePage({
@@ -36,16 +35,7 @@ export function FinancePage({
         </div>
         {canRead && action && <div className="shrink-0">{action}</div>}
       </div>
-      {canRead ? (
-        children
-      ) : (
-        <EmptyState
-          icon={<Lock className="h-5 w-5" />}
-          title={t("finance.noAccess.title")}
-          description={t("finance.noAccess.description")}
-          data-testid="finance-no-access"
-        />
-      )}
+      {canRead ? children : <Navigate to="/" replace />}
     </div>
   );
 }

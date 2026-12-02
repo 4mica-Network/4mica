@@ -215,7 +215,6 @@
   "organization.create.handleInvalid": "Use entre 2 y 64 letras minúsculas, números, guiones o guiones bajos.",
   "organization.create.handleReserved": "Ese identificador está reservado para una página de 4Mica.",
   "organization.create.handleBlacklisted": "Ese identificador no está disponible.",
-  "organization.restricted": "Su rol en esta organización no permite cambiar esto.",
   "store.organization.lastOwner": "Una organización necesita al menos un propietario. Nombre primero a otra persona como propietaria.",
   "store.organization.personal": "Eso no es posible en un espacio de trabajo personal.",
   "store.organization.forbidden": "Su rol en esta organización no lo permite.",

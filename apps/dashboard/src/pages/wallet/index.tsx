@@ -1,4 +1,4 @@
-import { Button, EmptyState, Pagination, Tooltip } from "@4mica/ui";
+import { Button, EmptyState, Pagination } from "@4mica/ui";
 import { useAppDispatch, useAppSelector } from "@stores/hooks";
 import { selectCan } from "@stores/organization/selector";
 import { PERMISSION } from "@stores/organization/type";
@@ -44,7 +44,6 @@ export function Wallet() {
   const hasLoaded = useAppSelector(selectHasLoadedWallets);
   const error = useAppSelector(selectWalletError);
   const canManage = useAppSelector(selectCan(PERMISSION.WALLETS_MANAGE));
-  const restricted = canManage ? undefined : t("organization.restricted");
 
   usePageTitle(t("page.wallet.title"));
 
@@ -85,24 +84,21 @@ export function Wallet() {
           </p>
         </div>
 
-        <Tooltip title={restricted} disabled={canManage} placement="bottom">
-          <span className="shrink-0">
-            <Button
-              type="button"
-              intent="invert"
-              size="sm"
-              className="btn-no-lift"
-              disabled={!canManage}
-              onClick={() => setIsCreateOpen(true)}
-              data-testid="wallet-create-button"
-            >
-              <span className="flex items-center gap-1.5 text-sm">
-                <Plus className="h-4 w-4" />
-                {t("wallet.create.cta")}
-              </span>
-            </Button>
-          </span>
-        </Tooltip>
+        {canManage && (
+          <Button
+            type="button"
+            intent="invert"
+            size="sm"
+            className="btn-no-lift shrink-0"
+            onClick={() => setIsCreateOpen(true)}
+            data-testid="wallet-create-button"
+          >
+            <span className="flex items-center gap-1.5 text-sm">
+              <Plus className="h-4 w-4" />
+              {t("wallet.create.cta")}
+            </span>
+          </Button>
+        )}
       </div>
 
       <div className="flex min-h-0 flex-1 flex-col gap-4">
@@ -141,21 +137,21 @@ export function Wallet() {
             action={
               hasFilters ? undefined : (
                 <div className="flex flex-col items-center gap-3">
-                  <Button
-                    type="button"
-                    intent="invert"
-                    size="sm"
-                    className="btn-no-lift"
-                    disabled={!canManage}
-                    title={restricted}
-                    onClick={() => setIsCreateOpen(true)}
-                    data-testid="wallet-empty-create"
-                  >
-                    <span className="flex items-center gap-1.5 text-sm">
-                      <Plus className="h-4 w-4" />
-                      {t("wallet.create.cta")}
-                    </span>
-                  </Button>
+                  {canManage && (
+                    <Button
+                      type="button"
+                      intent="invert"
+                      size="sm"
+                      className="btn-no-lift"
+                      onClick={() => setIsCreateOpen(true)}
+                      data-testid="wallet-empty-create"
+                    >
+                      <span className="flex items-center gap-1.5 text-sm">
+                        <Plus className="h-4 w-4" />
+                        {t("wallet.create.cta")}
+                      </span>
+                    </Button>
+                  )}
                   <a
                     href={links.docsWallet}
                     target="_blank"

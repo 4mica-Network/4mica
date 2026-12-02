@@ -213,7 +213,6 @@
   "organization.create.handleInvalid": "Verwenden Sie 2–64 Kleinbuchstaben, Zahlen, Bindestriche oder Unterstriche.",
   "organization.create.handleReserved": "Dieses Handle ist für eine 4Mica-Seite reserviert.",
   "organization.create.handleBlacklisted": "Dieses Handle ist nicht verfügbar.",
-  "organization.restricted": "Ihre Rolle in dieser Organisation erlaubt diese Änderung nicht.",
   "store.organization.lastOwner": "Eine Organisation braucht mindestens einen Inhaber. Machen Sie zuerst eine andere Person zum Inhaber.",
   "store.organization.personal": "Das ist in persönlichen Arbeitsbereichen nicht möglich.",
   "store.organization.forbidden": "Ihre Rolle in dieser Organisation erlaubt das nicht.",

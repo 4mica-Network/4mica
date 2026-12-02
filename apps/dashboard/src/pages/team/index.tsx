@@ -23,7 +23,6 @@ import { ListCard } from "@/components/ListCard";
 import { RetryState } from "@/components/LoadFailure";
 import { SectionCard } from "@/components/layout";
 import { CreateOrganizationModal } from "@/components/Organization/CreateOrganizationModal";
-import { RoleRestrictedNotice } from "@/components/Organization/RoleRestricted";
 import { PageSpinner } from "@/components/PageSpinner";
 import { SettingsPage } from "@/components/SettingsPage";
 import { InvitationRow } from "./InvitationRow";
@@ -107,8 +106,6 @@ function Members() {
 
   return (
     <>
-      {!canManage && <RoleRestrictedNotice />}
-
       <SectionCard
         title={t("team.members.title")}
         description={t("team.members.description", {

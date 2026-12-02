@@ -1,6 +1,4 @@
 {
-  "finance.noAccess.title": "Kein Zugriff auf Finanzen",
-  "finance.noAccess.description": "Bitte einen Inhaber oder Admin dieser Organisation um Zugriff.",
   "finance.loadFailed": "Seite konnte nicht geladen werden",
   "finance.retry": "Erneut versuchen",
   "finance.loadMore": "Mehr laden",
@@ -58,10 +56,7 @@
   "finance.alerts.emptyDescription": "Alles erledigt.",
   "governance.title": "Governance",
   "governance.description": "Ausgabenwarnungen und Prüfverlauf.",
-  "governance.readOnly": "Nur Inhaber können diese Einstellungen ändern.",
   "governance.loadFailed": "Governance-Einstellungen konnten nicht geladen werden",
-  "governance.personal.title": "Persönliche Arbeitsbereiche haben keine Governance",
-  "governance.personal.description": "Erstelle eine Organisation, um festzulegen, wer über Ausgaben informiert wird und wie lange das Prüfprotokoll aufbewahrt wird.",
   "governance.alerts.title": "Finanzwarnungen",
   "governance.alerts.description": "Per E-Mail, wenn Ausgaben ein Budget fast erreichen.",
   "governance.fields.recipients": "Empfänger",

@@ -1,6 +1,4 @@
 {
-  "finance.noAccess.title": "You can't view finance",
-  "finance.noAccess.description": "Ask an owner or admin of this organization for access.",
   "finance.loadFailed": "Couldn't load this page",
   "finance.retry": "Try again",
   "finance.loadMore": "Load more",
@@ -58,10 +56,7 @@
   "finance.alerts.emptyDescription": "You're all caught up.",
   "governance.title": "Governance",
   "governance.description": "Spending alerts and audit history.",
-  "governance.readOnly": "Only owners can change these settings.",
   "governance.loadFailed": "Couldn't load the governance settings",
-  "governance.personal.title": "Personal workspaces have no governance",
-  "governance.personal.description": "Create an organization to choose who hears about spending and how long the audit log is kept.",
   "governance.alerts.title": "Finance alerts",
   "governance.alerts.description": "Emailed when spending nears a budget.",
   "governance.fields.recipients": "Recipients",

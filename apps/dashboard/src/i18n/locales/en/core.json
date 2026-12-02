@@ -213,7 +213,6 @@
   "organization.create.handleInvalid": "Use 2–64 lowercase letters, numbers, hyphens or underscores.",
   "organization.create.handleReserved": "That handle is reserved for a 4Mica page.",
   "organization.create.handleBlacklisted": "That handle isn't available.",
-  "organization.restricted": "Your role in this organization can't change this.",
   "store.organization.lastOwner": "An organization needs at least one owner. Make someone else an owner first.",
   "store.organization.personal": "Personal workspaces can't do that.",
   "store.organization.forbidden": "Your role in this organization doesn't allow that.",

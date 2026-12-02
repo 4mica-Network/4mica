@@ -198,8 +198,6 @@
   "auditLog.retry": "Try again",
   "auditLog.pagination.previous": "Previous",
   "auditLog.pagination.next": "Next",
-  "auditLog.noAccess.title": "You can't view the audit log",
-  "auditLog.noAccess.description": "Ask an owner or admin for access.",
   "auditLog.title": "Events",
   "auditLog.description": "Open an event to see its details.",
   "auditLog.ip": "IP address",

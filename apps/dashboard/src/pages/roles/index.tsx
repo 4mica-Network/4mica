@@ -21,7 +21,7 @@ import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { ListCard, ListItem } from "@/components/ListCard";
 import { SectionCard } from "@/components/layout";
 import { PageSpinner } from "@/components/PageSpinner";
-import { ReadOnlyNotice, Unavailable } from "@/components/SecurityNotice";
+import { Unavailable } from "@/components/SecurityNotice";
 import { SettingsPage } from "@/components/SettingsPage";
 import { RoleFormModal } from "./RoleFormModal";
 
@@ -106,12 +106,6 @@ function Roles() {
 
   return (
     <>
-      {!canManage && (
-        <ReadOnlyNotice
-          message={t("security.roles.readOnly")}
-          testId="roles-read-only"
-        />
-      )}
       <SectionCard
         title={t("security.roles.title")}
         description={t("security.roles.description")}
@@ -212,14 +206,7 @@ export function RolesSettings() {
       titleKey="page.settings.roles.title"
       descriptionKey="page.settings.roles.description"
     >
-      {!canRead || organization?.personal ? (
-        <Unavailable
-          personal={Boolean(organization?.personal)}
-          testId="roles-unavailable"
-        />
-      ) : (
-        <Roles />
-      )}
+      {!canRead || organization?.personal ? <Unavailable /> : <Roles />}
     </SettingsPage>
   );
 }

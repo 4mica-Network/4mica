@@ -163,10 +163,10 @@ describe("custom roles page", () => {
     );
   });
 
-  it("is read-only without roles.manage", () => {
+  it("hides editing without roles.manage", () => {
     renderRoles(["members.manage"]);
 
-    expect(screen.getByTestId("roles-read-only")).toBeInTheDocument();
+    expect(screen.queryByTestId("roles-read-only")).toBeNull();
     expect(screen.queryByTestId("role-new")).toBeNull();
     expect(screen.queryByTestId("role-edit-role_1")).toBeNull();
   });

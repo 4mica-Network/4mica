@@ -26,7 +26,6 @@ import { ConfirmAction } from "@/components/ConfirmAction";
 import { FieldRow, TextInput } from "@/components/form";
 import { RetryState } from "@/components/LoadFailure";
 import { SettingsSection } from "@/components/layout";
-import { RoleRestrictedNotice } from "@/components/Organization/RoleRestricted";
 import { PageSpinner } from "@/components/PageSpinner";
 import { RevealedSecretBanner } from "@/components/RevealedSecret";
 import { SettingsPage } from "@/components/SettingsPage";
@@ -313,7 +312,6 @@ export function ServiceAccountsSettings() {
         />
       ) : (
         <>
-          {!canManage && <RoleRestrictedNotice />}
           <RevealedSecretBanner secret={secret} onDismiss={clear} />
           {canManage && (
             <SettingsSection

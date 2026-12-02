@@ -1,6 +1,4 @@
 {
-  "finance.noAccess.title": "No puede ver las finanzas",
-  "finance.noAccess.description": "Pida acceso a un propietario o administrador de esta organización.",
   "finance.loadFailed": "No se pudo cargar esta página",
   "finance.retry": "Reintentar",
   "finance.loadMore": "Cargar más",
@@ -58,10 +56,7 @@
   "finance.alerts.emptyDescription": "Está todo al día.",
   "governance.title": "Gobernanza",
   "governance.description": "Avisos de gasto e historial de auditoría.",
-  "governance.readOnly": "Solo los propietarios pueden cambiar estos ajustes.",
   "governance.loadFailed": "No se pudieron cargar los ajustes de gobernanza",
-  "governance.personal.title": "Los espacios personales no tienen gobernanza",
-  "governance.personal.description": "Cree una organización para elegir quién recibe avisos de gasto y cuánto tiempo se guarda el registro de auditoría.",
   "governance.alerts.title": "Alertas financieras",
   "governance.alerts.description": "Por correo cuando el gasto se acerca a un presupuesto.",
   "governance.fields.recipients": "Destinatarios",

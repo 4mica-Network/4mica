@@ -157,7 +157,7 @@ describe("audit streaming", () => {
   it("lets auditors read streams without changing them", () => {
     renderStreams(["audit.read"]);
 
-    expect(screen.getByTestId("streams-read-only")).toBeInTheDocument();
+    expect(screen.queryByTestId("streams-read-only")).toBeNull();
     expect(screen.queryByTestId("stream-create")).toBeNull();
     expect(screen.queryByTestId("stream-actions-str_1")).toBeNull();
   });

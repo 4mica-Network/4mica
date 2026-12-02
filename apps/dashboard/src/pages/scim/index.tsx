@@ -326,10 +326,7 @@ export function ScimSettings() {
           <Groups />
         </>
       ) : (
-        <Unavailable
-          personal={Boolean(organization?.personal)}
-          testId="scim-unavailable"
-        />
+        <Unavailable />
       )}
     </SettingsPage>
   );

@@ -135,11 +135,10 @@ describe("SCIM provisioning", () => {
     );
   });
 
-  it("is only for owners of a real organization", () => {
+  it("shows nothing to anyone but owners of a real organization", () => {
     renderScim(["members.manage"]);
-    expect(
-      screen.getByTestId("scim-unavailable-empty-state"),
-    ).toBeInTheDocument();
+    expect(screen.queryByTestId("scim-tokens")).toBeNull();
+    expect(screen.queryByTestId("scim-token-new")).toBeNull();
   });
 
   it("maps select values to a base role, a custom role or nothing", () => {

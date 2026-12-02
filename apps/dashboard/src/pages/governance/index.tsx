@@ -15,9 +15,10 @@ import {
 } from "@stores/organization/selector";
 import { PERMISSION } from "@stores/organization/type";
 import { fetchMembers, selectMembers } from "@stores/team";
-import { BellRing, Lock, Plus, TriangleAlert } from "lucide-react";
+import { BellRing, Plus, TriangleAlert } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { Navigate } from "react-router-dom";
 import { ComboBox, FieldRow, TextInput } from "@/components/form";
 import { ListCard, ListItem } from "@/components/ListCard";
 import { SectionCard, SectionFooter } from "@/components/layout";
@@ -314,15 +315,6 @@ function GovernanceForm() {
 
   return (
     <>
-      {!canEdit && (
-        <div
-          className="flex items-start gap-3 rounded-lg border border-overlay/10 bg-overlay/5 px-4 py-3 text-ink-muted text-sm"
-          data-testid="governance-read-only"
-        >
-          <Lock aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0" />
-          <p>{t("governance.readOnly")}</p>
-        </div>
-      )}
       <RecipientsCard
         settings={settings}
         canEdit={canEdit}
@@ -338,7 +330,6 @@ function GovernanceForm() {
 }
 
 export function GovernanceSettings() {
-  const { t } = useTranslation();
   const organization = useAppSelector(selectActiveOrganization);
   const canRead = useAppSelector(selectCan(PERMISSION.FINANCE_READ));
 
@@ -348,20 +339,7 @@ export function GovernanceSettings() {
       descriptionKey="governance.description"
     >
       {!canRead || organization?.personal ? (
-        <EmptyState
-          icon={<Lock className="h-5 w-5" />}
-          title={
-            organization?.personal
-              ? t("governance.personal.title")
-              : t("finance.noAccess.title")
-          }
-          description={
-            organization?.personal
-              ? t("governance.personal.description")
-              : t("finance.noAccess.description")
-          }
-          data-testid="governance-unavailable"
-        />
+        <Navigate to="/settings" replace />
       ) : (
         <GovernanceForm />
       )}

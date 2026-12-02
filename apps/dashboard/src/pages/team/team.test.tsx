@@ -167,7 +167,7 @@ describe("team settings", () => {
     expect(screen.getByTestId("member-remove-teammate")).toBeInTheDocument();
   });
 
-  it("shows a read-only list to a plain member", () => {
+  it("shows the list without editing to a plain member", () => {
     renderTeam(
       organization({
         role: "DEVELOPER",
@@ -175,7 +175,7 @@ describe("team settings", () => {
       }),
     );
 
-    expect(screen.getByTestId("role-restricted")).toBeInTheDocument();
+    expect(screen.queryByTestId("role-restricted")).toBeNull();
     expect(screen.queryByTestId("team-invite")).toBeNull();
     expect(screen.queryByTestId("member-remove-teammate")).toBeNull();
     expect(screen.queryByText("Pending invitations")).toBeNull();
