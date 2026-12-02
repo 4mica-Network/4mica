@@ -1,4 +1,4 @@
-import { Button, Checkbox, Modal, Segmented } from "@4mica/ui";
+import { Button, Modal, Segmented, Switch } from "@4mica/ui";
 import { useAppDispatch, useAppSelector } from "@stores/hooks";
 import type { OrganizationRole } from "@stores/organization/type";
 import {
@@ -317,23 +317,17 @@ export function SsoConnectionModal({
           />
         </FieldRow>
 
-        <div className="pt-3">
-          <Checkbox
-            variant="square"
-            checked={draft.jitProvisioning}
-            onChange={(on) => set("jitProvisioning", on)}
+        <InlineFieldRow
+          title={t("security.sso.fields.jit")}
+          description={t("security.sso.fields.jitHint")}
+        >
+          <Switch
+            aria-label={t("security.sso.fields.jit")}
+            initialState={draft.jitProvisioning}
+            onToggle={(on) => set("jitProvisioning", on)}
             data-testid="sso-jit"
-          >
-            <span className="flex flex-col">
-              <span className="font-medium text-ink-strong text-sm">
-                {t("security.sso.fields.jit")}
-              </span>
-              <span className="text-ink-muted text-xs">
-                {t("security.sso.fields.jitHint")}
-              </span>
-            </span>
-          </Checkbox>
-        </div>
+          />
+        </InlineFieldRow>
       </div>
     </Modal>
   );

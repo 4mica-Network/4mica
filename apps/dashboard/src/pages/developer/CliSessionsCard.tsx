@@ -16,11 +16,11 @@ import { Plus, Terminal } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
+import { ListCard, ListItem } from "@/components/ListCard";
 import { RetryState } from "@/components/LoadFailure";
 import { SectionCard } from "@/components/layout";
 import { PageSpinner } from "@/components/PageSpinner";
 import { CreateCliTokenModal } from "./CreateCliTokenModal";
-import { ListCard, ListItem } from "./ListCard";
 
 function CliSessionRow({ session }: { session: CliSession }) {
   const { t } = useTranslation();

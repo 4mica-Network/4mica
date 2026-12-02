@@ -99,11 +99,12 @@ describe("audit streaming", () => {
 
   it("creates a stream and shows its secret with a verification snippet only once", () => {
     renderStreams(["audit.read", "security.manage"]);
+    fireEvent.click(screen.getByTestId("stream-create"));
 
-    fireEvent.change(screen.getByLabelText("Name"), {
+    fireEvent.change(screen.getByLabelText(/^Name/), {
       target: { value: "Splunk" },
     });
-    fireEvent.change(screen.getByLabelText("Endpoint URL"), {
+    fireEvent.change(screen.getByLabelText(/^Endpoint URL/), {
       target: { value: "https://splunk.example.com/hook" },
     });
     fireEvent.change(screen.getByLabelText("Action filters"), {
@@ -141,11 +142,12 @@ describe("audit streaming", () => {
 
   it("refuses a plain http endpoint", () => {
     renderStreams(["audit.read", "security.manage"]);
+    fireEvent.click(screen.getByTestId("stream-create"));
 
-    fireEvent.change(screen.getByLabelText("Name"), {
+    fireEvent.change(screen.getByLabelText(/^Name/), {
       target: { value: "Plain" },
     });
-    fireEvent.change(screen.getByLabelText("Endpoint URL"), {
+    fireEvent.change(screen.getByLabelText(/^Endpoint URL/), {
       target: { value: "http://plain.example.com" },
     });
     expect(screen.getByText("Use an https:// URL.")).toBeInTheDocument();

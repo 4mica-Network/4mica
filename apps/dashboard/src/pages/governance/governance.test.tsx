@@ -67,6 +67,15 @@ const renderGovernance = (
 };
 
 describe("governance settings", () => {
+  it("explains who is emailed when no recipient is chosen", () => {
+    renderGovernance("OWNER", ["finance.read", "governance.manage"]);
+
+    expect(
+      screen.getByTestId("governance-recipients-empty-empty-state"),
+    ).toHaveTextContent("Everyone who manages finance");
+    expect(screen.getByTestId("governance-recipients-add")).toBeInTheDocument();
+  });
+
   it("lets an owner change and save the rules", () => {
     renderGovernance("OWNER", ["finance.read", "governance.manage"]);
 
@@ -98,6 +107,7 @@ describe("governance settings", () => {
 
     expect(screen.getByTestId("governance-read-only")).toBeInTheDocument();
     expect(screen.queryByTestId("governance-save")).toBeNull();
+    expect(screen.queryByTestId("governance-recipients-add")).toBeNull();
     expect(screen.getByLabelText("Keep entries for (days)")).toBeDisabled();
   });
 

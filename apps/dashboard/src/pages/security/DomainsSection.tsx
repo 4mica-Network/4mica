@@ -1,10 +1,11 @@
-import { Button, Card, Checkbox, CopyButton, EmptyState, Tag } from "@4mica/ui";
+import { Button, EmptyState, Modal, Tag } from "@4mica/ui";
 import { useAppDispatch, useAppSelector } from "@stores/hooks";
 import {
   ORGANIZATION_ROLE,
   type OrganizationRole,
 } from "@stores/organization/type";
 import {
+  clearSecurityFailure,
   fetchSecurity,
   runSecurityOp,
   securityPendingKeys,
@@ -13,15 +14,18 @@ import {
   selectSecurityFailure,
 } from "@stores/security";
 import type { OrganizationDomain } from "@stores/security/type";
-import { formatDate } from "@utils/format";
-import { Globe, Trash2 } from "lucide-react";
-import { useState } from "react";
+import { Globe, Plus, Trash2 } from "lucide-react";
+import { type FormEvent, useEffect, useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ConfirmAction } from "@/components/ConfirmAction";
-import { Select, TextInput } from "@/components/form";
+import { FieldRow, Select, TextInput } from "@/components/form";
+import { ListCard, ListItem } from "@/components/ListCard";
 import { SectionCard } from "@/components/layout";
+import { PageSpinner } from "@/components/PageSpinner";
 import { Spinner } from "@/components/Spinner";
+import { useOnSuccess } from "@/hooks/useOnSuccess";
 import { ROLES } from "@/pages/team/roles";
+import { CopyValue, Inset, ToggleRow } from "./parts";
 
 export const AUTO_JOIN_ROLES = ROLES.filter(
   (role) => role !== ORGANIZATION_ROLE.OWNER,
@@ -33,17 +37,34 @@ const DOMAIN_PATTERN =
 export const isValidDomain = (value: string): boolean =>
   DOMAIN_PATTERN.test(value) && !/^[\d.]+$/.test(value);
 
-function RecordValue({ label, value }: { label: string; value: string }) {
+export function RoleSelect({
+  id,
+  label,
+  value,
+  disabled,
+  onChange,
+}: {
+  id: string;
+  label: string;
+  value: OrganizationRole;
+  disabled?: boolean;
+  onChange: (role: OrganizationRole) => void;
+}) {
   const { t } = useTranslation();
   return (
-    <div className="flex min-w-0 items-center gap-2">
-      <span className="w-12 shrink-0 text-ink-subtle text-xs">{label}</span>
-      <code className="min-w-0 flex-1 truncate rounded-md border border-overlay/15 bg-surface-deep px-2 py-1 font-mono text-ink-body text-xs">
-        {value}
-      </code>
-      <CopyButton
+    <div className="w-36">
+      <Select
+        id={id}
+        aria-label={label}
         value={value}
-        labels={{ copy: t("security.copy"), copied: t("security.copied") }}
+        disabled={disabled}
+        options={AUTO_JOIN_ROLES.map((role) => ({
+          value: role,
+          title: t(`organization.role.${role}`),
+        }))}
+        onChange={(role) =>
+          role !== value && onChange(role as OrganizationRole)
+        }
       />
     </div>
   );
@@ -77,37 +98,19 @@ function DomainRow({
   }) => dispatch(runSecurityOp({ op: "updateDomain", id: domain.id, data }));
 
   return (
-    <Card
-      className="flex flex-col gap-4"
+    <ListItem
       data-testid={`domain-row-${domain.id}`}
-    >
-      <div className="flex items-start justify-between gap-3">
-        <div className="min-w-0">
-          <div className="flex items-center gap-2">
-            <span className="truncate font-medium text-ink-strong text-sm">
-              {domain.domain}
-            </span>
-            <Tag size="sm" variant={domain.verified ? "success" : "warning"}>
-              {domain.verified
-                ? t("security.domains.verified")
-                : t("security.domains.unverified")}
-            </Tag>
-          </div>
-          <p className="mt-0.5 text-ink-subtle text-xs">
-            {domain.verified && domain.verifiedAt
-              ? t("security.domains.verifiedAt", {
-                  date: formatDate(domain.verifiedAt),
-                })
-              : domain.lastCheckedAt
-                ? t("security.domains.lastChecked", {
-                    date: formatDate(domain.lastCheckedAt),
-                  })
-                : t("security.domains.addedAt", {
-                    date: formatDate(domain.createdAt),
-                  })}
-          </p>
-        </div>
-        <div className="flex shrink-0 items-center gap-2">
+      title={domain.domain}
+      tag={
+        <Tag size="sm" variant={domain.verified ? "success" : "warning"}>
+          {domain.verified
+            ? t("security.domains.verified")
+            : t("security.domains.unverified")}
+        </Tag>
+      }
+      hint={domain.verified ? undefined : t("security.domains.recordHint")}
+      actions={
+        <>
           {(isUpdating || isDeleting) && (
             <Spinner size="sm" className="text-ink-subtle" />
           )}
@@ -151,33 +154,27 @@ function DomainRow({
               </Button>
             </ConfirmAction>
           )}
-        </div>
-      </div>
-
+        </>
+      }
+    >
       {!domain.verified && (
-        <div
-          className="flex flex-col gap-2 rounded-lg border border-overlay/10 bg-overlay/5 p-3"
-          data-testid={`domain-record-${domain.id}`}
-        >
-          <p className="text-ink-muted text-xs">
-            {t("security.domains.recordHint")}
-          </p>
-          <RecordValue
+        <Inset data-testid={`domain-record-${domain.id}`}>
+          <CopyValue
             label={t("security.domains.recordType")}
             value={domain.verificationRecord.type}
           />
-          <RecordValue
+          <CopyValue
             label={t("security.domains.recordName")}
             value={domain.verificationRecord.name}
           />
-          <RecordValue
+          <CopyValue
             label={t("security.domains.recordValue")}
             value={domain.verificationRecord.value}
           />
           {verifyFailure && (
             <div
               role="alert"
-              className="text-danger text-xs"
+              className="pt-1 text-danger text-xs"
               data-testid={`domain-verify-failure-${domain.id}`}
             >
               <p>{verifyFailure.message}</p>
@@ -188,46 +185,120 @@ function DomainRow({
               )}
             </div>
           )}
-        </div>
+        </Inset>
       )}
 
       {domain.verified && (
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <Checkbox
-            variant="square"
-            checked={domain.autoJoin}
-            disabled={!canManage || isUpdating}
-            onChange={(autoJoin) => update({ autoJoin })}
-            data-testid={`domain-autojoin-${domain.id}`}
-          >
-            <span className="flex flex-col">
-              <span className="font-medium text-ink-strong text-sm">
-                {t("security.domains.autoJoin")}
-              </span>
-              <span className="text-ink-muted text-xs">
-                {t("security.domains.autoJoinHint", { domain: domain.domain })}
-              </span>
-            </span>
-          </Checkbox>
-          <div className="w-40 shrink-0">
-            <Select
+        <ToggleRow
+          title={t("security.domains.autoJoin")}
+          description={t("security.domains.autoJoinHint", {
+            domain: domain.domain,
+          })}
+          checked={domain.autoJoin}
+          disabled={!canManage || isUpdating}
+          onToggle={(autoJoin) => update({ autoJoin })}
+          data-testid={`domain-autojoin-${domain.id}`}
+          extra={
+            <RoleSelect
               id={`domain-role-${domain.id}`}
-              aria-label={t("security.domains.autoJoinRole")}
+              label={t("security.domains.autoJoinRole")}
               value={domain.autoJoinRole}
               disabled={!canManage || isUpdating || !domain.autoJoin}
-              options={AUTO_JOIN_ROLES.map((role) => ({
-                value: role,
-                title: t(`organization.role.${role}`),
-              }))}
-              onChange={(role) =>
-                role !== domain.autoJoinRole &&
-                update({ autoJoinRole: role as OrganizationRole })
-              }
+              onChange={(autoJoinRole) => update({ autoJoinRole })}
             />
-          </div>
-        </div>
+          }
+        />
       )}
-    </Card>
+    </ListItem>
+  );
+}
+
+function AddDomainModal({
+  isOpen,
+  onClose,
+}: {
+  isOpen: boolean;
+  onClose: () => void;
+}) {
+  const { t } = useTranslation();
+  const dispatch = useAppDispatch();
+  const formId = useId();
+  const key = securityPendingKeys.op("createDomain");
+  const isAdding = useAppSelector(selectIsSecurityPending(key));
+  const failure = useAppSelector(selectSecurityFailure(key));
+  const [value, setValue] = useState("");
+  const candidate = value.trim().toLowerCase();
+  const invalid = candidate !== "" && !isValidDomain(candidate);
+
+  useEffect(() => {
+    if (isOpen) {
+      setValue("");
+      dispatch(clearSecurityFailure());
+    }
+  }, [isOpen, dispatch]);
+
+  useOnSuccess(isAdding, failure !== null, onClose);
+
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    if (!candidate || invalid || isAdding) {
+      return;
+    }
+    dispatch(runSecurityOp({ op: "createDomain", domain: candidate }));
+  };
+
+  return (
+    <Modal
+      closeLabel={t("modal.close")}
+      isOpen={isOpen}
+      onClose={onClose}
+      title={t("security.domains.add")}
+      description={t("security.domains.addDescription")}
+      size="md"
+      data-testid="security-domain-modal"
+      footer={
+        <div className="flex w-full items-center justify-end gap-2">
+          <Button
+            intent="ghost"
+            size="sm"
+            onClick={onClose}
+            disabled={isAdding}
+          >
+            {t("confirm.cancel")}
+          </Button>
+          <Button
+            type="submit"
+            form={formId}
+            intent="invert"
+            size="sm"
+            className="btn-no-lift min-w-24 text-sm"
+            loading={isAdding}
+            disabled={!candidate || invalid}
+            data-testid="security-domain-add"
+          >
+            {t("security.domains.add")}
+          </Button>
+        </div>
+      }
+    >
+      <form id={formId} onSubmit={submit} noValidate>
+        <FieldRow
+          title={t("security.domains.inputLabel")}
+          htmlFor="security-domain-input"
+          required
+        >
+          <TextInput
+            id="security-domain-input"
+            placeholder={t("security.domains.placeholder")}
+            value={value}
+            autoFocus
+            format="lowercase"
+            error={invalid ? t("security.domains.invalid") : undefined}
+            onChange={setValue}
+          />
+        </FieldRow>
+      </form>
+    </Modal>
   );
 }
 
@@ -235,62 +306,32 @@ export function DomainsSection({ canManage }: { canManage: boolean }) {
   const { t } = useTranslation();
   const dispatch = useAppDispatch();
   const domains = useAppSelector(selectSecurityCollection("domains"));
-  const isAdding = useAppSelector(
-    selectIsSecurityPending(securityPendingKeys.op("createDomain")),
-  );
-  const [value, setValue] = useState("");
-  const candidate = value.trim().toLowerCase();
-  const invalid = candidate !== "" && !isValidDomain(candidate);
-
-  const add = () => {
-    if (!candidate || invalid || isAdding) {
-      return;
-    }
-    dispatch(runSecurityOp({ op: "createDomain", domain: candidate }));
-    setValue("");
-  };
+  const [adding, setAdding] = useState(false);
 
   return (
     <SectionCard
       title={t("security.domains.title")}
       description={t("security.domains.description")}
       data-testid="security-domains"
-    >
-      {canManage && (
-        <form
-          className="flex flex-col gap-3 sm:flex-row sm:items-start"
-          onSubmit={(event) => {
-            event.preventDefault();
-            add();
-          }}
-        >
-          <div className="flex-1">
-            <TextInput
-              id="security-domain-input"
-              aria-label={t("security.domains.inputLabel")}
-              placeholder={t("security.domains.placeholder")}
-              value={value}
-              format="lowercase"
-              error={invalid ? t("security.domains.invalid") : undefined}
-              onChange={setValue}
-            />
-          </div>
+      action={
+        canManage && (
           <Button
-            type="submit"
+            type="button"
             size="sm"
             intent="invert"
-            className="btn-no-lift min-w-28 shrink-0 py-2.5"
-            loading={isAdding}
-            disabled={!candidate || invalid}
-            data-testid="security-domain-add"
+            className="btn-no-lift"
+            icon={<Plus aria-hidden="true" className="h-4 w-4" />}
+            onClick={() => setAdding(true)}
+            data-testid="security-domain-new"
           >
             {t("security.domains.add")}
           </Button>
-        </form>
-      )}
-
+        )
+      }
+    >
       {domains.status === "failed" ? (
         <EmptyState
+          variant="plain"
           size="sm"
           title={t("security.loadFailed")}
           description={domains.error ?? undefined}
@@ -300,20 +341,25 @@ export function DomainsSection({ canManage }: { canManage: boolean }) {
           }}
         />
       ) : domains.status !== "loaded" ? (
-        <Spinner size="sm" className="text-ink-subtle" />
+        <PageSpinner />
       ) : domains.items.length === 0 ? (
         <EmptyState
-          variant="dashed"
+          variant="plain"
           size="sm"
           icon={<Globe className="h-5 w-5" />}
           title={t("security.domains.empty")}
+          description={t("security.domains.emptyDescription")}
           data-testid="security-domains-empty"
         />
       ) : (
-        domains.items.map((domain) => (
-          <DomainRow key={domain.id} domain={domain} canManage={canManage} />
-        ))
+        <ListCard data-testid="security-domains-list">
+          {domains.items.map((domain) => (
+            <DomainRow key={domain.id} domain={domain} canManage={canManage} />
+          ))}
+        </ListCard>
       )}
+
+      <AddDomainModal isOpen={adding} onClose={() => setAdding(false)} />
     </SectionCard>
   );
 }

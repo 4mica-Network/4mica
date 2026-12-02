@@ -17,11 +17,11 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { IpAllowlistEditor } from "@/components/IpAllowlistField/IpAllowlistEditor";
+import { ListCard, ListItem } from "@/components/ListCard";
 import { SectionCard } from "@/components/layout";
 import { ProjectRestricted } from "@/components/Project/ProjectRestricted";
 import { RowActionsMenu } from "@/components/RowActionsMenu";
 import { CreateApiKeyModal } from "./CreateApiKeyModal";
-import { ListCard, ListItem } from "./ListCard";
 
 type Confirming = "revoke" | "delete" | null;
 

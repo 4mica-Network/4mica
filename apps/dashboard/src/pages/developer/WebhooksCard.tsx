@@ -23,11 +23,11 @@ import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { ComboBox, FieldRow } from "@/components/form";
+import { ListCard, ListItem } from "@/components/ListCard";
 import { SectionCard } from "@/components/layout";
 import { ProjectRestricted } from "@/components/Project/ProjectRestricted";
 import { RowActionsMenu } from "@/components/RowActionsMenu";
 import { CreateWebhookModal } from "./CreateWebhookModal";
-import { ListCard, ListItem } from "./ListCard";
 
 type Open = "events" | "rotate" | "delete" | null;
 

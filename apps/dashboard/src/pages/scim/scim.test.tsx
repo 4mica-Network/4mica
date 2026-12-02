@@ -87,7 +87,8 @@ describe("SCIM provisioning", () => {
   it("shows a new token and the SCIM base URL once, then forgets them", () => {
     renderScim(["security.manage"]);
 
-    fireEvent.change(screen.getByLabelText("Token name"), {
+    fireEvent.click(screen.getByTestId("scim-token-new"));
+    fireEvent.change(screen.getByLabelText(/Token name/), {
       target: { value: "Okta" },
     });
     fireEvent.click(screen.getByTestId("scim-token-create"));

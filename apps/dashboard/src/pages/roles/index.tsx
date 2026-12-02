@@ -1,4 +1,4 @@
-import { Button, Card, EmptyState, Tag } from "@4mica/ui";
+import { Button, EmptyState, Tag } from "@4mica/ui";
 import { useAppDispatch, useAppSelector } from "@stores/hooks";
 import {
   selectActiveOrganization,
@@ -18,7 +18,8 @@ import { Pencil, Plus, ShieldPlus, Trash2, TriangleAlert } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
-import { SettingsSection } from "@/components/layout";
+import { ListCard, ListItem } from "@/components/ListCard";
+import { SectionCard } from "@/components/layout";
 import { PageSpinner } from "@/components/PageSpinner";
 import { ReadOnlyNotice, Unavailable } from "@/components/SecurityNotice";
 import { SettingsPage } from "@/components/SettingsPage";
@@ -41,65 +42,53 @@ function RoleRow({
   );
 
   return (
-    <Card
-      className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between"
+    <ListItem
       data-testid={`role-row-${role.id}`}
-    >
-      <div className="min-w-0">
-        <span className="truncate font-medium text-ink-strong text-sm">
-          {role.name}
-        </span>
-        {role.description && (
-          <p className="mt-0.5 text-ink-muted text-xs">{role.description}</p>
-        )}
-        <div className="mt-2 flex flex-wrap items-center gap-1.5">
-          <Tag size="sm" variant="neutral">
-            {t("security.roles.permissionCount", {
-              count: role.permissions.length,
-            })}
-          </Tag>
-          <Tag size="sm" variant="neutral">
-            {t("security.roles.projectRoleTag", {
-              role: t(`security.projectRole.${role.projectRole}`),
-            })}
-          </Tag>
-          <Tag
-            size="sm"
-            variant="default"
-            data-testid={`role-members-${role.id}`}
-          >
-            {t("security.roles.memberCount", { count: role.memberCount })}
-          </Tag>
-        </div>
-      </div>
-      {canManage && (
-        <div className="flex shrink-0 items-center gap-1">
-          <Button
-            type="button"
-            size="sm"
-            intent="ghost"
-            className="btn-no-lift px-2"
-            aria-label={t("security.roles.edit", { name: role.name })}
-            onClick={onEdit}
-            data-testid={`role-edit-${role.id}`}
-          >
-            <Pencil aria-hidden="true" className="h-4 w-4" />
-          </Button>
-          <Button
-            type="button"
-            size="sm"
-            intent="ghost"
-            className="btn-no-lift px-2"
-            aria-label={t("security.roles.delete", { name: role.name })}
-            loading={isDeleting}
-            onClick={onDelete}
-            data-testid={`role-delete-${role.id}`}
-          >
-            <Trash2 aria-hidden="true" className="h-4 w-4" />
-          </Button>
-        </div>
-      )}
-    </Card>
+      title={role.name}
+      tag={
+        <Tag
+          size="sm"
+          variant="neutral"
+          data-testid={`role-members-${role.id}`}
+        >
+          {t("security.roles.memberCount", { count: role.memberCount })}
+        </Tag>
+      }
+      hint={`${t("security.roles.permissionCount", {
+        count: role.permissions.length,
+      })} · ${t("security.roles.projectRoleTag", {
+        role: t(`security.projectRole.${role.projectRole}`),
+      })}`}
+      actions={
+        canManage && (
+          <>
+            <Button
+              type="button"
+              size="sm"
+              intent="ghost"
+              className="btn-no-lift px-2"
+              aria-label={t("security.roles.edit", { name: role.name })}
+              onClick={onEdit}
+              data-testid={`role-edit-${role.id}`}
+            >
+              <Pencil aria-hidden="true" className="h-4 w-4" />
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              intent="ghost"
+              className="btn-no-lift px-2"
+              aria-label={t("security.roles.delete", { name: role.name })}
+              loading={isDeleting}
+              onClick={onDelete}
+              data-testid={`role-delete-${role.id}`}
+            >
+              <Trash2 aria-hidden="true" className="h-4 w-4" />
+            </Button>
+          </>
+        )
+      }
+    />
   );
 }
 
@@ -117,24 +106,6 @@ function Roles() {
     dispatch(fetchSecurity("roles"));
   }, [dispatch]);
 
-  if (roles.status === "failed" && roles.items.length === 0) {
-    return (
-      <EmptyState
-        icon={<TriangleAlert className="h-5 w-5" />}
-        title={t("security.loadFailed")}
-        description={roles.error ?? undefined}
-        action={{
-          label: t("security.retry"),
-          onClick: () => dispatch(fetchSecurity("roles")),
-        }}
-        data-testid="roles-error"
-      />
-    );
-  }
-  if (roles.status !== "loaded" && roles.status !== "failed") {
-    return <PageSpinner />;
-  }
-
   return (
     <>
       {!canManage && (
@@ -143,7 +114,7 @@ function Roles() {
           testId="roles-read-only"
         />
       )}
-      <SettingsSection
+      <SectionCard
         title={t("security.roles.title")}
         description={t("security.roles.description")}
         action={
@@ -162,9 +133,24 @@ function Roles() {
           )
         }
       >
-        {roles.items.length === 0 ? (
+        {roles.status === "failed" && roles.items.length === 0 ? (
           <EmptyState
-            variant="dashed"
+            variant="plain"
+            size="sm"
+            icon={<TriangleAlert className="h-5 w-5" />}
+            title={t("security.loadFailed")}
+            description={roles.error ?? undefined}
+            action={{
+              label: t("security.retry"),
+              onClick: () => dispatch(fetchSecurity("roles")),
+            }}
+            data-testid="roles-error"
+          />
+        ) : roles.status !== "loaded" && roles.status !== "failed" ? (
+          <PageSpinner />
+        ) : roles.items.length === 0 ? (
+          <EmptyState
+            variant="plain"
             size="sm"
             icon={<ShieldPlus className="h-5 w-5" />}
             title={t("security.roles.empty")}
@@ -172,17 +158,19 @@ function Roles() {
             data-testid="roles-empty"
           />
         ) : (
-          roles.items.map((role) => (
-            <RoleRow
-              key={role.id}
-              role={role}
-              canManage={canManage}
-              onEdit={() => setEditing(role)}
-              onDelete={() => setDeleting(role)}
-            />
-          ))
+          <ListCard data-testid="roles-list">
+            {roles.items.map((role) => (
+              <RoleRow
+                key={role.id}
+                role={role}
+                canManage={canManage}
+                onEdit={() => setEditing(role)}
+                onDelete={() => setDeleting(role)}
+              />
+            ))}
+          </ListCard>
         )}
-      </SettingsSection>
+      </SectionCard>
 
       <RoleFormModal
         isOpen={creating || editing !== null}

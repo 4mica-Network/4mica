@@ -1,6 +1,5 @@
-import { Button, Card, Checkbox, CopyButton, EmptyState, Tag } from "@4mica/ui";
+import { Button, EmptyState, Tag } from "@4mica/ui";
 import { useAppDispatch, useAppSelector } from "@stores/hooks";
-import type { OrganizationRole } from "@stores/organization/type";
 import {
   fetchSecurity,
   runSecurityOp,
@@ -9,34 +8,19 @@ import {
   selectSecurityCollection,
 } from "@stores/security";
 import type { SsoConnection, SsoConnectionUpdate } from "@stores/security/type";
-import { KeyRound, Plus, Trash2 } from "lucide-react";
+import { Globe, KeyRound, Lock, Plus, Trash2 } from "lucide-react";
 import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ConfirmAction } from "@/components/ConfirmAction";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
-import { Select } from "@/components/form";
+import { Disclosure } from "@/components/Disclosure";
+import { ListCard, ListItem } from "@/components/ListCard";
 import { SectionCard } from "@/components/layout";
+import { PageSpinner } from "@/components/PageSpinner";
 import { Spinner } from "@/components/Spinner";
-import { AUTO_JOIN_ROLES } from "./DomainsSection";
+import { RoleSelect } from "./DomainsSection";
+import { CopyValue, Inset, ToggleRow } from "./parts";
 import { SsoConnectionModal } from "./SsoConnectionModal";
-
-function SpValue({ label, value }: { label: string; value: string }) {
-  const { t } = useTranslation();
-  return (
-    <div className="flex min-w-0 flex-col gap-1 sm:flex-row sm:items-center sm:gap-2">
-      <span className="w-28 shrink-0 text-ink-subtle text-xs">{label}</span>
-      <div className="flex min-w-0 flex-1 items-center gap-2">
-        <code className="min-w-0 flex-1 truncate rounded-md border border-overlay/15 bg-surface-deep px-2 py-1 font-mono text-ink-body text-xs">
-          {value}
-        </code>
-        <CopyButton
-          value={value}
-          labels={{ copy: t("security.copy"), copied: t("security.copied") }}
-        />
-      </div>
-    </div>
-  );
-}
 
 function ConnectionRow({ connection }: { connection: SsoConnection }) {
   const { t } = useTranslation();
@@ -54,38 +38,31 @@ function ConnectionRow({ connection }: { connection: SsoConnection }) {
     dispatch(runSecurityOp({ op: "updateSso", id: connection.id, data }));
 
   return (
-    <Card
-      className="flex flex-col gap-4"
+    <ListItem
       data-testid={`sso-row-${connection.id}`}
-    >
-      <div className="flex items-start justify-between gap-3">
-        <div className="min-w-0">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="truncate font-medium text-ink-strong text-sm">
-              {connection.name}
-            </span>
-            <Tag size="sm" variant={connection.active ? "success" : "neutral"}>
-              {connection.active
-                ? t("security.sso.active")
-                : t("security.sso.inactive")}
+      title={connection.name}
+      tag={
+        <>
+          <Tag size="sm" variant={connection.active ? "success" : "neutral"}>
+            {connection.active
+              ? t("security.sso.active")
+              : t("security.sso.inactive")}
+          </Tag>
+          {connection.enforced && (
+            <Tag size="sm" variant="warning">
+              {t("security.sso.enforced")}
             </Tag>
-            {connection.enforced && (
-              <Tag size="sm" variant="warning">
-                {t("security.sso.enforced")}
-              </Tag>
-            )}
-          </div>
-          <p className="mt-0.5 text-ink-muted text-xs">
-            {t(`security.sso.provider.${connection.provider}.title`)} ·{" "}
-            {connection.domain}
-          </p>
-        </div>
-        <div className="flex shrink-0 items-center gap-2">
+          )}
+        </>
+      }
+      hint={`${t(`security.sso.provider.${connection.provider}.title`)} · ${connection.domain}`}
+      actions={
+        <>
           {busy && <Spinner size="sm" className="text-ink-subtle" />}
           <Button
             type="button"
             size="sm"
-            intent={connection.active ? "soft" : "invert"}
+            intent={connection.active ? "ghost" : "invert"}
             className="btn-no-lift"
             disabled={busy}
             onClick={() =>
@@ -120,86 +97,66 @@ function ConnectionRow({ connection }: { connection: SsoConnection }) {
               <Trash2 aria-hidden="true" className="h-4 w-4" />
             </Button>
           </ConfirmAction>
-        </div>
-      </div>
-
-      {connection.serviceProvider && (
-        <div
-          className="flex flex-col gap-2 rounded-lg border border-overlay/10 bg-overlay/5 p-3"
-          data-testid={`sso-sp-${connection.id}`}
-        >
-          <p className="text-ink-muted text-xs">{t("security.sso.spHint")}</p>
-          <SpValue
-            label={t("security.sso.acsUrl")}
-            value={connection.serviceProvider.acsUrl}
-          />
-          <SpValue
-            label={t("security.sso.entityId")}
-            value={connection.serviceProvider.entityId}
-          />
-          <SpValue
-            label={t("security.sso.metadataUrl")}
-            value={connection.serviceProvider.metadataUrl}
-          />
-        </div>
-      )}
-
-      <div className="flex flex-col gap-3">
-        <Checkbox
-          variant="square"
+        </>
+      }
+    >
+      <div className="flex flex-col gap-4">
+        <ToggleRow
+          key={`${connection.enforced}-${confirmEnforce}`}
+          title={t("security.sso.enforce")}
+          description={
+            connection.active
+              ? t("security.sso.enforceHint", { domain: connection.domain })
+              : t("security.sso.enforceNeedsActive")
+          }
           checked={connection.enforced}
           disabled={busy || !connection.active}
-          onChange={(on) =>
+          onToggle={(on) =>
             on ? setConfirmEnforce(true) : update({ enforced: false })
           }
           data-testid={`sso-enforce-${connection.id}`}
-        >
-          <span className="flex flex-col">
-            <span className="font-medium text-ink-strong text-sm">
-              {t("security.sso.enforce")}
-            </span>
-            <span className="text-ink-muted text-xs">
-              {connection.active
-                ? t("security.sso.enforceHint", { domain: connection.domain })
-                : t("security.sso.enforceNeedsActive")}
-            </span>
-          </span>
-        </Checkbox>
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <Checkbox
-            variant="square"
-            checked={connection.jitProvisioning}
-            disabled={busy}
-            onChange={(jitProvisioning) => update({ jitProvisioning })}
-            data-testid={`sso-jit-${connection.id}`}
-          >
-            <span className="flex flex-col">
-              <span className="font-medium text-ink-strong text-sm">
-                {t("security.sso.fields.jit")}
-              </span>
-              <span className="text-ink-muted text-xs">
-                {t("security.sso.fields.jitHint")}
-              </span>
-            </span>
-          </Checkbox>
-          <div className="w-40 shrink-0">
-            <Select
+        />
+        <ToggleRow
+          title={t("security.sso.fields.jit")}
+          description={t("security.sso.fields.jitHint")}
+          checked={connection.jitProvisioning}
+          disabled={busy}
+          onToggle={(jitProvisioning) => update({ jitProvisioning })}
+          data-testid={`sso-jit-${connection.id}`}
+          extra={
+            <RoleSelect
               id={`sso-role-${connection.id}`}
-              aria-label={t("security.sso.fields.defaultRole")}
+              label={t("security.sso.fields.defaultRole")}
               value={connection.defaultRole}
               disabled={busy}
-              options={AUTO_JOIN_ROLES.map((role) => ({
-                value: role,
-                title: t(`organization.role.${role}`),
-              }))}
-              onChange={(role) =>
-                role !== connection.defaultRole &&
-                update({ defaultRole: role as OrganizationRole })
-              }
+              onChange={(defaultRole) => update({ defaultRole })}
             />
-          </div>
-        </div>
+          }
+        />
       </div>
+
+      {connection.serviceProvider && (
+        <Disclosure
+          label={t("security.sso.spTitle")}
+          defaultOpen={!connection.active}
+        >
+          <Inset data-testid={`sso-sp-${connection.id}`}>
+            <p className="text-ink-muted text-xs">{t("security.sso.spHint")}</p>
+            <CopyValue
+              label={t("security.sso.acsUrl")}
+              value={connection.serviceProvider.acsUrl}
+            />
+            <CopyValue
+              label={t("security.sso.entityId")}
+              value={connection.serviceProvider.entityId}
+            />
+            <CopyValue
+              label={t("security.sso.metadataUrl")}
+              value={connection.serviceProvider.metadataUrl}
+            />
+          </Inset>
+        </Disclosure>
+      )}
 
       <ConfirmDialog
         isOpen={confirmEnforce}
@@ -218,7 +175,7 @@ function ConnectionRow({ connection }: { connection: SsoConnection }) {
           {t("security.sso.enforceBodyNote")}
         </p>
       </ConfirmDialog>
-    </Card>
+    </ListItem>
   );
 }
 
@@ -240,9 +197,13 @@ export function SsoSection({ canManage }: { canManage: boolean }) {
         description={t("security.sso.description")}
         data-testid="security-sso"
       >
-        <p className="text-ink-muted text-sm" data-testid="sso-owner-only">
-          {t("security.sso.ownerOnly")}
-        </p>
+        <EmptyState
+          variant="plain"
+          size="sm"
+          icon={<Lock className="h-5 w-5" />}
+          title={t("security.sso.ownerOnly")}
+          data-testid="sso-owner-only"
+        />
       </SectionCard>
     );
   }
@@ -267,14 +228,9 @@ export function SsoSection({ canManage }: { canManage: boolean }) {
         </Button>
       }
     >
-      {verified.length === 0 && (
-        <p className="text-ink-muted text-sm" data-testid="sso-needs-domain">
-          {t("security.sso.needsDomain")}
-        </p>
-      )}
-
       {connections.status === "failed" ? (
         <EmptyState
+          variant="plain"
           size="sm"
           title={t("security.loadFailed")}
           description={connections.error ?? undefined}
@@ -284,19 +240,33 @@ export function SsoSection({ canManage }: { canManage: boolean }) {
           }}
         />
       ) : connections.status !== "loaded" ? (
-        <Spinner size="sm" className="text-ink-subtle" />
+        <PageSpinner />
       ) : connections.items.length === 0 ? (
-        <EmptyState
-          variant="dashed"
-          size="sm"
-          icon={<KeyRound className="h-5 w-5" />}
-          title={t("security.sso.empty")}
-          data-testid="sso-empty"
-        />
+        verified.length === 0 ? (
+          <EmptyState
+            variant="plain"
+            size="sm"
+            icon={<Globe className="h-5 w-5" />}
+            title={t("security.sso.needsDomain")}
+            description={t("security.sso.needsDomainDescription")}
+            data-testid="sso-needs-domain"
+          />
+        ) : (
+          <EmptyState
+            variant="plain"
+            size="sm"
+            icon={<KeyRound className="h-5 w-5" />}
+            title={t("security.sso.empty")}
+            description={t("security.sso.emptyDescription")}
+            data-testid="sso-empty"
+          />
+        )
       ) : (
-        connections.items.map((connection) => (
-          <ConnectionRow key={connection.id} connection={connection} />
-        ))
+        <ListCard data-testid="sso-list">
+          {connections.items.map((connection) => (
+            <ConnectionRow key={connection.id} connection={connection} />
+          ))}
+        </ListCard>
       )}
 
       <SsoConnectionModal

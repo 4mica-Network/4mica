@@ -179,6 +179,7 @@ describe("security settings", () => {
   it("lists the service-provider values to copy into the IdP", () => {
     renderSecurity(OWNER);
 
+    fireEvent.click(screen.getByRole("button", { name: "Setup values" }));
     const sp = screen.getByTestId("sso-sp-sso_1");
     expect(sp).toHaveTextContent("https://clerk.example/acs");
     expect(sp).toHaveTextContent("https://clerk.example/entity");
@@ -188,7 +189,7 @@ describe("security settings", () => {
   it("explains what enforcing SSO does before turning it on", () => {
     renderSecurity(OWNER);
 
-    fireEvent.click(screen.getByTestId("sso-enforce-sso_1-checkbox"));
+    fireEvent.click(screen.getByTestId("sso-enforce-sso_1-switch"));
     expect(
       dispatched.some(
         (action) => action.type === securityActionTypes.SECURITY_OP_REQUESTED,
@@ -263,7 +264,9 @@ describe("security settings", () => {
     renderSecurity(["members.manage", "compliance.read"]);
 
     expect(screen.getByTestId("security-read-only")).toBeInTheDocument();
-    expect(screen.getByTestId("sso-owner-only")).toBeInTheDocument();
+    expect(
+      screen.getByTestId("sso-owner-only-empty-state"),
+    ).toBeInTheDocument();
     expect(screen.queryByTestId("domain-verify-dom_1")).toBeNull();
   });
 

@@ -1,5 +1,4 @@
-import { Button, Card, EmptyState, Tag } from "@4mica/ui";
-import { SCIM_BASE_URL } from "@api/security";
+import { Button, EmptyState, Tag } from "@4mica/ui";
 import { useAppDispatch, useAppSelector } from "@stores/hooks";
 import {
   selectActiveOrganization,
@@ -24,18 +23,19 @@ import type {
   ScimToken,
 } from "@stores/security/type";
 import { formatDate } from "@utils/format";
-import { KeySquare, UsersRound } from "lucide-react";
+import { KeySquare, Plus, UsersRound } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ConfirmAction } from "@/components/ConfirmAction";
-import { Cell, Table } from "@/components/Finance/Table";
 import { Select, TextInput } from "@/components/form";
-import { SettingsSection } from "@/components/layout";
+import { ListCard, ListItem } from "@/components/ListCard";
+import { SectionCard } from "@/components/layout";
+import { PageSpinner } from "@/components/PageSpinner";
 import { OneTimeSecret, Unavailable } from "@/components/SecurityNotice";
 import { SettingsPage } from "@/components/SettingsPage";
-import { Spinner } from "@/components/Spinner";
 import { useEphemeralSecret } from "@/hooks/useEphemeralSecret";
 import { ROLES } from "@/pages/team/roles";
+import { CreateScimTokenModal } from "./CreateScimTokenModal";
 
 const NONE = "none";
 const CUSTOM = "custom:";
@@ -63,80 +63,71 @@ function TokenRow({ token }: { token: ScimToken }) {
   );
 
   return (
-    <Card
-      className="flex items-center justify-between gap-3"
+    <ListItem
       data-testid={`scim-token-${token.id}`}
-    >
-      <div className="min-w-0">
-        <div className="flex items-center gap-2">
-          <span className="truncate font-medium text-ink-strong text-sm">
-            {token.name}
-          </span>
-          {token.revokedAt && (
-            <Tag size="sm" variant="error">
-              {t("security.scim.revoked")}
-            </Tag>
-          )}
-        </div>
-        <p className="mt-0.5 font-mono text-ink-muted text-xs">
-          {token.prefix}…
-        </p>
-        <p className="mt-0.5 text-ink-subtle text-xs">
-          {t("security.scim.tokenMeta", {
-            created: formatDate(token.createdAt),
-            used: formatDate(token.lastUsedAt),
-          })}
-        </p>
-      </div>
-      {!token.revokedAt && (
-        <ConfirmAction
-          title={t("security.scim.revokeTitle", { name: token.name })}
-          description={t("security.scim.revokeBody")}
-          confirmLabel={t("security.scim.revoke")}
-          onConfirm={() =>
-            dispatch(runSecurityOp({ op: "revokeScimToken", id: token.id }))
-          }
-        >
-          <Button
-            type="button"
-            size="sm"
-            intent="soft"
-            loading={isRevoking}
-            data-testid={`scim-token-revoke-${token.id}`}
+      title={token.name}
+      tag={
+        token.revokedAt && (
+          <Tag size="sm" variant="error">
+            {t("security.scim.revoked")}
+          </Tag>
+        )
+      }
+      hint={t("security.scim.tokenMeta", {
+        created: formatDate(token.createdAt),
+        used: formatDate(token.lastUsedAt),
+      })}
+      actions={
+        !token.revokedAt && (
+          <ConfirmAction
+            title={t("security.scim.revokeTitle", { name: token.name })}
+            description={t("security.scim.revokeBody")}
+            confirmLabel={t("security.scim.revoke")}
+            onConfirm={() =>
+              dispatch(runSecurityOp({ op: "revokeScimToken", id: token.id }))
+            }
           >
-            {t("security.scim.revoke")}
-          </Button>
-        </ConfirmAction>
-      )}
-    </Card>
+            <Button
+              type="button"
+              size="sm"
+              intent="ghost"
+              className="btn-no-lift"
+              loading={isRevoking}
+              data-testid={`scim-token-revoke-${token.id}`}
+            >
+              {t("security.scim.revoke")}
+            </Button>
+          </ConfirmAction>
+        )
+      }
+    />
   );
 }
 
 function Tokens() {
   const { t } = useTranslation();
-  const dispatch = useAppDispatch();
   const tokens = useAppSelector(selectSecurityCollection("scimTokens"));
-  const isCreating = useAppSelector(
-    selectIsSecurityPending(securityPendingKeys.op("createScimToken")),
-  );
   const { secret, reveal, clear } =
     useEphemeralSecret<RevealedSecuritySecret>();
-  const [name, setName] = useState("");
-
-  const create = () => {
-    if (!name.trim() || isCreating) {
-      return;
-    }
-    dispatch(
-      runSecurityOp({ op: "createScimToken", name: name.trim() }, reveal),
-    );
-    setName("");
-  };
+  const [creating, setCreating] = useState(false);
 
   return (
-    <SettingsSection
+    <SectionCard
       title={t("security.scim.tokensTitle")}
       description={t("security.scim.tokensDescription")}
+      action={
+        <Button
+          type="button"
+          intent="invert"
+          size="sm"
+          className="btn-no-lift"
+          icon={<Plus aria-hidden="true" className="h-4 w-4" />}
+          onClick={() => setCreating(true)}
+          data-testid="scim-token-new"
+        >
+          {t("security.scim.newToken")}
+        </Button>
+      }
     >
       {secret?.kind === "scimToken" && (
         <OneTimeSecret
@@ -150,55 +141,30 @@ function Tokens() {
         />
       )}
 
-      <Card>
-        <form
-          className="flex flex-col gap-3 sm:flex-row sm:items-start"
-          onSubmit={(event) => {
-            event.preventDefault();
-            create();
-          }}
-        >
-          <div className="flex-1">
-            <TextInput
-              id="scim-token-name"
-              aria-label={t("security.scim.tokenName")}
-              placeholder={t("security.scim.tokenPlaceholder")}
-              value={name}
-              maxLength={120}
-              onChange={setName}
-            />
-          </div>
-          <Button
-            type="submit"
-            size="sm"
-            intent="invert"
-            className="btn-no-lift min-w-28 shrink-0 py-2.5"
-            loading={isCreating}
-            disabled={!name.trim()}
-            data-testid="scim-token-create"
-          >
-            {t("security.scim.createToken")}
-          </Button>
-        </form>
-        <p className="mt-3 text-ink-muted text-xs">
-          {t("security.scim.baseUrlHint", { url: SCIM_BASE_URL })}
-        </p>
-      </Card>
-
       {tokens.status !== "loaded" ? (
-        <Spinner size="sm" className="text-ink-subtle" />
+        <PageSpinner />
       ) : tokens.items.length === 0 ? (
         <EmptyState
-          variant="dashed"
+          variant="plain"
           size="sm"
           icon={<KeySquare className="h-5 w-5" />}
           title={t("security.scim.tokensEmpty")}
           data-testid="scim-tokens-empty"
         />
       ) : (
-        tokens.items.map((token) => <TokenRow key={token.id} token={token} />)
+        <ListCard data-testid="scim-tokens">
+          {tokens.items.map((token) => (
+            <TokenRow key={token.id} token={token} />
+          ))}
+        </ListCard>
       )}
-    </SettingsSection>
+
+      <CreateScimTokenModal
+        isOpen={creating}
+        onClose={() => setCreating(false)}
+        onReveal={reveal}
+      />
+    </SectionCard>
   );
 }
 
@@ -240,35 +206,47 @@ function GroupRow({
   ];
 
   return (
-    <tr data-testid={`scim-group-${group.id}`}>
-      <Cell>
-        <span className="font-medium text-ink-strong">{group.displayName}</span>
-      </Cell>
-      <Cell>{group.memberCount}</Cell>
-      <Cell className="min-w-44">
-        <Select
-          id={`scim-group-role-${group.id}`}
-          aria-label={t("security.scim.mapping", { name: group.displayName })}
-          value={value}
-          options={options}
-          onChange={setValue}
-        />
-      </Cell>
-      <Cell className="w-28">
-        <TextInput
-          id={`scim-group-priority-${group.id}`}
-          aria-label={t("security.scim.priority")}
-          inputMode="numeric"
-          value={priority}
-          error={priorityValid ? undefined : t("security.scim.priorityInvalid")}
-          onChange={setPriority}
-        />
-      </Cell>
-      <Cell align="right">
+    <div
+      className="flex flex-col gap-3 px-4 py-3 sm:flex-row sm:items-start sm:justify-between"
+      data-testid={`scim-group-${group.id}`}
+    >
+      <div className="min-w-0 sm:pt-2">
+        <p className="truncate font-medium text-ink-strong text-sm">
+          {group.displayName}
+        </p>
+        <p className="mt-0.5 text-ink-muted text-xs">
+          {t("security.roles.memberCount", { count: group.memberCount })}
+        </p>
+      </div>
+      <div className="flex shrink-0 items-start gap-2">
+        <div className="w-44">
+          <Select
+            id={`scim-group-role-${group.id}`}
+            aria-label={t("security.scim.mapping", {
+              name: group.displayName,
+            })}
+            value={value}
+            options={options}
+            onChange={setValue}
+          />
+        </div>
+        <div className="w-20">
+          <TextInput
+            id={`scim-group-priority-${group.id}`}
+            aria-label={t("security.scim.priority")}
+            inputMode="numeric"
+            value={priority}
+            error={
+              priorityValid ? undefined : t("security.scim.priorityInvalid")
+            }
+            onChange={setPriority}
+          />
+        </div>
         <Button
           type="button"
           size="sm"
-          intent="soft"
+          intent="invert"
+          className="btn-no-lift py-2.5"
           loading={isSaving}
           disabled={!dirty || !priorityValid}
           onClick={() =>
@@ -287,8 +265,8 @@ function GroupRow({
         >
           {t("security.save")}
         </Button>
-      </Cell>
-    </tr>
+      </div>
+    </div>
   );
 }
 
@@ -298,37 +276,28 @@ function Groups() {
   const roles = useAppSelector(selectSecurityCollection("roles"));
 
   return (
-    <SettingsSection
+    <SectionCard
       title={t("security.scim.groupsTitle")}
       description={t("security.scim.groupsDescription")}
     >
       {groups.status !== "loaded" ? (
-        <Spinner size="sm" className="text-ink-subtle" />
+        <PageSpinner />
       ) : groups.items.length === 0 ? (
         <EmptyState
-          variant="dashed"
+          variant="plain"
           size="sm"
           icon={<UsersRound className="h-5 w-5" />}
           title={t("security.scim.groupsEmpty")}
           data-testid="scim-groups-empty"
         />
       ) : (
-        <Table
-          columns={[
-            { label: t("security.scim.group") },
-            { label: t("security.scim.members") },
-            { label: t("security.scim.role") },
-            { label: t("security.scim.priority") },
-            { label: "", align: "right" },
-          ]}
-          data-testid="scim-groups"
-        >
+        <ListCard data-testid="scim-groups">
           {groups.items.map((group) => (
             <GroupRow key={group.id} group={group} customRoles={roles.items} />
           ))}
-        </Table>
+        </ListCard>
       )}
-    </SettingsSection>
+    </SectionCard>
   );
 }
 

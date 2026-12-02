@@ -25,8 +25,9 @@ vi.mock("@api/security", async (importOriginal) => ({
   downloadComplianceJson,
 }));
 
-const { ComplianceReportSettings, countChecks, formatValue, humanize } =
-  await import("./index");
+const { ComplianceReportSettings, countChecks, sortChecks } = await import(
+  "./index"
+);
 
 const REPORT: ComplianceReport = {
   generatedAt: "2026-11-27T10:00:00.000Z",
@@ -102,21 +103,24 @@ const renderReport = (permissions: Permission[]) => {
 };
 
 describe("compliance report", () => {
-  it("shows each check, the sections and the API key inventory", () => {
+  it("shows each check and the API key inventory", () => {
     renderReport(["compliance.read"]);
 
     expect(dispatched.map((action) => action.type)).toContain(
       securityActionTypes.FETCH_REPORT_REQUESTED,
     );
     expect(screen.getByTestId("check-keys")).toHaveTextContent("Fail");
-    expect(screen.getByTestId("report-identity")).toHaveTextContent(
-      "Mfa Coverage Percent",
+    expect(screen.getByTestId("report-summary-tag")).toHaveTextContent(
+      "2 need attention",
     );
     expect(screen.getByTestId("report-key-key_1")).toHaveTextContent(
       "Billing bot",
     );
     expect(screen.getByTestId("report-key-key_1")).toHaveTextContent(
-      "Restricted",
+      "IP restricted",
+    );
+    expect(screen.getByTestId("report-key-key_1")).toHaveTextContent(
+      "Production",
     );
   });
 
@@ -138,13 +142,12 @@ describe("compliance report", () => {
     ).toBeInTheDocument();
   });
 
-  it("formats report values for reading", () => {
+  it("counts checks and lists the ones needing attention first", () => {
     expect(countChecks(REPORT)).toEqual({ pass: 1, warn: 1, fail: 1 });
-    expect(humanize("productionRestrictedProjects")).toBe(
-      "Production Restricted Projects",
-    );
-    expect(formatValue({ OWNER: 1, ADMIN: 2 })).toBe("OWNER: 1 · ADMIN: 2");
-    expect(formatValue(null)).toBe("—");
-    expect(formatValue(["a", "b"])).toBe("a, b");
+    expect(sortChecks(REPORT.checks).map((check) => check.id)).toEqual([
+      "keys",
+      "sso",
+      "mfa",
+    ]);
   });
 });
