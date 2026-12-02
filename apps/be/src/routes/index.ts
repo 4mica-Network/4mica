@@ -23,7 +23,6 @@ import { SCIM_PREFIX, scimRoutes } from "./scim";
 import { scimGroupRoutes } from "./scim-groups";
 import { scimTokenRoutes } from "./scim-tokens";
 import { securityRoutes } from "./security";
-import { serviceAccountRoutes } from "./service-accounts";
 import { spendingPolicyRoutes } from "./spending-policies";
 import { ssoRoutes } from "./sso";
 import { supportRoutes } from "./support";
@@ -56,7 +55,6 @@ export const routes: RouteRegistration[] = [
   { plugin: spendingPolicyRoutes },
   { plugin: trustRoutes },
   { plugin: resourceKeyRoutes },
-  { plugin: serviceAccountRoutes },
   { plugin: complianceRoutes },
   { plugin: configRoutes },
   { plugin: supportRoutes },
@@ -96,7 +94,6 @@ export {
   scimRoutes,
   scimTokenRoutes,
   securityRoutes,
-  serviceAccountRoutes,
   spendingPolicyRoutes,
   ssoRoutes,
   supportRoutes,

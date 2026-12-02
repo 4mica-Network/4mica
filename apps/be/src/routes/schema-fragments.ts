@@ -141,7 +141,6 @@ export const apiKeyResponseSchema = {
         enum: ["PAYMENTS_WRITE", "CUSTOMERS_READ", "RESOURCE_READ"],
       },
     },
-    serviceAccountId: nullStr,
     ipAllowlist: { type: "array", items: str },
     lastUsedAt: nullDate,
     expiresAt: nullDate,

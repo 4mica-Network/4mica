@@ -17,7 +17,6 @@ export const API_KEY_SELECT = {
   prefix: true,
   last4: true,
   scopes: true,
-  serviceAccountId: true,
   ipAllowlist: true,
   lastUsedAt: true,
   expiresAt: true,
@@ -69,7 +68,6 @@ export const WEBHOOK_SELECT = {
 const ACCOUNT_KEY = {
   listingId: null,
   agentId: null,
-  serviceAccountId: null,
 } as const;
 
 export const listApiKeys = async (scope: ResourceScope) => {
@@ -132,6 +130,60 @@ export const revokeApiKey = async (
   });
 
   return count > 0 ? findApiKey(id, db) : null;
+};
+
+const HOUR_MS = 60 * 60 * 1000;
+
+export const rotateApiKey = async (
+  scope: ResourceScope,
+  userId: string,
+  id: string,
+  expireOldInHours: number,
+  db: Db = prisma,
+) => {
+  const now = new Date();
+  const old = await db.apiKey.findFirst({
+    where: {
+      id,
+      ...scopeWhere(scope),
+      ...ACCOUNT_KEY,
+      revokedAt: null,
+      OR: [{ expiresAt: null }, { expiresAt: { gt: now } }],
+    },
+    select: { name: true, scopes: true, expiresAt: true, ipAllowlist: true },
+  });
+  if (!old) {
+    return null;
+  }
+
+  const graceEnds = new Date(now.getTime() + expireOldInHours * HOUR_MS);
+  const { count } = await db.apiKey.updateMany({
+    where: { id, revokedAt: null },
+    data:
+      expireOldInHours === 0
+        ? { revokedAt: now }
+        : {
+            expiresAt:
+              old.expiresAt && old.expiresAt < graceEnds
+                ? old.expiresAt
+                : graceEnds,
+          },
+  });
+  if (count === 0) {
+    return null;
+  }
+
+  return createApiKey(
+    scope,
+    userId,
+    {
+      name: old.name,
+      scopes: old.scopes,
+      expiresAt: old.expiresAt?.toISOString() ?? null,
+      ipAllowlist: old.ipAllowlist,
+    },
+    db,
+  );
 };
 
 export const deleteApiKey = async (

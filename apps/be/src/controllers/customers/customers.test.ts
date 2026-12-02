@@ -189,8 +189,6 @@ const storedKey = (over: Record<string, unknown> = {}) => ({
   organizationId: ORG_ID,
   environmentId: SANDBOX_ENV_ID,
   environment: { kind: "SANDBOX" },
-  serviceAccountId: null,
-  serviceAccount: null,
   scopes: ["PAYMENTS_WRITE", "CUSTOMERS_READ", "RESOURCE_READ"],
   listingId: null,
   agentId: null,

@@ -7,6 +7,7 @@ import {
   listWebhookEventsHandler,
   listWebhooksHandler,
   revokeApiKeyHandler,
+  rotateApiKeyHandler,
   rotateWebhookSecretHandler,
   updateApiKeyHandler,
   updateWebhookHandler,
@@ -135,6 +136,34 @@ export const developerRoutes: FastifyPluginCallback = (app, _opts, done) => {
       },
     },
     revokeApiKeyHandler,
+  );
+
+  app.post(
+    "/me/api-keys/:id/rotate",
+    {
+      ...strict,
+      schema: {
+        tags: ["developer"],
+        summary:
+          "Issue a new secret for an API key, keeping the old one for a grace period",
+        security: [{ bearerAuth: [] }],
+        params: idParamSchema,
+        body: {
+          type: "object",
+          properties: {
+            expireOldInHours: { type: "integer", minimum: 0, maximum: 168 },
+          },
+        },
+        response: {
+          ...limitedResponses,
+          201: createdApiKeyResponseSchema,
+          400: errorResponseSchema,
+          401: errorResponseSchema,
+          404: errorResponseSchema,
+        },
+      },
+    },
+    rotateApiKeyHandler,
   );
 
   app.delete(

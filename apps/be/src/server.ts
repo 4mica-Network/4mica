@@ -164,10 +164,6 @@ export const initApp = async (
           { name: "verification", description: "Email verification" },
           { name: "developer", description: "API keys and webhooks" },
           {
-            name: "service-accounts",
-            description: "Non-human identities that hold API keys",
-          },
-          {
             name: "banners",
             description: "Dashboard promo banners and interaction tracking",
           },

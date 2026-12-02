@@ -80,7 +80,6 @@ const key = (over: Partial<KeyRow> = {}): KeyRow => ({
   expiresAt: null,
   ipAllowlist: ["203.0.113.0/24"],
   environment: { kind: "PRODUCTION" },
-  serviceAccount: null,
   ...over,
 });
 
@@ -397,7 +396,7 @@ describe("compliance report routes", () => {
     expect(res.headers["content-type"]).toContain("text/csv");
     const lines = res.body.trim().split("\r\n");
     expect(lines[0]).toBe(
-      "record,id,name,status,detail,environment,scopes,service_account,created_at,last_used_at,expires_at,age_days,ip_restricted",
+      "record,id,name,status,detail,environment,scopes,created_at,last_used_at,expires_at,age_days,ip_restricted",
     );
     expect(lines.some((line) => line.startsWith("check,mfa_required,"))).toBe(
       true,

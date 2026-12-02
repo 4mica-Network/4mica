@@ -247,7 +247,6 @@ model Organization {
   wallets               Wallet[]
   supportRequests       SupportRequest[]
   environments          Environment[]
-  serviceAccounts       ServiceAccount[]
   spendingPolicies      SpendingPolicy[]
   spendUsageCounters    SpendUsageCounter[]
   spendUsagePayments    SpendUsagePayment[]
@@ -279,25 +278,6 @@ model Environment {
 
   @@unique([organizationId, kind])
   @@map("environments")
-}
-
-model ServiceAccount {
-  id             String    @id @default(uuid(7))
-  organizationId String    @map("organization_id")
-  name           String    @db.VarChar(120)
-  description    String?   @db.VarChar(280)
-  suspendedAt    DateTime? @map("suspended_at")
-  deletedAt      DateTime? @map("deleted_at")
-  createdById    String?   @map("created_by_id")
-  createdAt      DateTime  @default(now()) @map("created_at")
-  updatedAt      DateTime  @updatedAt @map("updated_at")
-
-  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  createdBy    User?        @relation("ServiceAccountCreator", fields: [createdById], references: [id], onDelete: SetNull)
-  apiKeys      ApiKey[]
-
-  @@index([organizationId, createdAt(sort: Desc)])
-  @@map("service_accounts")
 }
 
 model SpendingPolicy {
@@ -712,7 +692,6 @@ model User {
   createdWallets                 Wallet[]                 @relation("WalletCreator")
   createdCustomers               Customer[]               @relation("CustomerCreator")
   createdSupportRequests         SupportRequest[]         @relation("SupportRequestCreator")
-  createdServiceAccounts         ServiceAccount[]         @relation("ServiceAccountCreator")
   createdSpendingPolicies        SpendingPolicy[]         @relation("SpendingPolicyCreator")
   createdDomains                 OrganizationDomain[]     @relation("OrganizationDomainCreator")
   createdSsoConnections          SsoConnection[]          @relation("SsoConnectionCreator")
@@ -802,28 +781,26 @@ model OnboardingEmailSend {
 }
 
 model ApiKey {
-  id               String        @id @default(uuid(7))
-  environmentId    String        @map("environment_id")
-  serviceAccountId String?       @map("service_account_id")
-  ipAllowlist      String[]      @default([]) @map("ip_allowlist")
-  scopes           ApiKeyScope[] @default([])
-  organizationId   String        @map("organization_id")
-  createdById      String?       @map("created_by_id")
-  listingId        String?       @map("listing_id")
-  agentId          String?       @map("agent_id")
-  name             String        @db.VarChar(120)
-  prefix           String        @db.VarChar(32)
-  last4            String        @db.VarChar(4)
-  hashedKey        String        @unique @map("hashed_key")
-  lastUsedAt       DateTime?     @map("last_used_at")
-  expiresAt        DateTime?     @map("expires_at")
-  revokedAt        DateTime?     @map("revoked_at")
-  createdAt        DateTime      @default(now()) @map("created_at")
-  updatedAt        DateTime      @updatedAt @map("updated_at")
+  id             String        @id @default(uuid(7))
+  environmentId  String        @map("environment_id")
+  ipAllowlist    String[]      @default([]) @map("ip_allowlist")
+  scopes         ApiKeyScope[] @default([])
+  organizationId String        @map("organization_id")
+  createdById    String?       @map("created_by_id")
+  listingId      String?       @map("listing_id")
+  agentId        String?       @map("agent_id")
+  name           String        @db.VarChar(120)
+  prefix         String        @db.VarChar(32)
+  last4          String        @db.VarChar(4)
+  hashedKey      String        @unique @map("hashed_key")
+  lastUsedAt     DateTime?     @map("last_used_at")
+  expiresAt      DateTime?     @map("expires_at")
+  revokedAt      DateTime?     @map("revoked_at")
+  createdAt      DateTime      @default(now()) @map("created_at")
+  updatedAt      DateTime      @updatedAt @map("updated_at")
 
-  organization   Organization    @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  environment    Environment     @relation(fields: [environmentId], references: [id], onDelete: Restrict)
-  serviceAccount ServiceAccount? @relation(fields: [serviceAccountId], references: [id], onDelete: Cascade)
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  environment  Environment  @relation(fields: [environmentId], references: [id], onDelete: Restrict)
 
   createdBy User?       @relation("ApiKeyCreator", fields: [createdById], references: [id], onDelete: SetNull)
   listing   ApiListing? @relation(fields: [listingId], references: [id], onDelete: Cascade)
@@ -834,7 +811,6 @@ model ApiKey {
   @@index([listingId])
   @@index([agentId])
   @@index([organizationId, environmentId])
-  @@index([serviceAccountId])
   @@map("api_keys")
 }
 

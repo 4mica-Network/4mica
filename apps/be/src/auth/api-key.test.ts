@@ -27,12 +27,10 @@ const record = (
   revokedAt: null,
   expiresAt: null,
   environmentId: "env_1",
-  serviceAccountId: null,
   scopes: ["PAYMENTS_WRITE"],
   ipAllowlist,
   organization: { deletedAt: null, securitySettings },
   environment: { kind: "SANDBOX" },
-  serviceAccount: null,
   listing: null,
   agent: null,
 });

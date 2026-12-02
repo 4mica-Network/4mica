@@ -102,7 +102,6 @@ export const findApiKeyByHash = (hashedKey: string) =>
       revokedAt: true,
       expiresAt: true,
       environmentId: true,
-      serviceAccountId: true,
       scopes: true,
       ipAllowlist: true,
       organization: {
@@ -114,7 +113,6 @@ export const findApiKeyByHash = (hashedKey: string) =>
         },
       },
       environment: { select: { kind: true } },
-      serviceAccount: { select: { suspendedAt: true, deletedAt: true } },
       listing: { select: { deletedAt: true } },
       agent: { select: { deletedAt: true } },
     },

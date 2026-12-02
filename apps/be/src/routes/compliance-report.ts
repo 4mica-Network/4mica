@@ -98,10 +98,6 @@ const reportSchema = {
               name: str,
               environment: str,
               scopes: strings,
-              serviceAccount: {
-                type: ["object", "null"],
-                properties: { id: str, name: str },
-              },
               createdAt: dateTime,
               lastUsedAt: nullDateTime,
               expiresAt: nullDateTime,

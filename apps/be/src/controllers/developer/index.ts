@@ -17,6 +17,7 @@ import {
   listApiKeys,
   listWebhooks,
   revokeApiKey,
+  rotateApiKey,
   rotateWebhookSecret,
   updateApiKey,
   updateWebhook,
@@ -24,6 +25,7 @@ import {
 import {
   CreateApiKeySchema,
   CreateWebhookSchema,
+  RotateApiKeySchema,
   UpdateApiKeySchema,
   UpdateWebhookSchema,
 } from "./schema";
@@ -128,6 +130,44 @@ export const revokeApiKeyHandler: RouteHandler = async (request, reply) => {
   }
 
   return notFound(reply, "active API key");
+};
+
+export const rotateApiKeyHandler: RouteHandler = async (request, reply) => {
+  const scope = await requireScope(request, reply, "resources.write");
+  if (!scope) {
+    return reply;
+  }
+
+  const parsed = parseBody(RotateApiKeySchema, request.body ?? {});
+  if (!parsed.success) {
+    return invalidBody(reply, parsed.issues);
+  }
+
+  const { id } = request.params as { id: string };
+  const { expireOldInHours } = parsed.data;
+  const rotated = await withAudit(
+    request,
+    scope,
+    (tx) => rotateApiKey(scope, scope.userId, id, expireOldInHours, tx),
+    (created) =>
+      created && {
+        action: "api_key.rotated",
+        targetType: "api_key",
+        targetId: id,
+        metadata: { replacedBy: created.apiKey.id, expireOldInHours },
+      },
+  );
+
+  if (!rotated) {
+    return notFound(reply, "active API key");
+  }
+
+  appLogger.info("API key rotated", {
+    userId: scope.userId,
+    apiKeyId: id,
+    replacedBy: rotated.apiKey.id,
+  });
+  return reply.code(201).send(rotated);
 };
 
 export const deleteApiKeyHandler: RouteHandler = async (request, reply) => {

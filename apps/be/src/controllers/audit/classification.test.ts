@@ -153,7 +153,6 @@ describe("audit classification", () => {
       "report.exported",
       "scim_token.created",
       "security.updated",
-      "service_account.suspended",
       "spending_policy.created",
       "sso.updated",
       "wallet.removed",

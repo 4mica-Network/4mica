@@ -54,7 +54,6 @@ export const complianceSnapshot = async (orgId: string, now: Date) => {
         expiresAt: true,
         ipAllowlist: true,
         environment: { select: { kind: true } },
-        serviceAccount: { select: { id: true, name: true } },
       },
     }),
     prisma.cliSession.count({

@@ -480,19 +480,14 @@ const DEV_INVITATION = {
   token: "4mica-labs-dev-invitation",
 } as const;
 
-const SERVICE_ACCOUNT = {
-  name: "Payments reporter",
-  description: "Reports settled payments from the billing worker.",
-} as const;
-
-const SERVICE_ACCOUNT_KEY = {
+const DEV_API_KEY = {
   name: "Billing worker (sandbox)",
   namespace: "4mica_sk_test",
   body: "seedPaymentsReporterDevKey0001",
   scopes: ["PAYMENTS_WRITE"],
 } as const;
 
-const SERVICE_ACCOUNT_SECRET = `${SERVICE_ACCOUNT_KEY.namespace}_${SERVICE_ACCOUNT_KEY.body}`;
+const DEV_API_KEY_SECRET = `${DEV_API_KEY.namespace}_${DEV_API_KEY.body}`;
 
 type EnvironmentKind = "SANDBOX" | "PRODUCTION";
 
@@ -1184,52 +1179,24 @@ const seed = async (): Promise<void> => {
     create: { tokenHash: sha256Hex(DEV_INVITATION.token), ...invitationFields },
   });
 
-  const serviceAccountFields = {
-    organizationId: org.id,
-    description: SERVICE_ACCOUNT.description,
-    suspendedAt: null,
-    deletedAt: null,
-  };
-
-  const existingServiceAccount = await prisma.serviceAccount.findFirst({
-    where: { organizationId: org.id, name: SERVICE_ACCOUNT.name },
-    select: { id: true },
-  });
-
-  const serviceAccount = existingServiceAccount
-    ? await prisma.serviceAccount.update({
-        where: { id: existingServiceAccount.id },
-        data: serviceAccountFields,
-        select: { id: true },
-      })
-    : await prisma.serviceAccount.create({
-        data: {
-          name: SERVICE_ACCOUNT.name,
-          createdById: owner.id,
-          ...serviceAccountFields,
-        },
-        select: { id: true },
-      });
-
-  const serviceAccountKeyFields = {
+  const devApiKeyFields = {
     organizationId: org.id,
     environmentId: org.environments.SANDBOX,
-    serviceAccountId: serviceAccount.id,
-    scopes: [...SERVICE_ACCOUNT_KEY.scopes],
-    name: SERVICE_ACCOUNT_KEY.name,
-    prefix: `${SERVICE_ACCOUNT_KEY.namespace}_${SERVICE_ACCOUNT_KEY.body.slice(0, 4)}`,
-    last4: SERVICE_ACCOUNT_KEY.body.slice(-4),
+    scopes: [...DEV_API_KEY.scopes],
+    name: DEV_API_KEY.name,
+    prefix: `${DEV_API_KEY.namespace}_${DEV_API_KEY.body.slice(0, 4)}`,
+    last4: DEV_API_KEY.body.slice(-4),
     revokedAt: null,
     expiresAt: null,
   };
 
   await prisma.apiKey.upsert({
-    where: { hashedKey: sha256Hex(SERVICE_ACCOUNT_SECRET) },
-    update: serviceAccountKeyFields,
+    where: { hashedKey: sha256Hex(DEV_API_KEY_SECRET) },
+    update: devApiKeyFields,
     create: {
-      hashedKey: sha256Hex(SERVICE_ACCOUNT_SECRET),
+      hashedKey: sha256Hex(DEV_API_KEY_SECRET),
       createdById: owner.id,
-      ...serviceAccountKeyFields,
+      ...devApiKeyFields,
     },
   });
 
@@ -1412,7 +1379,7 @@ const seed = async (): Promise<void> => {
     `${count} ${noun}${count === 1 ? "" : "s"}`;
 
   console.info(
-    `[@4mica/seed] upserted profile @${PROFILE.username}, team @${TEAM.handle} (${plural(TEAM_LISTINGS.length, "api listing")}, invitation token "${DEV_INVITATION.token}"), service account "${SERVICE_ACCOUNT.name}" (sandbox key "${SERVICE_ACCOUNT_SECRET}"), finance member @${FINANCE_MEMBER.username} in @${TEAM.handle}, spending policies "${GUARDRAIL_POLICY.name}" and "${BUDGET_POLICY.name}" with a budget alert, ${plural(AGENTS.length, "agent")}, ${plural(WALLETS.length, "wallet")}, ${plural(API_LISTINGS.length, "api listing")} ${plural(BANNERS.length, "banner")}, ${plural(PAYMENTS.length, "payment")} and ${plural(CUSTOMERS.length, "customer")} (${agents} agent rows, ${wallets} wallet rows, ${listings} listing rows, ${banners} banner rows, ${payments} payment rows, ${customers} customer rows total).`,
+    `[@4mica/seed] upserted profile @${PROFILE.username}, team @${TEAM.handle} (${plural(TEAM_LISTINGS.length, "api listing")}, invitation token "${DEV_INVITATION.token}"), sandbox API key "${DEV_API_KEY_SECRET}", finance member @${FINANCE_MEMBER.username} in @${TEAM.handle}, spending policies "${GUARDRAIL_POLICY.name}" and "${BUDGET_POLICY.name}" with a budget alert, ${plural(AGENTS.length, "agent")}, ${plural(WALLETS.length, "wallet")}, ${plural(API_LISTINGS.length, "api listing")} ${plural(BANNERS.length, "banner")}, ${plural(PAYMENTS.length, "payment")} and ${plural(CUSTOMERS.length, "customer")} (${agents} agent rows, ${wallets} wallet rows, ${listings} listing rows, ${banners} banner rows, ${payments} payment rows, ${customers} customer rows total).`,
   );
 };
 

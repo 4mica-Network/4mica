@@ -36,6 +36,7 @@ const {
   upsert: vi.fn(),
   apiKey: {
     findMany: vi.fn(),
+    findFirst: vi.fn(),
     findUnique: vi.fn(),
     create: vi.fn(),
     updateMany: vi.fn(),
@@ -107,7 +108,6 @@ const STORED_KEY = {
   prefix: "4mica_sk_ab12",
   last4: "wxyz",
   scopes: ["PAYMENTS_WRITE", "CUSTOMERS_READ", "RESOURCE_READ"],
-  serviceAccountId: null,
   environment: { kind: "SANDBOX" },
   lastUsedAt: null,
   expiresAt: null,
@@ -168,7 +168,6 @@ describe("developer routes", () => {
       environmentId: SANDBOX_ENV_ID,
       listingId: null,
       agentId: null,
-      serviceAccountId: null,
     });
     await app.close();
   });
@@ -231,7 +230,6 @@ describe("developer routes", () => {
       environmentId: SANDBOX_ENV_ID,
       listingId: null,
       agentId: null,
-      serviceAccountId: null,
     });
 
     await app.inject({
@@ -245,7 +243,6 @@ describe("developer routes", () => {
       environmentId: SANDBOX_ENV_ID,
       listingId: null,
       agentId: null,
-      serviceAccountId: null,
     });
 
     await app.close();
@@ -335,6 +332,95 @@ describe("developer routes", () => {
       targetId: "key_1",
     });
 
+    await app.close();
+  });
+
+  it("rotates a key, keeping the old secret for the grace period", async () => {
+    vi.useFakeTimers({
+      now: new Date("2026-12-02T12:00:00.000Z"),
+      toFake: ["Date"],
+    });
+    apiKey.findFirst.mockResolvedValue({
+      name: "CI",
+      scopes: ["PAYMENTS_WRITE"],
+      expiresAt: null,
+      ipAllowlist: ["203.0.113.7"],
+    });
+    apiKey.updateMany.mockResolvedValue({ count: 1 });
+    const app = await initApp([{ plugin: developerRoutes }]);
+
+    const res = await app.inject({
+      method: "POST",
+      url: "/me/api-keys/key_1/rotate",
+      headers: AUTH,
+      payload: { expireOldInHours: 24 },
+    });
+
+    expect(res.statusCode).toBe(201);
+    expect(res.json().plaintext).toMatch(/^4mica_sk_test_/);
+    expect(apiKey.findFirst.mock.calls[0][0].where).toMatchObject({
+      id: "key_1",
+      organizationId: ORG_ID,
+      environmentId: SANDBOX_ENV_ID,
+      listingId: null,
+      agentId: null,
+      revokedAt: null,
+    });
+    expect(apiKey.updateMany.mock.calls[0][0].data).toEqual({
+      expiresAt: new Date("2026-12-03T12:00:00.000Z"),
+    });
+    expect(apiKey.create.mock.calls[0][0].data).toMatchObject({
+      name: "CI",
+      scopes: ["PAYMENTS_WRITE"],
+      ipAllowlist: ["203.0.113.7"],
+      expiresAt: null,
+    });
+    expect(tenancy.auditLog.create.mock.calls[0][0].data).toMatchObject({
+      action: "api_key.rotated",
+      targetId: "key_1",
+    });
+
+    vi.useRealTimers();
+    await app.close();
+  });
+
+  it("revokes the old secret at once when there is no grace period", async () => {
+    apiKey.findFirst.mockResolvedValue({
+      name: "CI",
+      scopes: ["PAYMENTS_WRITE"],
+      expiresAt: null,
+      ipAllowlist: [],
+    });
+    apiKey.updateMany.mockResolvedValue({ count: 1 });
+    const app = await initApp([{ plugin: developerRoutes }]);
+
+    const res = await app.inject({
+      method: "POST",
+      url: "/me/api-keys/key_1/rotate",
+      headers: AUTH,
+      payload: {},
+    });
+
+    expect(res.statusCode).toBe(201);
+    expect(apiKey.updateMany.mock.calls[0][0].data).toEqual({
+      revokedAt: expect.any(Date),
+    });
+    await app.close();
+  });
+
+  it("404s when rotating a key that is not active", async () => {
+    apiKey.findFirst.mockResolvedValue(null);
+    const app = await initApp([{ plugin: developerRoutes }]);
+
+    const res = await app.inject({
+      method: "POST",
+      url: "/me/api-keys/key_1/rotate",
+      headers: AUTH,
+      payload: { expireOldInHours: 1 },
+    });
+
+    expect(res.statusCode).toBe(404);
+    expect(apiKey.create).not.toHaveBeenCalled();
     await app.close();
   });
 
@@ -547,7 +633,6 @@ describe("developer routes", () => {
       expect(res.json().plaintext).toMatch(/^4mica_sk_test_/);
       expect(res.json().apiKey).toMatchObject({
         environment: "SANDBOX",
-        serviceAccountId: null,
       });
       expect(apiKey.create.mock.calls[0][0].data).toMatchObject({
         environmentId: SANDBOX_ENV_ID,

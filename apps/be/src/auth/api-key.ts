@@ -11,7 +11,6 @@ export interface ApiKeyContext {
   orgId: string;
   environmentId: string;
   environment: EnvironmentKind;
-  serviceAccountId: string | null;
   scopes: ApiKeyScope[];
   listingId: string | null;
   agentId: string | null;
@@ -120,13 +119,9 @@ export const authenticateApiKey = async (
         ? "expired"
         : record.organization.deletedAt !== null
           ? "organization_deleted"
-          : record.serviceAccount &&
-              (record.serviceAccount.suspendedAt !== null ||
-                record.serviceAccount.deletedAt !== null)
-            ? "service_account_inactive"
-            : record.listing?.deletedAt || record.agent?.deletedAt
-              ? "resource_deleted"
-              : ipRefusal(request.ip, record);
+          : record.listing?.deletedAt || record.agent?.deletedAt
+            ? "resource_deleted"
+            : ipRefusal(request.ip, record);
 
   if (!record || reason) {
     rejected(request, reply, reason ?? "unknown", token);
@@ -139,7 +134,6 @@ export const authenticateApiKey = async (
     orgId: record.organizationId,
     environmentId: record.environmentId,
     environment: record.environment.kind,
-    serviceAccountId: record.serviceAccountId,
     scopes: record.scopes,
     listingId: record.listingId,
     agentId: record.agentId,
