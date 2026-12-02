@@ -62,7 +62,7 @@ describe("invitation sent to another address", () => {
     expect(
       screen.getByTestId("invitation-invitation_email_mismatch"),
     ).toHaveTextContent(
-      "This invitation was sent to grace@example.com. To accept it, sign in with that Google account.",
+      "This invite is for grace@example.com. Sign in with that Google account to accept it.",
     );
   });
 
@@ -74,7 +74,7 @@ describe("invitation sent to another address", () => {
     });
 
     fireEvent.click(
-      screen.getByRole("button", { name: "Sign out and use another account" }),
+      screen.getByRole("button", { name: "Use another account" }),
     );
 
     expect(signOut).toHaveBeenCalledWith({
@@ -87,9 +87,9 @@ describe("invitation sent to another address", () => {
 
     expect(
       screen.getByTestId("invitation-invitation_email_mismatch"),
-    ).toHaveTextContent("Sign in with the address the invitation was sent to");
+    ).toHaveTextContent("Sign in with the address the invite was sent to");
     expect(
-      screen.getByRole("button", { name: "Sign out and use another account" }),
+      screen.getByRole("button", { name: "Use another account" }),
     ).toBeInTheDocument();
   });
 
@@ -98,7 +98,7 @@ describe("invitation sent to another address", () => {
 
     expect(
       screen.queryByRole("button", {
-        name: "Sign out and use another account",
+        name: "Use another account",
       }),
     ).toBeNull();
   });

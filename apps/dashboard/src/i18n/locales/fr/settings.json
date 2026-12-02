@@ -232,12 +232,12 @@
   "invitation.accept": "Accepter l'invitation",
   "invitation.decline": "Refuser",
   "invitation.home": "Aller au tableau de bord",
-  "invitation.unavailable.title": "Cette invitation n'est plus disponible",
-  "invitation.unavailable.body": "Elle a peut-être expiré, été révoquée ou déjà été utilisée. Demandez à la personne qui vous a invité d'en envoyer une nouvelle.",
-  "invitation.mismatch.title": "Cette invitation concerne une autre adresse e-mail",
-  "invitation.mismatch.body": "Connectez-vous avec l'adresse à laquelle l'invitation a été envoyée, ou demandez une nouvelle invitation pour l'e-mail de ce compte.",
-  "invitation.notFound.title": "Nous n'avons pas trouvé cette invitation",
-  "invitation.notFound.body": "Vérifiez le lien dans votre e-mail et réessayez.",
+  "invitation.unavailable.title": "Invitation indisponible",
+  "invitation.unavailable.body": "Elle a expiré, a été révoquée ou déjà utilisée. Demandez-en une nouvelle.",
+  "invitation.mismatch.title": "Mauvais compte",
+  "invitation.mismatch.body": "Connectez-vous avec l’adresse à laquelle l’invitation a été envoyée.",
+  "invitation.notFound.title": "Invitation introuvable",
+  "invitation.notFound.body": "Vérifiez le lien dans votre e-mail.",
   "invitation.error.title": "Un problème est survenu",
   "invitation.declined.title": "Invitation refusée",
   "invitation.declined.body": "Vous ne serez pas ajouté à l'organisation.",
@@ -281,6 +281,6 @@
   "store.team.sessionsRevokedBody_many": "{{count}} sessions ont été fermées.",
   "store.team.sessionsRevokeFailed": "Impossible de déconnecter le membre.",
   "store.team.identityNotManaged": "Seuls les membres dont l'e-mail appartient à l'un de vos domaines vérifiés peuvent être déconnectés partout. Demandez-lui de se déconnecter ou retirez-le.",
-  "invitation.mismatch.sentTo": "Cette invitation a été envoyée à {{email}}. Pour l'accepter, connectez-vous avec ce compte Google.",
-  "invitation.mismatch.switchAccount": "Se déconnecter et utiliser un autre compte"
+  "invitation.mismatch.sentTo": "Cette invitation est pour {{email}}. Connectez-vous avec ce compte Google pour l’accepter.",
+  "invitation.mismatch.switchAccount": "Utiliser un autre compte"
 }

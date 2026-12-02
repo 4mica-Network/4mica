@@ -232,12 +232,12 @@
   "invitation.accept": "Einladung annehmen",
   "invitation.decline": "Ablehnen",
   "invitation.home": "Zum Dashboard",
-  "invitation.unavailable.title": "Diese Einladung ist nicht mehr verfügbar",
-  "invitation.unavailable.body": "Sie ist möglicherweise abgelaufen, wurde widerrufen oder bereits verwendet. Bitten Sie die einladende Person um eine neue.",
-  "invitation.mismatch.title": "Diese Einladung gilt für eine andere E-Mail-Adresse",
-  "invitation.mismatch.body": "Melden Sie sich mit der Adresse an, an die die Einladung ging, oder bitten Sie um eine neue Einladung an die E-Mail-Adresse dieses Kontos.",
-  "invitation.notFound.title": "Wir konnten diese Einladung nicht finden",
-  "invitation.notFound.body": "Prüfen Sie den Link in Ihrer E-Mail und versuchen Sie es erneut.",
+  "invitation.unavailable.title": "Einladung nicht mehr verfügbar",
+  "invitation.unavailable.body": "Sie ist abgelaufen, wurde widerrufen oder schon verwendet. Bitte um eine neue.",
+  "invitation.mismatch.title": "Falsches Konto",
+  "invitation.mismatch.body": "Melde dich mit der Adresse an, an die die Einladung ging.",
+  "invitation.notFound.title": "Einladung nicht gefunden",
+  "invitation.notFound.body": "Prüfe den Link in deiner E-Mail.",
   "invitation.error.title": "Etwas ist schiefgelaufen",
   "invitation.declined.title": "Einladung abgelehnt",
   "invitation.declined.body": "Sie werden der Organisation nicht hinzugefügt.",
@@ -280,6 +280,6 @@
   "store.team.sessionsRevokedBody_other": "{{count}} Sitzungen wurden beendet.",
   "store.team.sessionsRevokeFailed": "Das Mitglied konnte nicht abgemeldet werden.",
   "store.team.identityNotManaged": "Nur Mitglieder mit einer E-Mail auf einer deiner verifizierten Domains können überall abgemeldet werden. Bitte das Mitglied, sich selbst abzumelden, oder entferne es.",
-  "invitation.mismatch.sentTo": "Diese Einladung wurde an {{email}} gesendet. Melde dich mit diesem Google-Konto an, um sie anzunehmen.",
-  "invitation.mismatch.switchAccount": "Abmelden und ein anderes Konto verwenden"
+  "invitation.mismatch.sentTo": "Diese Einladung ist für {{email}}. Melde dich mit diesem Google-Konto an, um sie anzunehmen.",
+  "invitation.mismatch.switchAccount": "Anderes Konto verwenden"
 }

@@ -232,12 +232,12 @@
   "invitation.accept": "Aceptar invitación",
   "invitation.decline": "Rechazar",
   "invitation.home": "Ir al panel",
-  "invitation.unavailable.title": "Esta invitación ya no está disponible",
-  "invitation.unavailable.body": "Puede que haya caducado, se haya revocado o ya se haya usado. Pida a quien le invitó que le envíe otra.",
-  "invitation.mismatch.title": "Esta invitación es para otro correo",
-  "invitation.mismatch.body": "Inicie sesión con la dirección a la que se envió la invitación o pida una nueva para el correo de esta cuenta.",
-  "invitation.notFound.title": "No encontramos esa invitación",
-  "invitation.notFound.body": "Revise el enlace del correo e inténtelo de nuevo.",
+  "invitation.unavailable.title": "Invitación no disponible",
+  "invitation.unavailable.body": "Caducó, se revocó o ya se usó. Pide una nueva.",
+  "invitation.mismatch.title": "Cuenta incorrecta",
+  "invitation.mismatch.body": "Inicia sesión con la dirección a la que se envió la invitación.",
+  "invitation.notFound.title": "Invitación no encontrada",
+  "invitation.notFound.body": "Revisa el enlace de tu correo.",
   "invitation.error.title": "Algo salió mal",
   "invitation.declined.title": "Invitación rechazada",
   "invitation.declined.body": "No se le añadirá a la organización.",
@@ -281,6 +281,6 @@
   "store.team.sessionsRevokedBody_many": "Se cerraron {{count}} sesiones.",
   "store.team.sessionsRevokeFailed": "No se pudo cerrar la sesión del miembro.",
   "store.team.identityNotManaged": "Solo se puede cerrar la sesión en todas partes de miembros cuyo correo esté en uno de tus dominios verificados. Pídele que cierre sesión o elimínalo.",
-  "invitation.mismatch.sentTo": "Esta invitación se envió a {{email}}. Para aceptarla, inicia sesión con esa cuenta de Google.",
-  "invitation.mismatch.switchAccount": "Cerrar sesión y usar otra cuenta"
+  "invitation.mismatch.sentTo": "Esta invitación es para {{email}}. Inicia sesión con esa cuenta de Google para aceptarla.",
+  "invitation.mismatch.switchAccount": "Usar otra cuenta"
 }

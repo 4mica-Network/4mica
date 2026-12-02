@@ -232,12 +232,12 @@
   "invitation.accept": "Accept invitation",
   "invitation.decline": "Decline",
   "invitation.home": "Go to dashboard",
-  "invitation.unavailable.title": "This invitation is no longer available",
-  "invitation.unavailable.body": "It may have expired, been revoked or already been used. Ask the person who invited you to send a new one.",
-  "invitation.mismatch.title": "This invitation is for a different email",
-  "invitation.mismatch.body": "Sign in with the address the invitation was sent to, or ask for a new invitation to this account's email.",
-  "invitation.notFound.title": "We couldn't find that invitation",
-  "invitation.notFound.body": "Check the link in your email and try again.",
+  "invitation.unavailable.title": "Invite no longer available",
+  "invitation.unavailable.body": "It expired, was revoked or was already used. Ask for a new one.",
+  "invitation.mismatch.title": "Wrong account",
+  "invitation.mismatch.body": "Sign in with the address the invite was sent to.",
+  "invitation.notFound.title": "Invite not found",
+  "invitation.notFound.body": "Check the link in your email.",
   "invitation.error.title": "Something went wrong",
   "invitation.declined.title": "Invitation declined",
   "invitation.declined.body": "You won't be added to the organization.",
@@ -280,6 +280,6 @@
   "store.team.sessionsRevokedBody_other": "{{count}} sessions were ended.",
   "store.team.sessionsRevokeFailed": "Couldn't sign the member out.",
   "store.team.identityNotManaged": "Only members whose email is on one of your verified domains can be signed out everywhere. Ask this member to sign out themselves, or remove them.",
-  "invitation.mismatch.sentTo": "This invitation was sent to {{email}}. To accept it, sign in with that Google account.",
-  "invitation.mismatch.switchAccount": "Sign out and use another account"
+  "invitation.mismatch.sentTo": "This invite is for {{email}}. Sign in with that Google account to accept it.",
+  "invitation.mismatch.switchAccount": "Use another account"
 }
