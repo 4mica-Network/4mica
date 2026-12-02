@@ -28,6 +28,7 @@ fn fake(base_url: String) -> Provider {
         auth: Auth::Bearer,
         timeout: Duration::from_secs(5),
         cost_field: Some("/creditsUsed"),
+        credit_price: 1,
         jobs: Some(Jobs {
             id_field: "/id",
             state_field: "/status",
@@ -125,6 +126,8 @@ async fn forwards_and_enforces_capacity() {
             concurrency: [("slot".into(), 5)].into(),
             monthly_quota: Some(100),
         }),
+        // 100 credits for a cent: 100 micro-USD each.
+        price_cents: Set(1),
         ..Default::default()
     }
     .insert(&db)
@@ -157,7 +160,7 @@ async fn forwards_and_enforces_capacity() {
             .bearer_auth(&token)
             .header("x-invocation-id", format!("{id}-{run}"))
             .header("x-payer", format!("payer-{run}"))
-            .header("x-max-cost", "2")
+            .header("x-max-cost", "200")
             .body("hello")
             .send()
     };
@@ -171,7 +174,7 @@ async fn forwards_and_enforces_capacity() {
 
     let ok = call("/v1/echo", "a").await.unwrap();
     assert_eq!(ok.status(), StatusCode::OK);
-    assert_eq!(ok.headers()["x-proxy-cost"], "1");
+    assert_eq!(ok.headers()["x-proxy-cost"], "100");
     assert_eq!(
         serde_json::from_str::<Value>(&ok.text().await.unwrap()).unwrap(),
         json!({ "auth": "Bearer secret", "body": "hello", "creditsUsed": 1 })
@@ -198,7 +201,7 @@ async fn forwards_and_enforces_capacity() {
 
     let started = call("/v1/jobs", "j").await.unwrap();
     assert_eq!(started.status(), StatusCode::OK);
-    assert_eq!(started.headers()["x-proxy-cost"], "2");
+    assert_eq!(started.headers()["x-proxy-cost"], "200");
     let poll = |job: &str, id: &str| {
         http.get(format!("{proxy}/fake/v1/jobs/{job}"))
             .bearer_auth(&token)
@@ -211,7 +214,7 @@ async fn forwards_and_enforces_capacity() {
         let polled = poll(&job_id, id).await.unwrap();
         assert_eq!(polled.status(), StatusCode::OK);
         assert_eq!(polled.headers()["x-proxy-cost"], "0");
-        assert_eq!(polled.headers()["x-proxy-job-cost"], "1");
+        assert_eq!(polled.headers()["x-proxy-job-cost"], "100");
     }
     assert_eq!(
         poll("unknown", "p3").await.unwrap().status(),

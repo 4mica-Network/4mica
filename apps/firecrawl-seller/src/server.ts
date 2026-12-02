@@ -20,11 +20,11 @@ import type { CallProxy, ProxyCall } from "./proxy.js";
 interface PaidTool<S extends ZodRawShapeCompat> {
   description: string;
   input: S;
-  /** The cap, in Firecrawl credits. The buyer pays it up front and gets back what goes unused. */
-  credits: number;
+  /** The cap, in micro-USD. The buyer pays it up front and gets back what goes unused. */
+  cap: number;
   /** Starts a crawl, whose cost is only known once it finishes. */
   startsCrawl?: boolean;
-  request: (args: ShapeOutput<S>) => Omit<ProxyCall, "payer" | "maxCredits">;
+  request: (args: ShapeOutput<S>) => Omit<ProxyCall, "payer" | "maxCost">;
 }
 
 interface Crawl {
@@ -40,7 +40,7 @@ type TextResult = {
   _meta?: Record<string, unknown>;
 };
 
-const CREDITS_META = "firecrawl/credits";
+const COST_META = "proxy/cost";
 const pages = z.number().int().min(1).max(10);
 
 const text = (value: string) => ({ type: "text" as const, text: value });
@@ -56,16 +56,16 @@ export function createServer(payments: Payments, callProxy: CallProxy) {
   async function refundNote(
     cap: PaymentRequirements,
     buyer: string,
-    used: number,
+    used: string,
     onFailure?: () => void,
   ) {
     try {
       const refunded = await payments.refund(cap, buyer, used);
-      return `Used ${used} credits of a ${cap.amount} cap; refunded ${refunded ?? 0}.`;
+      return `Cost ${used} of a ${cap.amount} cap; refunded ${refunded ?? 0}.`;
     } catch (error) {
       console.error("refund failed:", error);
       onFailure?.();
-      return `Used ${used} credits of a ${cap.amount} cap; the refund failed.`;
+      return `Cost ${used} of a ${cap.amount} cap; the refund failed.`;
     }
   }
 
@@ -79,7 +79,7 @@ export function createServer(payments: Payments, callProxy: CallProxy) {
     name: string,
     tool: PaidTool<S>,
   ) {
-    const cap = payments.cap(tool.credits);
+    const cap = payments.cap(tool.cap);
     const withPayment = createPaymentWrapper(payments.server, {
       accepts: [cap],
       resource: {
@@ -93,7 +93,7 @@ export function createServer(payments: Payments, callProxy: CallProxy) {
       const response = await callProxy({
         ...tool.request(args),
         payer,
-        maxCredits: tool.credits,
+        maxCost: tool.cap,
       });
       if (!response.ok)
         return failure(
@@ -101,7 +101,7 @@ export function createServer(payments: Payments, callProxy: CallProxy) {
         );
       return {
         content: [text(response.text)],
-        _meta: { [CREDITS_META]: response.credits },
+        _meta: { [COST_META]: response.cost },
       };
     });
 
@@ -129,8 +129,10 @@ export function createServer(payments: Payments, callProxy: CallProxy) {
         );
         return result;
       }
-      const used = Number(result._meta?.[CREDITS_META] ?? tool.credits);
-      result.content.push(text(await refundNote(cap, buyer, used)));
+      const cost = Number(result._meta?.[COST_META] ?? tool.cap);
+      result.content.push(
+        text(await refundNote(cap, buyer, payments.amount(cost))),
+      );
       return result;
     }) as unknown as ToolCallback<S>;
 
@@ -148,7 +150,7 @@ export function createServer(payments: Payments, callProxy: CallProxy) {
       description: "Scrape one page as markdown.",
       input: { url: z.string().url() },
       // shortcut: a PDF costs a credit per page, so a long one can cost more than this cap; pass Firecrawl's PDF page limit once confirmed.
-      credits: 5,
+      cap: 10_000,
       request: ({ url }) => ({
         method: "POST",
         path: "/v2/scrape",
@@ -158,7 +160,7 @@ export function createServer(payments: Payments, callProxy: CallProxy) {
     paidTool(mcp, "search", {
       description: "Search the web; returns titles, URLs and descriptions.",
       input: { query: z.string().min(1), limit: pages.default(5) },
-      credits: 2,
+      cap: 4_000,
       request: ({ query, limit }) => ({
         method: "POST",
         path: "/v2/search",
@@ -168,7 +170,7 @@ export function createServer(payments: Payments, callProxy: CallProxy) {
     paidTool(mcp, "map", {
       description: "List a site's URLs.",
       input: { url: z.string().url() },
-      credits: 1,
+      cap: 2_000,
       request: ({ url }) => ({
         method: "POST",
         path: "/v2/map",
@@ -179,7 +181,7 @@ export function createServer(payments: Payments, callProxy: CallProxy) {
       description:
         "Start crawling a site as markdown, up to 10 pages. Returns an id for crawl_status.",
       input: { url: z.string().url(), limit: pages.default(10) },
-      credits: 10,
+      cap: 20_000,
       startsCrawl: true,
       request: ({ url, limit }) => ({
         method: "POST",
@@ -206,14 +208,14 @@ export function createServer(payments: Payments, callProxy: CallProxy) {
           method: "GET",
           path: `/v2/crawl/${id}`,
           payer: crawl.buyer,
-          maxCredits: 0,
+          maxCost: 0,
         });
         if (!response.ok)
           return failure(
             `Firecrawl failed (${response.status}): ${response.text}`,
           );
         const result = { content: [text(response.text)] };
-        if (response.jobCredits !== undefined && !crawl.refunded) {
+        if (response.jobCost !== undefined && !crawl.refunded) {
           crawl.refunded = true;
           result.content.push(
             text(
@@ -221,7 +223,7 @@ export function createServer(payments: Payments, callProxy: CallProxy) {
               await refundNote(
                 crawl.cap,
                 crawl.buyer,
-                response.jobCredits,
+                payments.amount(response.jobCost),
                 () => {
                   crawl.refunded = false;
                 },

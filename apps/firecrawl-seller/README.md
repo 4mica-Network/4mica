@@ -3,23 +3,24 @@
 An MCP server that resells Firecrawl through the API proxy (`apps/proxy`), paid per call over
 x402 with `4mica-credit`. It holds no Firecrawl key.
 
-| Tool | Cap (credits) | Firecrawl |
+| Tool | Cap | Firecrawl |
 | --- | --- | --- |
-| `scrape` | 5 | `POST /v2/scrape`, markdown |
-| `search` | 2 | `POST /v2/search`, up to 10 results |
-| `map` | 1 | `POST /v2/map` |
-| `crawl` | 10 | `POST /v2/crawl`, up to 10 pages |
+| `scrape` | $0.01 | `POST /v2/scrape`, markdown |
+| `search` | $0.004 | `POST /v2/search`, up to 10 results |
+| `map` | $0.002 | `POST /v2/map` |
+| `crawl` | $0.02 | `POST /v2/crawl`, up to 10 pages |
 | `crawl_status` | free | `GET /v2/crawl/{id}` |
 
 ## Flow
 
 1. An unpaid call gets the x402 MCP challenge: an error result whose `structuredContent` is the
-   `PaymentRequired`, for the tool's cap at `CREDIT_PRICE` per credit.
+   `PaymentRequired`, for the tool's cap.
 2. The buyer retries with the payment in `_meta["x402/payment"]`. `@x402/mcp` verifies it with the
    facilitator, the seller calls the proxy with `x-max-cost` set to the cap, and the cap is settled
    (the guarantee issued) only if the call succeeded.
-3. The seller pays the unused part of the cap back as a `4mica-credit` guarantee from its own
-   wallet to the buyer. For `crawl` this happens on the first `crawl_status` that carries the
+3. The proxy answers with `x-proxy-cost`, what the call cost at the price of the Firecrawl plan that
+   served it (0 on a free plan). The seller pays the rest of the cap back as a `4mica-credit`
+   guarantee from its own wallet to the buyer. For `crawl` this happens on the first `crawl_status` that carries the
    proxy's `x-proxy-job-cost`.
 
 The seller wallet needs 4mica collateral of its own, since each refund locks some until the

@@ -1,6 +1,7 @@
 pub mod capacity;
 pub mod config;
 mod forward;
+pub mod pricing;
 pub mod providers;
 pub mod repo;
 

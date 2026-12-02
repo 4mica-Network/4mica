@@ -16,8 +16,6 @@ const Env = z.object({
   SELLER_PRIVATE_KEY: z
     .string()
     .regex(/^0x[0-9a-fA-F]{64}$/, "a 0x-prefixed 32-byte hex key"),
-  /** What the buyer pays for one Firecrawl credit. */
-  CREDIT_PRICE: z.string().default("$0.002"),
   PROXY_URL: z.string().url().default("http://localhost:8080"),
   PROXY_TOKEN: z.string().min(1),
   FACILITATOR_URL: optional,

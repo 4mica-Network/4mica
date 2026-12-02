@@ -109,7 +109,7 @@ seed_proxy() {
   psql_proxy <<SQL
 insert into sellers (name, token_hash) values ('firecrawl-seller', '$hash')
   on conflict (name) do update set token_hash = excluded.token_hash, enabled = true;
-insert into accounts (provider, name, limits) values ('firecrawl', 'free', '{
+insert into accounts (provider, name, price_cents, limits) values ('firecrawl', 'free', 0, '{
   "rates": {
     "scrape": {"max": 10, "per_secs": 60}, "map": {"max": 10, "per_secs": 60},
     "search": {"max": 5, "per_secs": 60}, "crawl": {"max": 1, "per_secs": 60},

@@ -23,16 +23,16 @@ export async function createPayments(config: Config) {
   // Learns which scheme and network pairs the facilitator serves.
   await server.initialize();
 
-  const [perCredit] = await server.buildPaymentRequirements({
+  const [perDollar] = await server.buildPaymentRequirements({
     scheme: scheme.scheme,
     network: config.network,
     payTo: config.signer.address,
-    price: config.CREDIT_PRICE,
+    price: "$1",
     // A scrape may take Firecrawl's full 300 s before the cap is settled.
     maxTimeoutSeconds: 600,
     ...(config.CORE_URL ? { extra: { rpcUrl: config.CORE_URL } } : {}),
   });
-  if (!perCredit)
+  if (!perDollar)
     throw new Error(`no ${scheme.scheme} requirements for ${config.network}`);
 
   // The seller pays refunds the way a buyer pays: a guarantee from its own wallet.
@@ -43,15 +43,20 @@ export async function createPayments(config: Config) {
 
   return {
     server,
-    cap: (credits: number) => capFor(perCredit, credits),
+    /** `micros` micro-USD in the payment asset's units. */
+    amount: (micros: number) => amountOf(perDollar, micros),
+    cap: (micros: number): PaymentRequirements => ({
+      ...perDollar,
+      amount: amountOf(perDollar, micros),
+    }),
 
     /** Pays `buyer` back what the call did not use of `cap`. Nothing when it used all of it. */
     async refund(
       cap: PaymentRequirements,
       buyer: string,
-      usedCredits: number,
+      used: string,
     ): Promise<string | undefined> {
-      const amount = refundFor(cap, perCredit, usedCredits);
+      const amount = refundFor(cap, used);
       if (amount === 0n) return undefined;
       const requirements = { ...cap, payTo: buyer, amount: amount.toString() };
       const signed = await refunder.createPaymentPayload(2, requirements);
@@ -78,25 +83,18 @@ export async function createPayments(config: Config) {
 
 export type Payments = Awaited<ReturnType<typeof createPayments>>;
 
-export function capFor(
-  perCredit: PaymentRequirements,
-  credits: number,
-): PaymentRequirements {
-  return {
-    ...perCredit,
-    amount: (BigInt(perCredit.amount) * BigInt(credits)).toString(),
-  };
+/** `micros` micro-USD in the asset `perDollar` prices $1 in, rounded down. */
+export function amountOf(
+  perDollar: PaymentRequirements,
+  micros: number,
+): string {
+  return ((BigInt(perDollar.amount) * BigInt(micros)) / 1_000_000n).toString();
 }
 
-/** The cap minus what `usedCredits` cost; 0 when they cost the cap or more. */
-export function refundFor(
-  cap: PaymentRequirements,
-  perCredit: PaymentRequirements,
-  usedCredits: number,
-): bigint {
+/** The cap minus `used`; 0 when the call cost the cap or more. */
+export function refundFor(cap: PaymentRequirements, used: string): bigint {
   const capAmount = BigInt(cap.amount);
-  const used = BigInt(perCredit.amount) * BigInt(usedCredits);
-  return used < capAmount ? capAmount - used : 0n;
+  return BigInt(used) < capAmount ? capAmount - BigInt(used) : 0n;
 }
 
 /** The buyer: the `user_address` the 4mica payment in an MCP request's `_meta` was signed for. */

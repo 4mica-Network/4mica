@@ -13,6 +13,8 @@ pub fn firecrawl() -> Provider {
         // Firecrawl accepts request timeouts up to 300 s.
         timeout: Duration::from_secs(330),
         cost_field: Some("/creditsUsed"),
+        // $0.002.
+        credit_price: 2_000,
         jobs: Some(Jobs {
             id_field: "/id",
             state_field: "/status",

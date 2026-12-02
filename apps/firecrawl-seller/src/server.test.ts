@@ -5,7 +5,7 @@ import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import type { FacilitatorClient } from "@x402/core/server";
 import { createx402MCPClient } from "@x402/mcp";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { capFor, type Payments, refundFor } from "./payments.js";
+import { amountOf, type Payments, refundFor } from "./payments.js";
 import type { ProxyCall, ProxyResult } from "./proxy.js";
 import { createServer } from "./server.js";
 
@@ -47,21 +47,22 @@ async function connect(proxy: (call: ProxyCall) => ProxyResult) {
     new FourMicaEvmScheme(),
   );
   await server.initialize();
-  const [perCredit] = await server.buildPaymentRequirements({
+  const [perDollar] = await server.buildPaymentRequirements({
     scheme: "4mica-credit",
     network: NETWORK,
     payTo: SELLER,
-    price: "$0.002",
+    price: "$1",
   });
-  if (!perCredit) throw new Error("no requirements");
+  if (!perDollar) throw new Error("no requirements");
 
-  const refund = vi.fn(async (cap, _buyer: string, used: number) => {
-    const amount = refundFor(cap, perCredit, used);
+  const refund = vi.fn(async (cap, _buyer: string, used: string) => {
+    const amount = refundFor(cap, used);
     return amount ? amount.toString() : undefined;
   });
   const payments: Payments = {
     server,
-    cap: (credits) => capFor(perCredit, credits),
+    amount: (micros) => amountOf(perDollar, micros),
+    cap: (micros) => ({ ...perDollar, amount: amountOf(perDollar, micros) }),
     refund,
   };
   const calls: ProxyCall[] = [];
@@ -107,7 +108,7 @@ describe("firecrawl seller", () => {
       ok: true,
       status: 200,
       text: '{"success":true}',
-      credits: 1,
+      cost: 2000,
     }));
 
     const result = await client.callTool("scrape", {
@@ -120,17 +121,33 @@ describe("firecrawl seller", () => {
     expect(calls[0]).toMatchObject({
       path: "/v2/scrape",
       payer: BUYER,
-      maxCredits: 5,
+      maxCost: 10_000,
     });
     expect(refund).toHaveBeenCalledWith(
       expect.objectContaining({ amount: "10000" }),
       BUYER,
-      1,
+      "2000",
     );
     expect(texts(result)).toEqual([
       '{"success":true}',
-      "Used 1 credits of a 10000 cap; refunded 8000.",
+      "Cost 2000 of a 10000 cap; refunded 8000.",
     ]);
+  });
+
+  it("refunds the whole cap of a call a free plan served", async () => {
+    const { client, refund } = await connect(() => ({
+      ok: true,
+      status: 200,
+      text: '{"success":true}',
+      cost: 0,
+    }));
+
+    const result = await client.callTool("scrape", {
+      url: "https://example.com",
+    });
+
+    expect(refund).toHaveBeenCalledWith(expect.anything(), BUYER, "0");
+    expect(texts(result)[1]).toBe("Cost 0 of a 10000 cap; refunded 10000.");
   });
 
   it("does not charge a call Firecrawl failed", async () => {
@@ -138,7 +155,7 @@ describe("firecrawl seller", () => {
       ok: false,
       status: 400,
       text: "bad url",
-      credits: 0,
+      cost: 0,
     }));
 
     const result = await client.callTool("scrape", {
@@ -152,20 +169,20 @@ describe("firecrawl seller", () => {
 
   it("holds a crawl's cap until it finishes, then refunds once", async () => {
     const statuses: ProxyResult[] = [
-      { ok: true, status: 200, text: '{"status":"scraping"}', credits: 0 },
+      { ok: true, status: 200, text: '{"status":"scraping"}', cost: 0 },
       {
         ok: true,
         status: 200,
         text: '{"status":"completed"}',
-        credits: 0,
-        jobCredits: 2,
+        cost: 0,
+        jobCost: 4000,
       },
       {
         ok: true,
         status: 200,
         text: '{"status":"completed"}',
-        credits: 0,
-        jobCredits: 2,
+        cost: 0,
+        jobCost: 4000,
       },
     ];
     const { client, refund, calls } = await connect((call) =>
@@ -174,7 +191,7 @@ describe("firecrawl seller", () => {
             ok: true,
             status: 200,
             text: JSON.stringify({ success: true, id: CRAWL }),
-            credits: 10,
+            cost: 20_000,
           }
         : (statuses.shift() as ProxyResult),
     );
@@ -195,18 +212,16 @@ describe("firecrawl seller", () => {
       method: "GET",
       path: `/v2/crawl/${CRAWL}`,
       payer: BUYER,
-      maxCredits: 0,
+      maxCost: 0,
     });
     expect(refund).toHaveBeenCalledTimes(1);
     expect(refund).toHaveBeenCalledWith(
       expect.objectContaining({ amount: "20000" }),
       BUYER,
-      2,
+      "4000",
     );
     expect(polls.map((poll) => poll.length)).toEqual([1, 2, 1]);
-    expect(polls[1]?.[1]).toBe(
-      "Used 2 credits of a 20000 cap; refunded 16000.",
-    );
+    expect(polls[1]?.[1]).toBe("Cost 4000 of a 20000 cap; refunded 16000.");
   });
 
   it("does not poll a crawl it did not start", async () => {

@@ -6,18 +6,18 @@ export interface ProxyCall {
   body?: unknown;
   /** The buyer, for the proxy's per-payer limits. */
   payer: string;
-  /** The most this call may cost, in Firecrawl credits. */
-  maxCredits: number;
+  /** The most this call may cost, in micro-USD. */
+  maxCost: number;
 }
 
 export interface ProxyResult {
   ok: boolean;
   status: number;
   text: string;
-  /** Credits this call cost. Absent when it never reached Firecrawl. */
-  credits?: number;
-  /** A job's final credits, once the proxy has settled it. */
-  jobCredits?: number;
+  /** What this call cost, in micro-USD. Absent when it never reached Firecrawl. */
+  cost?: number;
+  /** A job's final cost in micro-USD, once the proxy has settled it. */
+  jobCost?: number;
 }
 
 export function proxyClient(baseUrl: string, token: string) {
@@ -26,7 +26,7 @@ export function proxyClient(baseUrl: string, token: string) {
     path,
     body,
     payer,
-    maxCredits,
+    maxCost,
   }: ProxyCall): Promise<ProxyResult> {
     const response = await fetch(`${baseUrl}/firecrawl${path}`, {
       method,
@@ -35,7 +35,7 @@ export function proxyClient(baseUrl: string, token: string) {
         "content-type": "application/json",
         "x-invocation-id": randomUUID(),
         "x-payer": payer,
-        "x-max-cost": String(maxCredits),
+        "x-max-cost": String(maxCost),
       },
       body: body === undefined ? undefined : JSON.stringify(body),
       // The proxy gives Firecrawl 330 s.
@@ -45,8 +45,8 @@ export function proxyClient(baseUrl: string, token: string) {
       ok: response.ok,
       status: response.status,
       text: await response.text(),
-      credits: numberHeader(response.headers.get("x-proxy-cost")),
-      jobCredits: numberHeader(response.headers.get("x-proxy-job-cost")),
+      cost: numberHeader(response.headers.get("x-proxy-cost")),
+      jobCost: numberHeader(response.headers.get("x-proxy-job-cost")),
     };
   };
 }

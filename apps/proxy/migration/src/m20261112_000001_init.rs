@@ -37,6 +37,11 @@ impl MigrationTrait for Migration {
                             .not_null()
                             .default(Expr::cust("'{}'::jsonb")),
                     )
+                    .col(
+                        ColumnDef::new(Accounts::PriceCents)
+                            .big_integer()
+                            .not_null(),
+                    )
                     .col(enabled(Accounts::Enabled))
                     .col(created_at(Accounts::CreatedAt))
                     .index(
@@ -227,6 +232,7 @@ enum Accounts {
     Provider,
     Name,
     Limits,
+    PriceCents,
     Enabled,
     CreatedAt,
 }

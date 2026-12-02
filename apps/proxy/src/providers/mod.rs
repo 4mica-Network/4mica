@@ -27,6 +27,9 @@ pub struct Provider {
     /// JSON pointer to the cost the provider reports in its response body, if it reports one.
     /// Routes can override it.
     pub cost_field: Option<&'static str>,
+    /// Micro-USD per credit where an account's own price per credit is unknown: it sizes calls on a
+    /// free plan and prices a paid plan with no monthly quota.
+    pub credit_price: u64,
     pub jobs: Option<Jobs>,
     /// First match wins.
     pub routes: Vec<Route>,
@@ -171,6 +174,7 @@ mod tests {
             auth: Auth::Bearer,
             timeout: Duration::from_secs(1),
             cost_field: Some("/usage/credits"),
+            credit_price: 1,
             jobs: Some(Jobs {
                 id_field: "/id",
                 state_field: "/status",

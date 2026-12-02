@@ -219,6 +219,7 @@ mod tests {
             provider: "p".into(),
             name: "a".into(),
             limits,
+            price_cents: 0,
             enabled: true,
             created_at: Utc::now().into(),
         }

@@ -18,18 +18,20 @@ use entities::{account, credential, job};
 
 use crate::App;
 use crate::capacity::{Demand, Lease, credential_checks, payer_check};
+use crate::pricing::CreditPrice;
 use crate::providers::{JobRole, Provider, Route};
 use crate::repo::invocations::{self, NewInvocation, Outcome};
 use crate::repo::jobs::{self, NewJob};
 use crate::repo::{credentials, sellers};
 
-/// Request: the most the call may cost, in the provider's units. Reserved from quota up front.
+/// Request: the most the call may cost, in micro-USD. The credits it buys on the chosen account are
+/// reserved from quota up front.
 pub const MAX_COST_HEADER: &str = "x-max-cost";
-/// Response: what the call actually cost, in the provider's units. Absent when the call never
-/// reached the provider.
+/// Response: what the call actually cost, in micro-USD at the price of the account that served it.
+/// Absent when the call never reached the provider.
 pub const COST_HEADER: &str = "x-proxy-cost";
-/// Response to a job follow-up: the job's final cost once it has settled. It replaces what the
-/// starting call charged.
+/// Response to a job follow-up: the job's final cost in micro-USD once it has settled. It replaces
+/// what the starting call charged.
 pub const JOB_COST_HEADER: &str = "x-proxy-job-cost";
 
 /// Forwards a seller's call to the provider once the payer and an account have capacity for it.
@@ -80,7 +82,8 @@ pub async fn handle(
     let demand = Demand {
         bucket: route.bucket,
         class: route.class,
-        cost: max_cost,
+        // Set per account, from what `max_cost` buys there.
+        cost: 0,
         lease_ttl: provider.timeout + Duration::from_secs(5),
     };
 
@@ -103,85 +106,95 @@ pub async fn handle(
 
     let started = Instant::now();
     let pinned = job.as_ref().map(|j| j.credential_id);
-    let (response, outcome) =
-        match lease_credential(&app, provider.id, payer, &demand, pinned, invocation_id).await {
-            Ok((credential, account, key, lease)) => {
-                let mut done = send(
-                    &app,
-                    provider,
-                    route,
-                    credential.id,
-                    max_cost,
-                    provider.authorize(request, &key),
-                )
-                .await;
-                if route.job == Some(JobRole::Follow) {
-                    // The reported cost here is the job's running total, which settlement charges instead.
-                    done.cost = 0;
-                }
-                let job_cost = match (route.job, &job) {
-                    (Some(JobRole::Start), _) if done.status == InvocationStatus::Succeeded => {
-                        match provider.started_job_id(&done.body) {
-                            Some(job_id) => {
-                                let new = NewJob {
-                                    provider: provider.id,
-                                    job_id: &job_id,
-                                    invocation_id,
-                                    seller_id,
-                                    credential_id: credential.id,
-                                    reserved: done.cost,
-                                };
-                                if let Err(err) = jobs::create(&app.db, new).await {
-                                    error!(invocation_id, job_id, %err, "failed to record job");
-                                }
-                            }
-                            None => error!(invocation_id, "job start response has no job id"),
-                        }
-                        None
-                    }
-                    (_, Some(job)) => {
-                        settle_job(
-                            &app,
-                            provider,
-                            route,
-                            job,
-                            &account,
-                            done.status,
-                            &done.body,
-                        )
-                        .await
-                    }
-                    _ => None,
-                };
-                if let Err(err) = app.capacity.release(lease, done.cost).await {
-                    error!(invocation_id, %err, "failed to release capacity lease");
-                }
-                let outcome = Outcome {
-                    status: done.status,
-                    credential_id: Some(credential.id),
-                    upstream_status: done.upstream_status.map(i32::from),
-                    cost: Some(done.cost as i64),
-                    latency_ms: Some(started.elapsed().as_millis() as i32),
-                };
-                let mut response = done.response;
-                let headers = response.headers_mut();
-                headers.insert(COST_HEADER, HeaderValue::from(done.cost));
-                if let Some(cost) = job_cost {
-                    headers.insert(JOB_COST_HEADER, HeaderValue::from(cost));
-                }
-                (response, outcome)
+    let (response, outcome) = match lease_credential(
+        &app,
+        provider,
+        payer,
+        &demand,
+        max_cost,
+        pinned,
+        invocation_id,
+    )
+    .await
+    {
+        Ok((credential, account, key, lease)) => {
+            let price = CreditPrice::of(&account, provider.credit_price);
+            let mut done = send(
+                &app,
+                provider,
+                route,
+                credential.id,
+                price.credits_within(max_cost),
+                provider.authorize(request, &key),
+            )
+            .await;
+            if route.job == Some(JobRole::Follow) {
+                // The reported cost here is the job's running total, which settlement charges instead.
+                done.cost = 0;
             }
-            Err(err) => (
-                err.into_response(),
-                Outcome {
-                    status: InvocationStatus::Rejected,
-                    credential_id: None,
-                    upstream_status: None,
-                    cost: None,
-                    latency_ms: None,
-                },
-            ),
-        };
+            let job_cost = match (route.job, &job) {
+                (Some(JobRole::Start), _) if done.status == InvocationStatus::Succeeded => {
+                    match provider.started_job_id(&done.body) {
+                        Some(job_id) => {
+                            let new = NewJob {
+                                provider: provider.id,
+                                job_id: &job_id,
+                                invocation_id,
+                                seller_id,
+                                credential_id: credential.id,
+                                reserved: done.cost,
+                            };
+                            if let Err(err) = jobs::create(&app.db, new).await {
+                                error!(invocation_id, job_id, %err, "failed to record job");
+                            }
+                        }
+                        None => error!(invocation_id, "job start response has no job id"),
+                    }
+                    None
+                }
+                (_, Some(job)) => {
+                    settle_job(
+                        &app,
+                        provider,
+                        route,
+                        job,
+                        &account,
+                        done.status,
+                        &done.body,
+                    )
+                    .await
+                }
+                _ => None,
+            };
+            if let Err(err) = app.capacity.release(lease, done.cost).await {
+                error!(invocation_id, %err, "failed to release capacity lease");
+            }
+            let outcome = Outcome {
+                status: done.status,
+                credential_id: Some(credential.id),
+                upstream_status: done.upstream_status.map(i32::from),
+                cost: Some(done.cost as i64),
+                latency_ms: Some(started.elapsed().as_millis() as i32),
+            };
+            let mut response = done.response;
+            let headers = response.headers_mut();
+            headers.insert(COST_HEADER, HeaderValue::from(price.cost(done.cost)));
+            if let Some(credits) = job_cost {
+                headers.insert(JOB_COST_HEADER, HeaderValue::from(price.cost(credits)));
+            }
+            (response, outcome)
+        }
+        Err(err) => (
+            err.into_response(),
+            Outcome {
+                status: InvocationStatus::Rejected,
+                credential_id: None,
+                upstream_status: None,
+                cost: None,
+                latency_ms: None,
+            },
+        ),
+    };
 
     if let Err(err) = invocations::finish(&app.db, invocation_id, outcome).await {
         error!(invocation_id, %err, "failed to record invocation outcome");
@@ -205,8 +218,8 @@ async fn find_job(
         .ok_or_else(unknown)
 }
 
-/// The job's final cost: settles it on the first follow-up that shows a final state, moving the
-/// account's quota from the reserved to the final cost.
+/// The job's final cost in credits: settles it on the first follow-up that shows a final state,
+/// moving the account's quota from the reserved to the final cost.
 async fn settle_job(
     app: &App,
     provider: &Provider,
@@ -298,17 +311,22 @@ fn invalid_request(message: String) -> ApiError {
     ApiError::new(StatusCode::BAD_REQUEST, "invalid_request", message)
 }
 
-/// Picks the first credential whose limits all have room, and takes the capacity it needs.
+/// Picks the credential with the cheapest credits whose limits all have room, and takes the capacity
+/// that `budget` micro-USD buys on it.
 async fn lease_credential(
     app: &App,
-    provider: &str,
+    provider: &Provider,
     payer: &str,
     demand: &Demand<'_>,
+    budget: u64,
     pinned: Option<i64>,
     lease_id: &str,
 ) -> Result<(credential::Model, account::Model, String, Lease), ApiError> {
     let now = Utc::now();
-    let candidates = credentials::candidates(&app.db, provider, pinned).await?;
+    let price = |account: &account::Model| CreditPrice::of(account, provider.credit_price);
+    let mut candidates = credentials::candidates(&app.db, provider.id, pinned).await?;
+    // Stable, so accounts at the same price keep their random order.
+    candidates.sort_by(|(_, a), (_, b)| price(a).compare(&price(b)));
     if pinned.is_some() && candidates.is_empty() {
         return Err(ApiError::new(
             StatusCode::SERVICE_UNAVAILABLE,
@@ -321,8 +339,17 @@ async fn lease_credential(
             error!(credential = credential.id, env = %credential.key_env, "credential key is not set");
             continue;
         };
-        let mut checks = vec![payer_check(provider, payer, app.payer_rate_per_minute, now)];
-        checks.extend(credential_checks(credential.id, &account, demand, now));
+        let demand = Demand {
+            cost: price(&account).credits_within(budget),
+            ..*demand
+        };
+        let mut checks = vec![payer_check(
+            provider.id,
+            payer,
+            app.payer_rate_per_minute,
+            now,
+        )];
+        checks.extend(credential_checks(credential.id, &account, &demand, now));
         match app.capacity.acquire(&checks, lease_id, now).await? {
             Ok(lease) => return Ok((credential, account, key, lease)),
             Err(0) => {
@@ -351,13 +378,14 @@ struct Done {
     cost: u64,
 }
 
-/// Calls the provider; cost is its report, else `max_cost` on success or unknown outcome and 0 on failure.
+/// Calls the provider; cost in credits is its report, else `max_credits` on success or unknown
+/// outcome and 0 on failure.
 async fn send(
     app: &App,
     provider: &Provider,
     route: &Route,
     credential_id: i64,
-    max_cost: u64,
+    max_credits: u64,
     request: RequestBuilder,
 ) -> Done {
     let failed = |code, message: &str, status, cost| Done {
@@ -383,7 +411,7 @@ async fn send(
                 StatusCode::GATEWAY_TIMEOUT,
                 "provider timed out",
                 InvocationStatus::Unknown,
-                max_cost,
+                max_credits,
             );
         }
         Err(_) => {
@@ -391,7 +419,7 @@ async fn send(
                 StatusCode::BAD_GATEWAY,
                 "provider request failed",
                 InvocationStatus::Unknown,
-                max_cost,
+                max_credits,
             );
         }
     };
@@ -408,7 +436,7 @@ async fn send(
             StatusCode::BAD_GATEWAY,
             "provider response was cut off",
             InvocationStatus::Unknown,
-            max_cost,
+            max_credits,
         );
     };
     let reported = provider.reported_cost(route, &body);
@@ -443,7 +471,7 @@ async fn send(
                 cost: reported.unwrap_or(0),
             };
         }
-        _ if status.is_success() => (InvocationStatus::Succeeded, reported.unwrap_or(max_cost)),
+        _ if status.is_success() => (InvocationStatus::Succeeded, reported.unwrap_or(max_credits)),
         _ => (InvocationStatus::Failed, reported.unwrap_or(0)),
     };
 
