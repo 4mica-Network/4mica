@@ -31,6 +31,7 @@ vi.mock("@clerk/clerk-react", () => ({
   useAuth,
   useClerk: () => ({ signOut }),
   useReverification: () => vi.fn(),
+  useUser: () => ({ user: null }),
 }));
 vi.mock("@stores/hooks", () => ({
   useAppDispatch: () => dispatch,

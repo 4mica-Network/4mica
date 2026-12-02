@@ -2,7 +2,7 @@ import i18n from "@i18n";
 import type { AccessError } from "@/lib/accessErrors";
 import { notifyError } from "@/lib/notify";
 
-export type SignInReason = "sso_required" | "session_too_old";
+export type SignInReason = "sso_required" | "session_too_old" | "reauth";
 
 export const currentPath = (): string =>
   `${window.location.pathname}${window.location.search}`;

@@ -170,13 +170,15 @@ export function SignInPage() {
           </h1>
 
           <div className="mt-10 flex w-91.25 max-w-full flex-col items-center">
-            {reason === "session_too_old" && (
+            {(reason === "session_too_old" || reason === "reauth") && (
               <p
                 role="status"
                 className="mb-6 text-center text-ink-muted text-sm"
                 data-testid="sign-in-reason"
               >
-                {t("auth.signIn.sessionTooOld")}
+                {reason === "reauth"
+                  ? t("auth.signIn.reauth")
+                  : t("auth.signIn.sessionTooOld")}
               </p>
             )}
 

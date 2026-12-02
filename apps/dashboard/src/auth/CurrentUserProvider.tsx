@@ -11,13 +11,16 @@ import {
 import { resetSession } from "@stores/session";
 import { fetchUser } from "@stores/user/actions";
 import { Fragment, type ReactNode, useEffect, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { signInPath } from "@/auth/accessHandling";
 import { FullScreenLoader } from "@/auth/FullScreenLoader";
 import { useSecurityBridges } from "@/auth/useSecurityBridges";
+import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { accessErrorFromBody } from "@/lib/accessErrors";
 import { clearVerifyToken } from "@/lib/verifyToken";
 
 export function CurrentUserProvider({ children }: { children: ReactNode }) {
+  const { t } = useTranslation();
   const { isSignedIn, userId, getToken } = useAuth();
   const { signOut } = useClerk();
   const dispatch = useAppDispatch();
@@ -42,7 +45,7 @@ export function CurrentUserProvider({ children }: { children: ReactNode }) {
     void signOutRef.current({ redirectUrl });
   }).current;
 
-  useSecurityBridges(signOutTo);
+  const reauth = useSecurityBridges(signOutTo);
 
   useEffect(() => {
     setAuthTokenProvider((options) =>
@@ -101,8 +104,21 @@ export function CurrentUserProvider({ children }: { children: ReactNode }) {
   }
 
   return (
-    <Fragment key={`${activeOrganizationId ?? "default"}:${environment}`}>
-      {children}
-    </Fragment>
+    <>
+      <Fragment key={`${activeOrganizationId ?? "default"}:${environment}`}>
+        {children}
+      </Fragment>
+      <ConfirmDialog
+        isOpen={reauth.signInPrompt}
+        title={t("auth.reauth.title")}
+        confirmLabel={t("auth.reauth.confirm")}
+        intent="invert"
+        onConfirm={reauth.signInAgain}
+        onClose={reauth.closeSignInPrompt}
+        data-testid="reauth-sign-in"
+      >
+        <p>{t("auth.reauth.body")}</p>
+      </ConfirmDialog>
+    </>
   );
 }
