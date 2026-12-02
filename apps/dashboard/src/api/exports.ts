@@ -21,16 +21,6 @@ export const downloadCsv = async (
   saveBlob(new Blob([text], { type: "text/csv;charset=utf-8" }), filename);
 };
 
-export const exportPayments = (params: Params) =>
-  downloadCsv(
-    "/me/finance/export/payments.csv",
-    params,
-    `payments-${stamp()}.csv`,
-  );
-
-export const exportUsage = (params: Params) =>
-  downloadCsv("/me/finance/export/usage.csv", params, `usage-${stamp()}.csv`);
-
 export const exportAuditLog = (params: Params) =>
   downloadCsv(
     "/me/organization/audit-logs/export.csv",

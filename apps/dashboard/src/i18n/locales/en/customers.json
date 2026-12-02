@@ -183,7 +183,6 @@
   "customer.policy.discountPercent": "Percentage discount",
   "customer.policy.discountFixed": "Fixed discount",
   "customer.policy.minPayment": "Minimum payment",
-  "customer.policy.approvalThreshold": "Require approval above",
   "customer.policy.usageTitle": "Allowance used",
   "customer.policy.usageCount": "{{used}} of {{quota}}",
   "customer.policy.usageRemaining": "{{remaining}} left",

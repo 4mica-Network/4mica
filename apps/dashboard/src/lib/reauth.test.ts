@@ -2,7 +2,6 @@ import { HttpError } from "@4mica/http";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@/lib/notify", () => ({
-  notifyInfo: vi.fn(),
   notifyError: vi.fn(),
   notifySuccess: vi.fn(),
 }));

@@ -1,7 +1,6 @@
 import { PERMISSION, type Permission } from "@stores/organization/type";
 import {
   BadgeCheck,
-  BarChart3,
   Bell,
   BellRing,
   Blocks,
@@ -15,11 +14,9 @@ import {
   FolderKanban,
   Gauge,
   House,
-  Inbox,
   KeyRound,
   KeySquare,
   Landmark,
-  ListChecks,
   LockKeyhole,
   type LucideIcon,
   Radio,
@@ -47,7 +44,7 @@ export interface NavItem {
   icon: LucideIcon;
   end?: boolean;
   permission?: Permission;
-  badge?: "approvals" | "alerts";
+  badge?: "alerts";
   visibleIn?: Visibility;
   children?: NavItem[];
 }
@@ -112,33 +109,11 @@ export const NAV_SECTIONS: NavSection[] = [
         visibleIn: "team",
       },
       {
-        to: "/finance/approvals",
-        labelKey: "nav.approvals",
-        icon: Inbox,
-        permission: PERMISSION.FINANCE_READ,
-        badge: "approvals",
-        visibleIn: "team",
-      },
-      {
         to: "/finance/alerts",
         labelKey: "nav.alerts",
         icon: BellRing,
         permission: PERMISSION.FINANCE_READ,
         badge: "alerts",
-      },
-      {
-        to: "/finance/reports",
-        labelKey: "nav.reports",
-        icon: BarChart3,
-        permission: PERMISSION.FINANCE_READ,
-        visibleIn: "team",
-      },
-      {
-        to: "/finance/authorizations",
-        labelKey: "nav.authorizations",
-        icon: ListChecks,
-        permission: PERMISSION.FINANCE_READ,
-        visibleIn: "team",
       },
     ],
   },

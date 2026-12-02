@@ -1,6 +1,5 @@
 import * as api from "@api/organization";
 import i18n from "@i18n";
-import { handledAsApproval } from "@stores/approvalRequired";
 import { fetchOrganizations } from "@stores/organization/actions";
 import organizationActionTypes from "@stores/organization/actionTypes";
 import { errorCode, failureMessage } from "@stores/organization/saga";
@@ -58,9 +57,6 @@ export const auditParams = (filters: AuditFilters) =>
 const t = (key: string, defaultValue: string) => i18n.t(key, { defaultValue });
 
 function* fail(error: unknown, fallback: string, meta: PendingMeta) {
-  if (yield* handledAsApproval(error, teamActionFailed("", {}, meta))) {
-    return;
-  }
   const message =
     errorCode(error) === "identity_not_managed"
       ? t(

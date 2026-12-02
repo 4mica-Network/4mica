@@ -4,7 +4,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const { notifyError } = vi.hoisted(() => ({ notifyError: vi.fn() }));
 vi.mock("@/lib/notify", () => ({
   notifyError,
-  notifyInfo: vi.fn(),
   notifySuccess: vi.fn(),
 }));
 

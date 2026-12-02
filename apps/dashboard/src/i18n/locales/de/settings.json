@@ -269,7 +269,7 @@
   "team.roleDescription.OWNER": "Volle Kontrolle, einschließlich Governance-Regeln, Inhaberschaft und Löschen der Organisation.",
   "team.roleDescription.ADMIN": "Verwaltet Mitglieder, Wallets, Projekte, Schlüssel und Ausgaberichtlinien.",
   "team.roleDescription.DEVELOPER": "Arbeitet mit Agenten, APIs und Schlüsseln in den Projekten, auf die er Zugriff hat.",
-  "team.roleDescription.FINANCE": "Verwaltet Ausgaberichtlinien, Freigaben und Berichte. Sieht Zahlungen, erhält aber keine technischen Zugangsdaten wie API-Schlüssel.",
+  "team.roleDescription.FINANCE": "Verwaltet Ausgaberichtlinien und Warnungen. Sieht Zahlungen, erhält aber keine technischen Zugangsdaten wie API-Schlüssel.",
   "team.roleDescription.VIEWER": "Nur Lesezugriff auf Ressourcen und Zahlungen.",
   "auditLog.filter.search": "Aktionen, Ziele und Details durchsuchen",
   "auditLog.filter.actor": "Akteur",

@@ -1,5 +1,4 @@
-import { fetchList, selectAlerts, setListFilters } from "@stores/finance";
-import { ALERT_KINDS } from "@stores/finance/type";
+import { fetchAlerts, selectAlerts, setAlertFilters } from "@stores/finance";
 import { useAppDispatch, useAppSelector } from "@stores/hooks";
 import { selectCan } from "@stores/organization/selector";
 import { PERMISSION } from "@stores/organization/type";
@@ -19,12 +18,12 @@ export function FinanceAlerts() {
   const canManage = useAppSelector(selectCan(PERMISSION.FINANCE_MANAGE));
 
   useEffect(() => {
-    dispatch(fetchList("alerts"));
+    dispatch(fetchAlerts());
   }, [dispatch]);
 
-  const filter = (next: { acknowledged?: string; kind?: string }) => {
-    dispatch(setListFilters("alerts", next));
-    dispatch(fetchList("alerts"));
+  const filter = (acknowledged: string) => {
+    dispatch(setAlertFilters({ acknowledged }));
+    dispatch(fetchAlerts());
   };
 
   return (
@@ -43,21 +42,8 @@ export function FinanceAlerts() {
                 { value: "true", title: t("finance.alerts.acknowledged") },
                 { value: "", title: t("finance.filter.allStatuses") },
               ]}
-              onChange={(acknowledged) => filter({ acknowledged })}
+              onChange={filter}
               data-testid="alert-status-filter"
-            />
-            <ListToolbar.Filter
-              label={t("finance.filter.kind")}
-              value={alerts.filters.kind}
-              options={[
-                { value: "", title: t("finance.filter.allKinds") },
-                ...ALERT_KINDS.map((kind) => ({
-                  value: kind,
-                  title: t(`finance.alertKind.${kind}`),
-                })),
-              ]}
-              onChange={(kind) => filter({ kind })}
-              data-testid="alert-kind-filter"
             />
           </ListToolbar.Filters>
         </ListToolbar>
@@ -71,7 +57,7 @@ export function FinanceAlerts() {
             title: t("finance.alerts.emptyTitle"),
             description: t("finance.alerts.emptyDescription"),
           }}
-          onRetry={() => dispatch(fetchList("alerts"))}
+          onRetry={() => dispatch(fetchAlerts())}
           data-testid="alerts"
         >
           <div
@@ -87,7 +73,7 @@ export function FinanceAlerts() {
         <LoadMore
           visible={alerts.status === "loaded" && Boolean(alerts.nextCursor)}
           loading={alerts.isLoadingMore}
-          onClick={() => dispatch(fetchList("alerts", { append: true }))}
+          onClick={() => dispatch(fetchAlerts({ append: true }))}
           data-testid="alerts-load-more"
         />
       </div>

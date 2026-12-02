@@ -2,39 +2,20 @@ import type { SpendingPolicyPage } from "@api/finance";
 import * as api from "@api/finance";
 import i18n from "@i18n";
 import { fetchFinanceBadges } from "@stores/financeBadge/actions";
-import { errorCode, failureMessage } from "@stores/organization/saga";
+import { failureMessage } from "@stores/organization/saga";
 import { definedParams, type PendingMeta, pageBeyondEnd } from "@stores/utils";
 import { isNotFound, toIssueMap, toMessage } from "@utils/http-errors";
-import type { Task } from "redux-saga";
-import {
-  call,
-  cancel,
-  fork,
-  put,
-  select,
-  take,
-  takeEvery,
-  takeLatest,
-} from "redux-saga/effects";
-import {
-  forgetRequest,
-  sentForApproval,
-  storedRequest,
-} from "@/lib/approvalRequests";
+import { call, put, select, takeEvery, takeLatest } from "redux-saga/effects";
 import { notifyError, notifySuccess } from "@/lib/notify";
 import {
   alertUpdated,
-  applyApprovalSucceeded,
-  approvalUpdated,
   deletePolicySucceeded,
-  type FinanceList,
-  type FinanceReport,
+  fetchAlertsFailed,
+  fetchAlertsPending,
+  fetchAlertsSucceeded,
   fetchGovernanceFailed,
   fetchGovernancePending,
   fetchGovernanceSucceeded,
-  fetchListFailed,
-  fetchListPending,
-  fetchListSucceeded,
   fetchPolicies as fetchPoliciesAction,
   fetchPoliciesFailed,
   fetchPoliciesPending,
@@ -42,11 +23,7 @@ import {
   fetchPolicyFailed,
   fetchPolicyPending,
   fetchPolicySucceeded,
-  fetchReportFailed,
-  fetchReportPending,
-  fetchReportSucceeded,
   financeActionFailed,
-  freezePolicySucceeded,
   saveGovernanceSucceeded,
   savePolicySucceeded,
   setPolicyPage,
@@ -54,13 +31,10 @@ import {
 import actionTypes from "./actionTypes";
 import { selectFinanceState } from "./selector";
 import type {
-  ApprovalRequest,
-  ApprovalVote,
   CursorList,
   FinanceState,
   FinancialAlert,
   GovernanceSettings,
-  ReportRange,
   SpendingPolicy,
   SpendingPolicyInput,
 } from "./type";
@@ -69,38 +43,8 @@ export const FINANCE_PAGE_SIZE = 50;
 
 const t = (key: string, defaultValue: string) => i18n.t(key, { defaultValue });
 
-const CODE_MESSAGES: Record<string, [string, string]> = {
-  self_approval: [
-    "store.finance.selfApproval",
-    "You asked for this change, so someone else has to decide it.",
-  ],
-  already_decided: [
-    "store.finance.alreadyDecided",
-    "You've already decided this request.",
-  ],
-  approval_closed: [
-    "store.finance.approvalClosed",
-    "This request has already been decided, cancelled or has expired.",
-  ],
-  approval_invalid: [
-    "store.finance.approvalInvalid",
-    "This approval can no longer be used. It may have expired, been used already, or the change no longer matches what was approved.",
-  ],
-};
-
-const messageFor = (error: unknown, fallback: string): string => {
-  const code = errorCode(error);
-  const known = code ? CODE_MESSAGES[code] : undefined;
-  return known ? t(...known) : failureMessage(error, fallback);
-};
-
 function* fail(error: unknown, fallback: string, meta: PendingMeta) {
-  if (sentForApproval(error)) {
-    yield put(financeActionFailed("", {}, meta));
-    yield put(fetchFinanceBadges());
-    return;
-  }
-  const message = messageFor(error, fallback);
+  const message = failureMessage(error, fallback);
   const issues = toIssueMap(error);
   yield put(financeActionFailed(message, issues, meta));
   if (Object.keys(issues).length === 0) {
@@ -110,17 +54,6 @@ function* fail(error: unknown, fallback: string, meta: PendingMeta) {
     });
   }
 }
-
-export const startOfDay = (day: string): string =>
-  day ? `${day}T00:00:00.000Z` : "";
-
-export const endOfDay = (day: string): string =>
-  day ? `${day}T23:59:59.999Z` : "";
-
-export const rangeParams = (range: ReportRange) => ({
-  from: startOfDay(range.from),
-  to: endOfDay(range.to),
-});
 
 export function* fetchPolicies(): Generator {
   try {
@@ -232,91 +165,23 @@ export function* deletePolicy(action: {
   }
 }
 
-export function* freezePolicy(action: {
+export function* fetchAlerts(action: {
   type: string;
-  payload: { id: string; frozen: boolean };
-  meta: PendingMeta;
+  payload: { append: boolean };
 }): Generator {
-  const { id, frozen } = action.payload;
+  const { append } = action.payload;
   try {
-    const policy = (yield call(() =>
-      api.freezeSpendingPolicy(id, frozen),
-    )) as SpendingPolicy;
-    yield put(freezePolicySucceeded(policy, action.meta));
-    notifySuccess({
-      title: frozen
-        ? t("store.finance.frozenTitle", "Spending frozen")
-        : t("store.finance.unfrozenTitle", "Spending unfrozen"),
-      content: frozen
-        ? t(
-            "store.finance.frozenBody",
-            "Agents that check before paying will be told not to spend under this policy.",
-          )
-        : t(
-            "store.finance.unfrozenBody",
-            "Agents can spend under this policy again, within its limits.",
-          ),
-    });
-  } catch (error) {
-    yield* fail(
-      error,
-      t("store.finance.freezeFailed", "Couldn't change the freeze."),
-      action.meta,
-    );
-  }
-}
-
-const listRequest = (
-  list: FinanceList,
-  state: FinanceState,
-  cursor: string | null,
-) => {
-  const base = { limit: FINANCE_PAGE_SIZE, ...definedParams({ cursor }) };
-  if (list === "approvals") {
-    return api.getApprovals({
-      ...base,
-      ...definedParams({ ...state.approvals.filters }),
-    });
-  }
-  if (list === "alerts") {
-    const { acknowledged, kind } = state.alerts.filters;
-    return api.getAlerts({ ...base, ...definedParams({ acknowledged, kind }) });
-  }
-  const { status, projectId, from, to } = state.authorizations.filters;
-  return api.getSpendAuthorizations({
-    ...base,
-    ...definedParams({
-      status,
-      projectId,
-      from: startOfDay(from),
-      to: endOfDay(to),
-    }),
-  });
-};
-
-const LIST_FAILURES: Record<FinanceList, [string, string]> = {
-  approvals: ["store.finance.approvalsFailed", "Couldn't load the approvals."],
-  alerts: ["store.finance.alertsFailed", "Couldn't load the alerts."],
-  authorizations: [
-    "store.finance.authorizationsFailed",
-    "Couldn't load the spend checks.",
-  ],
-};
-
-export function* fetchList(action: {
-  type: string;
-  payload: { list: FinanceList; append: boolean };
-}): Generator {
-  const { list, append } = action.payload;
-  try {
-    yield put(fetchListPending(list, append));
-    const state = (yield select(selectFinanceState)) as FinanceState;
-    const result = (yield call(() =>
-      listRequest(list, state, append ? state[list].nextCursor : null),
-    )) as CursorList<never>;
+    yield put(fetchAlertsPending(append));
+    const { alerts } = (yield select(selectFinanceState)) as FinanceState;
+    const result = (yield call(api.getAlerts, {
+      limit: FINANCE_PAGE_SIZE,
+      ...definedParams({
+        cursor: append ? alerts.nextCursor : null,
+        acknowledged: alerts.filters.acknowledged,
+      }),
+    })) as CursorList<FinancialAlert>;
     yield put(
-      fetchListSucceeded({
-        list,
+      fetchAlertsSucceeded({
         items: result.items,
         nextCursor: result.nextCursor,
         append,
@@ -324,101 +189,12 @@ export function* fetchList(action: {
     );
   } catch (error) {
     yield put(
-      fetchListFailed(list, toMessage(error, t(...LIST_FAILURES[list]))),
-    );
-  }
-}
-
-export function* decideApproval(action: {
-  type: string;
-  payload: { id: string; vote: ApprovalVote; comment?: string };
-  meta: PendingMeta;
-}): Generator {
-  const { id, vote, comment } = action.payload;
-  try {
-    const approval = (yield call(() =>
-      api.decideApproval(id, {
-        vote,
-        ...(comment?.trim() ? { comment: comment.trim() } : {}),
-      }),
-    )) as ApprovalRequest;
-    yield put(approvalUpdated(approval, action.meta));
-    yield put(fetchFinanceBadges());
-    notifySuccess({
-      title:
-        vote === "APPROVE"
-          ? t("store.finance.approvedTitle", "Approval recorded")
-          : t("store.finance.rejectedTitle", "Request rejected"),
-      content: approval.summary,
-    });
-  } catch (error) {
-    yield* fail(
-      error,
-      t("store.finance.decideFailed", "Couldn't record your decision."),
-      action.meta,
-    );
-  }
-}
-
-export function* cancelApproval(action: {
-  type: string;
-  payload: { id: string };
-  meta: PendingMeta;
-}): Generator {
-  try {
-    const approval = (yield call(() =>
-      api.cancelApproval(action.payload.id),
-    )) as ApprovalRequest;
-    yield put(approvalUpdated(approval, action.meta));
-    yield put(fetchFinanceBadges());
-  } catch (error) {
-    yield* fail(
-      error,
-      t("store.finance.cancelFailed", "Couldn't cancel the request."),
-      action.meta,
-    );
-  }
-}
-
-export function* applyApproval(action: {
-  type: string;
-  payload: { id: string };
-  meta: PendingMeta;
-  onApplied?: (result: unknown) => void;
-}): Generator {
-  const { id } = action.payload;
-  const request = storedRequest(id);
-  if (!request) {
-    yield put(
-      financeActionFailed(
-        t(
-          "store.finance.applyMissing",
-          "This browser doesn't have the original change. Make it again; the approval will be reused.",
+      fetchAlertsFailed(
+        toMessage(
+          error,
+          t("store.finance.alertsFailed", "Couldn't load the alerts."),
         ),
-        {},
-        action.meta,
       ),
-    );
-    return;
-  }
-  try {
-    const result = (yield call(() =>
-      api.applyApprovedRequest(id, request),
-    )) as unknown;
-    yield put(applyApprovalSucceeded(id, action.meta));
-    action.onApplied?.(result);
-    notifySuccess({
-      title: t("store.finance.appliedTitle", "Change applied"),
-      content: request.summary,
-    });
-  } catch (error) {
-    if (errorCode(error) === "approval_invalid") {
-      forgetRequest(id);
-    }
-    yield* fail(
-      error,
-      t("store.finance.applyFailed", "Couldn't apply the change."),
-      action.meta,
     );
   }
 }
@@ -439,48 +215,6 @@ export function* acknowledgeAlert(action: {
       error,
       t("store.finance.acknowledgeFailed", "Couldn't acknowledge the alert."),
       action.meta,
-    );
-  }
-}
-
-export function* fetchReport(action: {
-  type: string;
-  payload: { report: FinanceReport };
-}): Generator {
-  const { report } = action.payload;
-  try {
-    yield put(fetchReportPending(report));
-    const { reports } = (yield select(selectFinanceState)) as FinanceState;
-    const range = rangeParams(reports.range);
-    if (report === "summary") {
-      const result = (yield call(() =>
-        api.getFinanceSummary(range),
-      )) as Awaited<ReturnType<typeof api.getFinanceSummary>>;
-      yield put(fetchReportSucceeded("summary", result));
-    } else if (report === "usage") {
-      const { items } = (yield call(() =>
-        api.getFinanceUsage({
-          ...range,
-          groupBy: reports.groupBy,
-          direction: reports.direction,
-        }),
-      )) as Awaited<ReturnType<typeof api.getFinanceUsage>>;
-      yield put(fetchReportSucceeded("usage", items));
-    } else {
-      const result = (yield call(() =>
-        api.getReconciliation(range),
-      )) as Awaited<ReturnType<typeof api.getReconciliation>>;
-      yield put(fetchReportSucceeded("reconciliation", result));
-    }
-  } catch (error) {
-    yield put(
-      fetchReportFailed(
-        report,
-        toMessage(
-          error,
-          t("store.finance.reportFailed", "Couldn't load the report."),
-        ),
-      ),
     );
   }
 }
@@ -534,24 +268,6 @@ export function* saveGovernance(action: {
   }
 }
 
-const takeLatestBy = <A extends { type: string; payload: object }>(
-  pattern: string,
-  keyOf: (action: A) => string,
-  worker: (action: A) => Generator,
-) =>
-  fork(function* () {
-    const running = new Map<string, Task>();
-    while (true) {
-      const action = (yield take(pattern)) as A;
-      const key = keyOf(action);
-      const previous = running.get(key);
-      if (previous?.isRunning()) {
-        yield cancel(previous);
-      }
-      running.set(key, (yield fork(worker, action)) as Task);
-    }
-  });
-
 export default [
   takeLatest(
     [actionTypes.FETCH_POLICIES_REQUESTED, actionTypes.SET_POLICY_PAGE],
@@ -560,21 +276,8 @@ export default [
   takeLatest(actionTypes.FETCH_POLICY_REQUESTED, fetchPolicy),
   takeEvery(actionTypes.SAVE_POLICY_REQUESTED, savePolicy),
   takeEvery(actionTypes.DELETE_POLICY_REQUESTED, deletePolicy),
-  takeEvery(actionTypes.FREEZE_POLICY_REQUESTED, freezePolicy),
-  takeLatestBy(
-    actionTypes.FETCH_LIST_REQUESTED,
-    (action: Parameters<typeof fetchList>[0]) => action.payload.list,
-    fetchList,
-  ),
-  takeEvery(actionTypes.DECIDE_APPROVAL_REQUESTED, decideApproval),
-  takeEvery(actionTypes.CANCEL_APPROVAL_REQUESTED, cancelApproval),
-  takeEvery(actionTypes.APPLY_APPROVAL_REQUESTED, applyApproval),
+  takeLatest(actionTypes.FETCH_ALERTS_REQUESTED, fetchAlerts),
   takeEvery(actionTypes.ACKNOWLEDGE_ALERT_REQUESTED, acknowledgeAlert),
-  takeLatestBy(
-    actionTypes.FETCH_REPORT_REQUESTED,
-    (action: Parameters<typeof fetchReport>[0]) => action.payload.report,
-    fetchReport,
-  ),
   takeLatest(actionTypes.FETCH_GOVERNANCE_REQUESTED, fetchGovernance),
   takeEvery(actionTypes.SAVE_GOVERNANCE_REQUESTED, saveGovernance),
 ];

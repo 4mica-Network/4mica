@@ -36,21 +36,12 @@ const POLICY: SpendingPolicy = {
   id: "pol_1",
   name: "Research budget",
   scope: "ORGANIZATION",
-  projectId: null,
   agentId: null,
-  apiKeyId: null,
-  mode: "ENFORCE",
   network: "BASE_SEPOLIA",
   assetAddress: null,
-  perPaymentLimit: "5",
   dailyLimit: "100",
   monthlyLimit: null,
-  approvalThreshold: null,
-  approvalsRequired: 1,
-  allowedRecipients: [],
   alertThresholds: [80, 100],
-  frozen: false,
-  frozenAt: null,
   enabled: true,
   createdAt: "2026-11-01T00:00:00.000Z",
   updatedAt: "2026-11-01T00:00:00.000Z",
@@ -135,21 +126,28 @@ describe("spending limits in a personal workspace", () => {
     expect(screen.queryByText("Budget alerts")).toBeNull();
     expect(dispatched).not.toContainEqual(
       expect.objectContaining({
-        type: financeActionTypes.FETCH_LIST_REQUESTED,
+        type: financeActionTypes.FETCH_ALERTS_REQUESTED,
       }),
     );
   });
 
   it("creates a limit from its name, its target and its limits only", () => {
     renderPolicies(organization());
-    startPolicy();
+    fireEvent.click(screen.getByTestId("policy-create"));
+
+    expect(screen.queryByText("Mode")).toBeNull();
+    fireEvent.change(screen.getByLabelText(/Name/), {
+      target: { value: "Research budget" },
+    });
     next();
     next();
 
-    expect(screen.getByLabelText("Per payment")).toBeInTheDocument();
+    expect(screen.getByLabelText(/Token/)).toBeInTheDocument();
+    expect(screen.getByLabelText("Daily limit")).toBeInTheDocument();
+    expect(screen.getByLabelText("Monthly limit")).toBeInTheDocument();
+    expect(screen.queryByLabelText("Per payment")).toBeNull();
+    expect(screen.queryByLabelText(/Approval above/)).toBeNull();
     expect(screen.getByTestId("policy-alerts-note")).toHaveTextContent("80%");
-    expect(screen.queryByLabelText(/Allowed recipients/)).toBeNull();
-    expect(screen.queryByLabelText(/Approvals needed/)).toBeNull();
     expect(screen.queryByLabelText(/Alert at/)).toBeNull();
   });
 
@@ -168,7 +166,7 @@ describe("spending limits in a personal workspace", () => {
 });
 
 describe("spending policies in an organization", () => {
-  it("offers every scope", async () => {
+  it("offers the whole organization or one agent", async () => {
     renderPolicies(organization({ id: "acme", personal: false }));
 
     expect(
@@ -183,9 +181,8 @@ describe("spending policies in an organization", () => {
     await waitFor(() =>
       expect(
         screen.getAllByRole("option").map((option) => option.textContent),
-      ).toContain("Whole organization"),
+      ).toEqual(["Whole organization", "Agent"]),
     );
-    expect(screen.getAllByRole("option")).toHaveLength(4);
   });
 });
 
@@ -215,7 +212,7 @@ describe("creating a policy step by step", () => {
     next();
 
     expect(screen.getByLabelText(/Token/)).not.toHaveTextContent("Any token");
-    expect(screen.getByLabelText("Per payment")).toBeEnabled();
+    expect(screen.getByLabelText("Daily limit")).toBeEnabled();
   });
 
   it("refuses to create a policy without a limit", () => {
@@ -303,7 +300,6 @@ describe("a policy's page", () => {
             asset: null,
             spentToday: "25",
             spentThisMonth: "300",
-            reserved: "0",
           },
         },
       ],
@@ -317,7 +313,7 @@ describe("a policy's page", () => {
     );
   });
 
-  it("asks before freezing or deleting a policy", () => {
+  it("asks before deleting a policy and offers no freeze", () => {
     renderPolicies(team, {
       path: "/finance/policies/pol_1",
       policies: [POLICY],
@@ -325,15 +321,7 @@ describe("a policy's page", () => {
     const requested = (type: string) =>
       dispatched.filter((action) => action.type === type);
 
-    fireEvent.click(screen.getByTestId("policy-freeze"));
-    expect(requested(financeActionTypes.FREEZE_POLICY_REQUESTED)).toHaveLength(
-      0,
-    );
-    fireEvent.click(screen.getByTestId("policy-freeze-dialog-confirm"));
-    expect(requested(financeActionTypes.FREEZE_POLICY_REQUESTED)).toEqual([
-      expect.objectContaining({ payload: { id: "pol_1", frozen: true } }),
-    ]);
-
+    expect(screen.queryByTestId("policy-freeze")).toBeNull();
     fireEvent.click(screen.getByTestId("policy-delete"));
     expect(requested(financeActionTypes.DELETE_POLICY_REQUESTED)).toHaveLength(
       0,
@@ -344,7 +332,7 @@ describe("a policy's page", () => {
     ]);
   });
 
-  it("offers the advanced setup", () => {
+  it("offers the alert thresholds on their own card", () => {
     renderPolicies(team, {
       path: "/finance/policies/pol_1",
       policies: [POLICY],
@@ -353,9 +341,13 @@ describe("a policy's page", () => {
     expect(
       screen.getByRole("heading", { name: "Research budget" }),
     ).toBeInTheDocument();
-    expect(screen.getByLabelText(/Approvals needed/)).toBeInTheDocument();
-    expect(screen.getByLabelText(/Allowed recipients/)).toBeInTheDocument();
+    expect(screen.getByTestId("policy-alerts")).toContainElement(
+      screen.getByLabelText(/Alert at/),
+    );
     expect(screen.getByLabelText(/Alert at/)).toHaveValue("80, 100");
+    expect(screen.queryByText("Mode")).toBeNull();
+    expect(screen.queryByLabelText(/Approvals needed/)).toBeNull();
+    expect(screen.queryByLabelText(/Allowed recipients/)).toBeNull();
   });
 
   it("saves only the section that changed, keeping the rest", () => {
@@ -367,11 +359,11 @@ describe("a policy's page", () => {
     fireEvent.change(screen.getByLabelText(/Alert at/), {
       target: { value: "50, 90" },
     });
-    fireEvent.change(screen.getByLabelText("Per payment"), {
+    fireEvent.change(screen.getByLabelText("Daily limit"), {
       target: { value: "9" },
     });
     fireEvent.submit(
-      screen.getByTestId("policy-advanced").closest("form") as HTMLFormElement,
+      screen.getByTestId("policy-alerts").closest("form") as HTMLFormElement,
     );
 
     expect(saved()).toEqual([
@@ -380,7 +372,6 @@ describe("a policy's page", () => {
           id: "pol_1",
           data: expect.objectContaining({
             alertThresholds: [50, 90],
-            perPaymentLimit: "5",
             dailyLimit: "100",
           }),
         },
@@ -388,15 +379,14 @@ describe("a policy's page", () => {
     ]);
   });
 
-  it("names a personal policy after your agents and hides approvals", () => {
+  it("names a personal policy after your agents", () => {
     renderPolicies(organization(), {
       path: "/finance/policies/pol_1",
       policies: [POLICY],
     });
 
     expect(screen.getAllByText(/All your agents/).length).toBeGreaterThan(0);
-    expect(screen.queryByLabelText(/Approvals needed/)).toBeNull();
-    expect(screen.getByLabelText(/Allowed recipients/)).toBeInTheDocument();
+    expect(screen.getByLabelText(/Alert at/)).toBeInTheDocument();
   });
 
   it("says when the policy is gone", () => {

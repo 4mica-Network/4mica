@@ -117,12 +117,8 @@ function NavBadge({
 }) {
   const { t } = useTranslation();
   const badges = useAppSelector(selectFinanceBadges);
-  const count =
-    kind === "approvals"
-      ? badges.pendingApprovals
-      : badges.unacknowledgedAlerts;
-  const more =
-    kind === "approvals" ? badges.more.approvals : badges.more.alerts;
+  const count = badges.unacknowledgedAlerts;
+  const more = badges.moreAlerts;
   if (count === 0) {
     return null;
   }

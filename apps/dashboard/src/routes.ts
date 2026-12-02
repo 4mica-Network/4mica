@@ -62,19 +62,8 @@ const SpendingPolicies = lazyPage("pages/spending-policies", () =>
 const PolicyDetail = lazyPage("pages/policy-detail", () =>
   import("@/pages/policy-detail").then((page) => page.PolicyDetail),
 );
-const Approvals = lazyPage("pages/approvals", () =>
-  import("@/pages/approvals").then((page) => page.Approvals),
-);
 const FinanceAlerts = lazyPage("pages/finance-alerts", () =>
   import("@/pages/finance-alerts").then((page) => page.FinanceAlerts),
-);
-const FinanceReports = lazyPage("pages/finance-reports", () =>
-  import("@/pages/finance-reports").then((page) => page.FinanceReports),
-);
-const SpendAuthorizations = lazyPage("pages/spend-authorizations", () =>
-  import("@/pages/spend-authorizations").then(
-    (page) => page.SpendAuthorizations,
-  ),
 );
 const GovernanceSettings = lazyPage("pages/governance", () =>
   import("@/pages/governance").then((page) => page.GovernanceSettings),
@@ -167,10 +156,7 @@ export const APP_PAGES: RouteMeta[] = [
   },
   { path: "finance/policies", component: SpendingPolicies },
   { path: "finance/policies/:id", component: PolicyDetail },
-  { path: "finance/approvals", component: Approvals },
   { path: "finance/alerts", component: FinanceAlerts },
-  { path: "finance/reports", component: FinanceReports },
-  { path: "finance/authorizations", component: SpendAuthorizations },
   { path: "help", component: Help },
   { path: "help/requests/:id", component: HelpRequestDetail },
 ];

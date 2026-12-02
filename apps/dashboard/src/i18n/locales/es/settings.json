@@ -269,7 +269,7 @@
   "team.roleDescription.OWNER": "Control total, incluidas las reglas de gobernanza, la propiedad y la eliminación de la organización.",
   "team.roleDescription.ADMIN": "Gestiona miembros, monederos, proyectos, claves y políticas de gasto.",
   "team.roleDescription.DEVELOPER": "Trabaja con agentes, API y claves en los proyectos a los que tiene acceso.",
-  "team.roleDescription.FINANCE": "Gestiona políticas de gasto, aprobaciones e informes. Ve los pagos, pero no recibe credenciales técnicas como claves API.",
+  "team.roleDescription.FINANCE": "Gestiona políticas de gasto y alertas. Ve los pagos, pero no recibe credenciales técnicas como claves API.",
   "team.roleDescription.VIEWER": "Acceso de solo lectura a recursos y pagos.",
   "auditLog.filter.search": "Buscar acciones, destinos y detalles",
   "auditLog.filter.actor": "Autor",

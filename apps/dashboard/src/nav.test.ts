@@ -69,9 +69,6 @@ describe("navigation in a personal workspace", () => {
   });
 
   it.each([
-    "/finance/approvals",
-    "/finance/reports",
-    "/finance/authorizations",
     "/settings/team",
     "/settings/projects",
     "/settings/roles",
@@ -106,10 +103,7 @@ describe("navigation in an organization", () => {
 
     expect(finance?.items.map((item) => item.labelKey)).toEqual([
       "nav.policies",
-      "nav.approvals",
       "nav.alerts",
-      "nav.reports",
-      "nav.authorizations",
     ]);
   });
 

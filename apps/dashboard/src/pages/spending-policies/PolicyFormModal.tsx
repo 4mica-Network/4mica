@@ -8,7 +8,6 @@ import {
   selectIsFinancePending,
 } from "@stores/finance";
 import { useAppDispatch, useAppSelector } from "@stores/hooks";
-import { selectActiveProjectId } from "@stores/project/selector";
 import { BellRing } from "lucide-react";
 import {
   type FormEvent,
@@ -33,19 +32,9 @@ import { usePolicyFields, useTokenChoices } from "./usePolicyFields";
 const STEPS = ["basics", "target", "limits"] as const;
 
 const STEP_FIELDS: readonly (readonly PolicyErrorKey[])[] = [
-  ["name", "mode"],
-  ["scope", "projectId", "agentId", "apiKeyId"],
-  [
-    "token",
-    "limits",
-    "perPaymentLimit",
-    "dailyLimit",
-    "monthlyLimit",
-    "approvalThreshold",
-    "approvalsRequired",
-    "allowedRecipients",
-    "alertThresholds",
-  ],
+  ["name"],
+  ["scope", "agentId"],
+  ["token", "limits", "dailyLimit", "monthlyLimit", "alertThresholds"],
 ];
 
 const stepOf = (key: PolicyErrorKey): number =>
@@ -63,7 +52,6 @@ export function PolicyFormModal({
   const { t } = useTranslation();
   const dispatch = useAppDispatch();
   const formId = useId();
-  const activeProjectId = useAppSelector(selectActiveProjectId);
   const isSaving = useAppSelector(
     selectIsFinancePending(financePendingKeys.savePolicy),
   );
@@ -71,9 +59,7 @@ export function PolicyFormModal({
   const issues = useAppSelector(selectFinanceIssues);
   const defaultToken = useTokenChoices(null)[0]?.value ?? "";
 
-  const [draft, setDraft] = useState<PolicyDraft>(() =>
-    emptyDraft(activeProjectId ?? ""),
-  );
+  const [draft, setDraft] = useState<PolicyDraft>(emptyDraft);
   const [step, setStep] = useState(0);
   const [checkedStep, setCheckedStep] = useState(-1);
   useStepWithIssue(issues, STEP_FIELDS, setStep);
@@ -83,13 +69,13 @@ export function PolicyFormModal({
       return;
     }
     setDraft({
-      ...emptyDraft(activeProjectId ?? ""),
+      ...emptyDraft(),
       token: defaultToken,
     });
     setStep(0);
     setCheckedStep(-1);
     dispatch(clearFinanceIssues());
-  }, [dispatch, isOpen, activeProjectId, defaultToken]);
+  }, [dispatch, isOpen, defaultToken]);
 
   useOnSuccess(isSaving, failed, onClose);
 
@@ -130,10 +116,7 @@ export function PolicyFormModal({
   };
 
   const stepContent: ReactNode[] = [
-    <>
-      {fields.name}
-      {fields.mode}
-    </>,
+    fields.name,
     fields.target,
     <>
       {fields.limits}

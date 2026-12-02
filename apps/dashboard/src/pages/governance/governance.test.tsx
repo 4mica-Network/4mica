@@ -16,9 +16,6 @@ import "@/i18n";
 import { GovernanceSettings } from "./index";
 
 const SETTINGS = {
-  approvalsRequired: 1,
-  governedActions: ["wallet.remove" as const],
-  approvalTtlHours: 72,
   financeRecipientIds: [],
   auditRetentionDays: null,
 };
@@ -74,33 +71,34 @@ describe("governance settings", () => {
     renderGovernance("OWNER", ["finance.read", "governance.manage"]);
 
     expect(screen.queryByTestId("governance-read-only")).toBeNull();
-    fireEvent.click(
-      screen.getByTestId("governance-action-spending_policy.change-checkbox"),
-    );
+    fireEvent.change(screen.getByLabelText("Keep entries for (days)"), {
+      target: { value: "90" },
+    });
     fireEvent.click(screen.getByTestId("governance-save"));
 
-    expect(dispatched).toContainEqual(
-      expect.objectContaining({
-        type: "SAVE_GOVERNANCE_REQUESTED",
-        payload: expect.objectContaining({
-          governedActions: ["spending_policy.change", "wallet.remove"],
-        }),
-      }),
-    );
+    expect(dispatched).toContainEqual({
+      type: "SAVE_GOVERNANCE_REQUESTED",
+      payload: { financeRecipientIds: [], auditRetentionDays: 90 },
+      meta: { pendingKey: "governance" },
+    });
+  });
+
+  it("refuses a retention outside 30 to 3650 days", () => {
+    renderGovernance("OWNER", ["finance.read", "governance.manage"]);
+
+    fireEvent.change(screen.getByLabelText("Keep entries for (days)"), {
+      target: { value: "5" },
+    });
+
+    expect(screen.getByTestId("governance-save")).toBeDisabled();
   });
 
   it("shows the rules read-only to anyone who can only read finance", () => {
-    renderGovernance("FINANCE", [
-      "finance.read",
-      "finance.manage",
-      "approvals.decide",
-    ]);
+    renderGovernance("FINANCE", ["finance.read", "finance.manage"]);
 
     expect(screen.getByTestId("governance-read-only")).toBeInTheDocument();
     expect(screen.queryByTestId("governance-save")).toBeNull();
-    expect(
-      screen.getByTestId("governance-action-wallet.remove-checkbox"),
-    ).toBeDisabled();
+    expect(screen.getByLabelText("Keep entries for (days)")).toBeDisabled();
   });
 
   it("explains the page is unavailable without finance.read", () => {

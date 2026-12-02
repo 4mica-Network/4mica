@@ -68,7 +68,6 @@ const customer = (over: Partial<Customer> = {}): Customer => ({
   discountPercent: null,
   discountFixed: null,
   minPaymentAmount: null,
-  approvalThreshold: null,
   identities: [
     {
       id: "identity_1",
@@ -470,21 +469,20 @@ describe("PolicyPanel", () => {
     ).toBeDisabled();
   });
 
-  it("sends the discounts and thresholds the owner typed", () => {
+  it("sends the discounts and minimum the owner typed", () => {
     renderPanel();
 
     type("policy-discount-percent", "10");
     type("policy-discount-fixed", "0.50");
     type("policy-min-payment", "0.01");
-    type("policy-approval", "100");
     fireEvent.click(screen.getByRole("button", { name: "settings.update" }));
 
     expect(lastAction()?.payload.data).toMatchObject({
       discountPercent: "10",
       discountFixed: "0.50",
       minPaymentAmount: "0.01",
-      approvalThreshold: "100",
     });
+    expect(lastAction()?.payload.data).not.toHaveProperty("approvalThreshold");
   });
 
   it("sends nulls rather than empty strings for untouched fields", () => {
@@ -496,7 +494,6 @@ describe("PolicyPanel", () => {
     expect(lastAction()?.payload.data).toMatchObject({
       discountFixed: null,
       minPaymentAmount: null,
-      approvalThreshold: null,
       freeQuotaUnit: null,
     });
   });

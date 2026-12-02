@@ -25,7 +25,6 @@ const customer = (over: Partial<Customer> = {}): Customer => ({
   discountPercent: null,
   discountFixed: null,
   minPaymentAmount: null,
-  approvalThreshold: null,
   identities: [],
   totalSpend: [],
   recentSpend: [],

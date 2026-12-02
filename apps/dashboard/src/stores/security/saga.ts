@@ -1,7 +1,6 @@
 import { HttpError } from "@4mica/http";
 import * as api from "@api/security";
 import i18n from "@i18n";
-import { handledAsApproval } from "@stores/approvalRequired";
 import type { Permission } from "@stores/organization/type";
 import { fetchMembers } from "@stores/team/actions";
 import type { PendingMeta } from "@stores/utils";
@@ -118,9 +117,6 @@ function* fail(error: unknown, fallback: string, meta: PendingMeta) {
     issues: toIssueMap(error),
     detail: body,
   };
-  if (yield* handledAsApproval(error, securityOpFailed({ ...failure }, meta))) {
-    return;
-  }
   yield put(securityOpFailed(failure, meta));
   notifyError({
     title: t("security.failedTitle", "Something went wrong"),

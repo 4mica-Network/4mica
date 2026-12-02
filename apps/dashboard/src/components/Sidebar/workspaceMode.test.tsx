@@ -133,8 +133,7 @@ describe("sidebar in a personal workspace", () => {
 
     expect(screen.queryByTestId("project-switcher")).toBeNull();
     expect(navLabels()).toContain("Spending limits");
-    expect(navLabels()).not.toContain("Approvals");
-    expect(navLabels()).not.toContain("Reports");
+    expect(navLabels()).not.toContain("Policies & budgets");
   });
 
   it("names the personal workspace in the header", () => {
@@ -178,13 +177,7 @@ describe("sidebar in an organization", () => {
 
     expect(screen.queryByTestId("project-switcher")).toBeNull();
     expect(navLabels()).toEqual(
-      expect.arrayContaining([
-        "Policies & budgets",
-        "Approvals",
-        "Alerts",
-        "Reports",
-        "Spend checks",
-      ]),
+      expect.arrayContaining(["Policies & budgets", "Alerts"]),
     );
   });
 
@@ -297,26 +290,12 @@ const renderRoute = (store: ReturnType<typeof storeFor>, path: string) =>
               />
             ))}
           </Route>
-          <Route
-            path="finance/approvals"
-            element={
-              <WorkspaceGuard path="/finance/approvals">
-                <Where label="approvals" />
-              </WorkspaceGuard>
-            }
-          />
         </Routes>
       </MemoryRouter>
     </Provider>,
   );
 
 describe("deep links", () => {
-  it("sends a personal workspace from a team page to the overview", () => {
-    renderRoute(storeFor([organization()], "personal"), "/finance/approvals");
-
-    expect(screen.getByTestId("where")).toHaveTextContent("overview");
-  });
-
   it.each([
     "/settings/team",
     "/settings/audit-log",
@@ -343,9 +322,9 @@ describe("deep links", () => {
   });
 
   it("opens team pages inside an organization", () => {
-    renderRoute(storeFor([organization(), ACME], "acme"), "/finance/approvals");
+    renderRoute(storeFor([organization(), ACME], "acme"), "/settings/team");
 
-    expect(screen.getByTestId("where")).toHaveTextContent("approvals");
+    expect(screen.getByTestId("where")).toHaveTextContent("team");
   });
 
   it("shows the security and compliance tabs above a tab page", () => {

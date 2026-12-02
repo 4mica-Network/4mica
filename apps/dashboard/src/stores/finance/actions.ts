@@ -2,52 +2,18 @@ import type { PendingMeta } from "@stores/utils";
 import actionTypes from "./actionTypes";
 import type {
   AlertFilters,
-  ApprovalFilters,
-  ApprovalRequest,
-  ApprovalVote,
-  AuthorizationFilters,
-  FinanceSummary,
   FinancialAlert,
   GovernanceSettings,
-  Reconciliation,
-  ReportRange,
-  SpendAuthorization,
   SpendingPolicy,
   SpendingPolicyInput,
-  UsageDirection,
-  UsageGroup,
-  UsageRow,
 } from "./type";
 
 export const financePendingKeys = {
   savePolicy: "savePolicy",
   policy: (id: string) => `policy:${id}`,
-  approval: (id: string) => `approval:${id}`,
   alert: (id: string) => `alert:${id}`,
   governance: "governance",
 } as const;
-
-export type FinanceList = "approvals" | "alerts" | "authorizations";
-
-export interface ListFilters {
-  approvals: ApprovalFilters;
-  alerts: AlertFilters;
-  authorizations: AuthorizationFilters;
-}
-
-export interface ListItems {
-  approvals: ApprovalRequest;
-  alerts: FinancialAlert;
-  authorizations: SpendAuthorization;
-}
-
-export type FinanceReport = "summary" | "usage" | "reconciliation";
-
-export interface ReportResults {
-  summary: FinanceSummary;
-  usage: UsageRow[];
-  reconciliation: Reconciliation;
-}
 
 export const fetchPolicies = () => ({
   type: actionTypes.FETCH_POLICIES_REQUESTED,
@@ -130,96 +96,33 @@ export const deletePolicySucceeded = (id: string, meta: PendingMeta) => ({
   meta,
 });
 
-export const freezePolicy = (payload: { id: string; frozen: boolean }) => ({
-  type: actionTypes.FREEZE_POLICY_REQUESTED,
-  payload,
-  meta: { pendingKey: financePendingKeys.policy(payload.id) },
+export const fetchAlerts = (options: { append?: boolean } = {}) => ({
+  type: actionTypes.FETCH_ALERTS_REQUESTED,
+  payload: { append: Boolean(options.append) },
 });
 
-export const freezePolicySucceeded = (
-  policy: SpendingPolicy,
-  meta: PendingMeta,
-) => ({
-  type: actionTypes.FREEZE_POLICY_SUCCEEDED,
-  payload: policy,
-  meta,
+export const fetchAlertsPending = (append: boolean) => ({
+  type: actionTypes.FETCH_ALERTS_PENDING,
+  payload: { append },
 });
 
-export const fetchList = (
-  list: FinanceList,
-  options: { append?: boolean } = {},
-) => ({
-  type: actionTypes.FETCH_LIST_REQUESTED,
-  payload: { list, append: Boolean(options.append) },
-});
-
-export const fetchListPending = (list: FinanceList, append: boolean) => ({
-  type: actionTypes.FETCH_LIST_PENDING,
-  payload: { list, append },
-});
-
-export const fetchListSucceeded = <L extends FinanceList>(payload: {
-  list: L;
-  items: ListItems[L][];
+export const fetchAlertsSucceeded = (payload: {
+  items: FinancialAlert[];
   nextCursor: string | null;
   append: boolean;
 }) => ({
-  type: actionTypes.FETCH_LIST_SUCCEEDED,
+  type: actionTypes.FETCH_ALERTS_SUCCEEDED,
   payload,
 });
 
-export const fetchListFailed = (list: FinanceList, message: string) => ({
-  type: actionTypes.FETCH_LIST_FAILED,
-  payload: { list, message },
+export const fetchAlertsFailed = (message: string) => ({
+  type: actionTypes.FETCH_ALERTS_FAILED,
+  payload: { message },
 });
 
-export const setListFilters = <L extends FinanceList>(
-  list: L,
-  filters: Partial<ListFilters[L]>,
-) => ({
-  type: actionTypes.SET_LIST_FILTERS,
-  payload: { list, filters },
-});
-
-export const decideApproval = (payload: {
-  id: string;
-  vote: ApprovalVote;
-  comment?: string;
-}) => ({
-  type: actionTypes.DECIDE_APPROVAL_REQUESTED,
-  payload,
-  meta: { pendingKey: financePendingKeys.approval(payload.id) },
-});
-
-export const cancelApproval = (payload: { id: string }) => ({
-  type: actionTypes.CANCEL_APPROVAL_REQUESTED,
-  payload,
-  meta: { pendingKey: financePendingKeys.approval(payload.id) },
-});
-
-export const applyApproval = (
-  payload: { id: string },
-  onApplied?: (result: unknown) => void,
-) => ({
-  type: actionTypes.APPLY_APPROVAL_REQUESTED,
-  payload,
-  meta: { pendingKey: financePendingKeys.approval(payload.id) },
-  onApplied,
-});
-
-export const applyApprovalSucceeded = (id: string, meta: PendingMeta) => ({
-  type: actionTypes.APPLY_APPROVAL_SUCCEEDED,
-  payload: { id },
-  meta,
-});
-
-export const approvalUpdated = (
-  approval: ApprovalRequest,
-  meta: PendingMeta,
-) => ({
-  type: actionTypes.APPROVAL_UPDATED,
-  payload: approval,
-  meta,
+export const setAlertFilters = (filters: Partial<AlertFilters>) => ({
+  type: actionTypes.SET_ALERT_FILTERS,
+  payload: filters,
 });
 
 export const acknowledgeAlert = (payload: { id: string }) => ({
@@ -232,40 +135,6 @@ export const alertUpdated = (alert: FinancialAlert, meta: PendingMeta) => ({
   type: actionTypes.ALERT_UPDATED,
   payload: alert,
   meta,
-});
-
-export const setReportOptions = (
-  payload: Partial<{
-    range: ReportRange;
-    groupBy: UsageGroup;
-    direction: UsageDirection;
-  }>,
-) => ({
-  type: actionTypes.SET_REPORT_OPTIONS,
-  payload,
-});
-
-export const fetchReport = (report: FinanceReport) => ({
-  type: actionTypes.FETCH_REPORT_REQUESTED,
-  payload: { report },
-});
-
-export const fetchReportPending = (report: FinanceReport) => ({
-  type: actionTypes.FETCH_REPORT_PENDING,
-  payload: { report },
-});
-
-export const fetchReportSucceeded = <R extends FinanceReport>(
-  report: R,
-  result: ReportResults[R],
-) => ({
-  type: actionTypes.FETCH_REPORT_SUCCEEDED,
-  payload: { report, result },
-});
-
-export const fetchReportFailed = (report: FinanceReport, message: string) => ({
-  type: actionTypes.FETCH_REPORT_FAILED,
-  payload: { report, message },
 });
 
 export const fetchGovernance = () => ({

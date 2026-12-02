@@ -190,7 +190,6 @@
   "customer.policy.discountPercent": "Remise en pourcentage",
   "customer.policy.discountFixed": "Remise fixe",
   "customer.policy.minPayment": "Paiement minimum",
-  "customer.policy.approvalThreshold": "Approbation requise au-delà de",
   "customer.policy.usageTitle": "Allocation utilisée",
   "customer.policy.usageCount": "{{used}} sur {{quota}}",
   "customer.policy.usageRemaining": "{{remaining}} restant(s)",

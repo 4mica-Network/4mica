@@ -269,7 +269,7 @@
   "team.roleDescription.OWNER": "Full control, including governance rules, ownership and deleting the organization.",
   "team.roleDescription.ADMIN": "Manages members, wallets, projects, keys and spending policies.",
   "team.roleDescription.DEVELOPER": "Builds with agents, APIs and keys in the projects they can access.",
-  "team.roleDescription.FINANCE": "Manages spending policies, approvals and reports. Can see payments, but gets no engineering credentials such as API keys.",
+  "team.roleDescription.FINANCE": "Manages spending policies and alerts. Can see payments, but gets no engineering credentials such as API keys.",
   "team.roleDescription.VIEWER": "Read-only access to resources and payments.",
   "auditLog.filter.search": "Search actions, targets and details",
   "auditLog.filter.actor": "Actor",

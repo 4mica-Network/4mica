@@ -18,32 +18,16 @@ import {
 } from "@/pages/spending-policies/form";
 import { usePolicyFields } from "@/pages/spending-policies/usePolicyFields";
 
-type Section = "main" | "advanced";
+type Section = "main" | "alerts";
 
 const SECTION_FIELDS: Record<Section, readonly (keyof PolicyDraft)[]> = {
-  main: [
-    "name",
-    "mode",
-    "scope",
-    "projectId",
-    "agentId",
-    "apiKeyId",
-    "token",
-    "perPaymentLimit",
-    "dailyLimit",
-    "monthlyLimit",
-  ],
-  advanced: [
-    "approvalThreshold",
-    "approvalsRequired",
-    "allowedRecipients",
-    "alertThresholds",
-  ],
+  main: ["name", "scope", "agentId", "token", "dailyLimit", "monthlyLimit"],
+  alerts: ["alertThresholds"],
 };
 
 const SECTION_ERRORS: Record<Section, readonly PolicyErrorKey[]> = {
   main: [...SECTION_FIELDS.main, "limits"],
-  advanced: SECTION_FIELDS.advanced,
+  alerts: SECTION_FIELDS.alerts,
 };
 
 const pick = (draft: PolicyDraft, section: Section): Partial<PolicyDraft> =>
@@ -98,7 +82,7 @@ export function PolicySettings({
     return SECTION_ERRORS[section].filter((key) => errors[key]);
   };
   const sectionOf = (key: PolicyErrorKey): Section =>
-    SECTION_ERRORS.main.includes(key) ? "main" : "advanced";
+    SECTION_ERRORS.main.includes(key) ? "main" : "alerts";
 
   const shown = (key: PolicyErrorKey) => {
     const section = sectionOf(key);
@@ -127,8 +111,6 @@ export function PolicySettings({
   const reset = (section: Section) =>
     setDraft((current) => ({ ...current, ...pick(base.current, section) }));
 
-  const offersApprovals = !simple || Boolean(policy.approvalThreshold);
-
   return (
     <>
       <EditableCard
@@ -142,30 +124,21 @@ export function PolicySettings({
       >
         <div data-testid="policy-settings">
           {fields.name}
-          {fields.mode}
           {fields.target}
           {fields.limits}
         </div>
       </EditableCard>
 
       <EditableCard
-        title={t("finance.policy.advanced")}
-        description={t(
-          offersApprovals
-            ? "finance.policy.detail.advancedHint"
-            : "finance.policy.detail.advancedHintPersonal",
-        )}
-        isDirty={isDirty("advanced")}
-        isInvalid={errorsOf("advanced").length > 0}
-        isSaving={saving === "advanced"}
-        onSave={() => save("advanced")}
-        onReset={() => reset("advanced")}
+        title={t("finance.policy.detail.alerts")}
+        description={t("finance.policy.detail.alertsHint")}
+        isDirty={isDirty("alerts")}
+        isInvalid={errorsOf("alerts").length > 0}
+        isSaving={saving === "alerts"}
+        onSave={() => save("alerts")}
+        onReset={() => reset("alerts")}
       >
-        <div data-testid="policy-advanced">
-          {offersApprovals && fields.approvals}
-          {fields.recipients}
-          {fields.alerts}
-        </div>
+        <div data-testid="policy-alerts">{fields.alerts}</div>
       </EditableCard>
     </>
   );

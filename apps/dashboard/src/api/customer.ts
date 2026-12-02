@@ -118,7 +118,6 @@ export interface CustomerPolicyInput {
   discountPercent?: string | null;
   discountFixed?: string | null;
   minPaymentAmount?: string | null;
-  approvalThreshold?: string | null;
   dailyLimit?: string | null;
   monthlyLimit?: string | null;
   limitNetwork?: PaymentNetwork | null;

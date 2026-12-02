@@ -183,7 +183,6 @@
   "customer.policy.discountPercent": "Prozentualer Rabatt",
   "customer.policy.discountFixed": "Fester Rabatt",
   "customer.policy.minPayment": "Mindestzahlung",
-  "customer.policy.approvalThreshold": "Genehmigung erforderlich ab",
   "customer.policy.usageTitle": "Genutztes Kontingent",
   "customer.policy.usageCount": "{{used}} von {{quota}}",
   "customer.policy.usageRemaining": "{{remaining}} übrig",

@@ -1,38 +1,20 @@
-import { Segmented } from "@4mica/ui";
 import {
   POLICY_SCOPES,
-  type PolicyMode,
   type PolicyScope,
   type SpendingPolicy,
 } from "@stores/finance/type";
-import { useAppSelector } from "@stores/hooks";
-import { selectProjects } from "@stores/project/selector";
 import { type Dispatch, type SetStateAction, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { tokenKey, tokenLabel, tokenOptions } from "@/components/Finance/token";
-import {
-  FieldRow,
-  InlineFieldRow,
-  Select,
-  TextArea,
-  TextInput,
-} from "@/components/form";
+import { FieldRow, Select, TextInput } from "@/components/form";
 import { useEnvironmentNetworks } from "@/hooks/useNetworkOptions";
 import { AMOUNT_FIELDS, type PolicyDraft, type PolicyErrorKey } from "./form";
-import { useScopeTargets } from "./useScopeTargets";
+import { useAgentOptions } from "./useAgentOptions";
 
 const AMOUNT_PLACEHOLDERS: Record<(typeof AMOUNT_FIELDS)[number], string> = {
-  perPaymentLimit: "5",
   dailyLimit: "100",
   monthlyLimit: "2000",
-  approvalThreshold: "50",
 };
-
-const SIMPLE_SCOPES: PolicyScope[] = ["ORGANIZATION", "AGENT"];
-
-const LIMIT_FIELDS = AMOUNT_FIELDS.filter(
-  (field) => field !== "approvalThreshold",
-);
 
 export const scopeLabelKey = (scope: PolicyScope, personal: boolean): string =>
   personal && scope === "ORGANIZATION"
@@ -83,8 +65,7 @@ export function usePolicyFields({
   idPrefix?: string;
 }) {
   const { t } = useTranslation();
-  const projects = useAppSelector(selectProjects);
-  const targets = useScopeTargets(draft.scope, draft.projectId);
+  const agents = useAgentOptions(draft.scope);
   const tokens = useTokenChoices(policy);
 
   const set = <K extends keyof PolicyDraft>(key: K, value: PolicyDraft[K]) =>
@@ -92,12 +73,6 @@ export function usePolicyFields({
 
   const id = (name: string) => `${idPrefix}-${name}`;
   const hasToken = draft.token !== "";
-  const needsProject = draft.scope !== "ORGANIZATION" && !simple;
-  const scopes = simple
-    ? POLICY_SCOPES.filter(
-        (scope) => SIMPLE_SCOPES.includes(scope) || scope === policy?.scope,
-      )
-    : POLICY_SCOPES;
 
   const amount = (field: (typeof AMOUNT_FIELDS)[number]) => (
     <FieldRow
@@ -135,31 +110,13 @@ export function usePolicyFields({
     </FieldRow>
   );
 
-  const mode = (
-    <InlineFieldRow
-      title={t("finance.policy.fields.mode")}
-      description={t(`finance.policy.modeHint.${draft.mode}`)}
-    >
-      <Segmented<PolicyMode>
-        label={t("finance.policy.fields.mode")}
-        value={draft.mode}
-        options={[
-          { value: "ENFORCE", label: t("finance.mode.ENFORCE") },
-          { value: "MONITOR", label: t("finance.mode.MONITOR") },
-        ]}
-        onChange={(value) => set("mode", value)}
-        data-testid={id("mode")}
-      />
-    </InlineFieldRow>
-  );
-
   const target = (
     <>
       <FieldRow title={t("finance.policy.fields.scope")} htmlFor={id("scope")}>
         <Select
           id={id("scope")}
           value={draft.scope}
-          options={scopes.map((scope) => ({
+          options={POLICY_SCOPES.map((scope) => ({
             value: scope,
             title: t(scopeLabelKey(scope, simple)),
           }))}
@@ -168,40 +125,10 @@ export function usePolicyFields({
               ...current,
               scope: value as PolicyScope,
               agentId: "",
-              apiKeyId: "",
             }))
           }
         />
       </FieldRow>
-
-      {needsProject && (
-        <FieldRow
-          title={t("finance.policy.fields.project")}
-          htmlFor={id("project")}
-          required={draft.scope === "PROJECT"}
-        >
-          <Select
-            id={id("project")}
-            value={draft.projectId}
-            options={withCurrent(
-              projects.map((project) => ({
-                value: project.id,
-                title: project.name,
-              })),
-              draft.projectId,
-            )}
-            error={shown("projectId")}
-            onChange={(value) =>
-              setDraft((current) => ({
-                ...current,
-                projectId: value,
-                agentId: "",
-                apiKeyId: "",
-              }))
-            }
-          />
-        </FieldRow>
-      )}
 
       {draft.scope === "AGENT" && (
         <FieldRow
@@ -212,33 +139,13 @@ export function usePolicyFields({
           <Select
             id={id("agent")}
             value={draft.agentId}
-            options={withCurrent(targets.options, draft.agentId)}
+            options={withCurrent(agents.options, draft.agentId)}
             placeholder={
-              targets.loading ? t("finance.policy.loadingTargets") : undefined
+              agents.loading ? t("finance.policy.loadingTargets") : undefined
             }
             error={shown("agentId")}
             hasSearch
             onChange={(value) => set("agentId", value)}
-          />
-        </FieldRow>
-      )}
-
-      {draft.scope === "API_KEY" && (
-        <FieldRow
-          title={t("finance.policy.fields.apiKey")}
-          htmlFor={id("api-key")}
-          required
-        >
-          <Select
-            id={id("api-key")}
-            value={draft.apiKeyId}
-            options={withCurrent(targets.options, draft.apiKeyId)}
-            placeholder={
-              targets.loading ? t("finance.policy.loadingTargets") : undefined
-            }
-            error={shown("apiKeyId")}
-            hasSearch
-            onChange={(value) => set("apiKeyId", value)}
           />
         </FieldRow>
       )}
@@ -261,50 +168,13 @@ export function usePolicyFields({
           onChange={(value) => set("token", value)}
         />
       </FieldRow>
-      {LIMIT_FIELDS.map(amount)}
+      {AMOUNT_FIELDS.map(amount)}
       {shown("limits") && (
         <p className="text-danger text-xs" role="alert">
           {shown("limits")}
         </p>
       )}
     </>
-  );
-
-  const approvals = (
-    <>
-      {amount("approvalThreshold")}
-      <FieldRow
-        title={t("finance.policy.fields.approvalsRequired")}
-        description={t("finance.policy.fields.approvalsRequiredHint")}
-        htmlFor={id("approvals")}
-      >
-        <TextInput
-          id={id("approvals")}
-          inputMode="numeric"
-          value={draft.approvalsRequired}
-          error={shown("approvalsRequired")}
-          onChange={(value) => set("approvalsRequired", value)}
-        />
-      </FieldRow>
-    </>
-  );
-
-  const recipients = (
-    <FieldRow
-      title={t("finance.policy.fields.recipients")}
-      description={t("finance.policy.fields.recipientsHint")}
-      htmlFor={id("recipients")}
-    >
-      <TextArea
-        id={id("recipients")}
-        rows={3}
-        spellCheck={false}
-        value={draft.allowedRecipients}
-        placeholder="0x…"
-        error={shown("allowedRecipients")}
-        onChange={(value) => set("allowedRecipients", value)}
-      />
-    </FieldRow>
   );
 
   const alerts = (
@@ -323,5 +193,5 @@ export function usePolicyFields({
     </FieldRow>
   );
 
-  return { name, mode, target, limits, approvals, recipients, alerts };
+  return { name, target, limits, alerts };
 }

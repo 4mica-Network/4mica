@@ -104,7 +104,6 @@ export interface Customer {
   discountPercent: string | null;
   discountFixed: string | null;
   minPaymentAmount: string | null;
-  approvalThreshold: string | null;
   identities: CustomerIdentity[];
   totalSpend: SpendBucket[];
   recentSpend: SpendBucket[];

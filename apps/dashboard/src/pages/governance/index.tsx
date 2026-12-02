@@ -1,4 +1,4 @@
-import { Button, Checkbox, EmptyState } from "@4mica/ui";
+import { Button, EmptyState } from "@4mica/ui";
 import {
   fetchGovernance,
   financePendingKeys,
@@ -7,7 +7,6 @@ import {
   selectGovernanceStatus,
   selectIsFinancePending,
 } from "@stores/finance";
-import { GOVERNED_ACTIONS, type GovernedAction } from "@stores/finance/type";
 import { useAppDispatch, useAppSelector } from "@stores/hooks";
 import {
   selectActiveOrganization,
@@ -18,7 +17,7 @@ import { fetchMembers, selectMembers } from "@stores/team";
 import { Lock, TriangleAlert } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { ComboBox, FieldRow, Select, TextInput } from "@/components/form";
+import { ComboBox, FieldRow, TextInput } from "@/components/form";
 import { SectionCard, SectionFooter } from "@/components/layout";
 import { PageSpinner } from "@/components/PageSpinner";
 import { SettingsPage } from "@/components/SettingsPage";
@@ -28,8 +27,6 @@ import {
   toSettings,
   validateGovernance,
 } from "./form";
-
-const APPROVAL_COUNTS = ["0", "1", "2", "3", "4", "5"];
 
 function GovernanceForm() {
   const { t } = useTranslation();
@@ -80,13 +77,6 @@ function GovernanceForm() {
   const errors = validateGovernance(draft, t);
   const initial = draftFromSettings(settings);
   const isDirty = JSON.stringify(initial) !== JSON.stringify(draft);
-  const toggleAction = (action: GovernedAction, on: boolean) =>
-    set(
-      "governedActions",
-      GOVERNED_ACTIONS.filter((item) =>
-        item === action ? on : draft.governedActions.includes(item),
-      ),
-    );
 
   return (
     <div className="flex flex-col gap-6">
@@ -99,75 +89,6 @@ function GovernanceForm() {
           <p>{t("governance.readOnly")}</p>
         </div>
       )}
-
-      <SectionCard
-        title={t("governance.approvals.title")}
-        description={t("governance.approvals.description")}
-        data-testid="governance-approvals"
-      >
-        <FieldRow
-          title={t("governance.fields.approvalsRequired")}
-          description={t("governance.fields.approvalsRequiredHint")}
-          htmlFor="governance-approvals-required"
-        >
-          <Select
-            id="governance-approvals-required"
-            value={draft.approvalsRequired}
-            disabled={!canEdit}
-            options={APPROVAL_COUNTS.map((count) => ({
-              value: count,
-              title:
-                count === "0"
-                  ? t("governance.off")
-                  : t("governance.approvalCount", { count: Number(count) }),
-            }))}
-            onChange={(value) => set("approvalsRequired", value)}
-          />
-        </FieldRow>
-
-        <fieldset
-          className="flex flex-col gap-3"
-          data-testid="governance-actions"
-        >
-          <legend className="mb-2 font-medium text-ink-strong text-sm">
-            {t("governance.fields.actions")}
-          </legend>
-          {GOVERNED_ACTIONS.map((action) => (
-            <Checkbox
-              key={action}
-              variant="square"
-              checked={draft.governedActions.includes(action)}
-              disabled={!canEdit || draft.approvalsRequired === "0"}
-              onChange={(on) => toggleAction(action, on)}
-              data-testid={`governance-action-${action}`}
-            >
-              <span className="flex flex-col">
-                <span className="font-medium text-ink-strong text-sm">
-                  {t(`governance.action.${action}.title`)}
-                </span>
-                <span className="text-ink-muted text-xs">
-                  {t(`governance.action.${action}.description`)}
-                </span>
-              </span>
-            </Checkbox>
-          ))}
-        </fieldset>
-
-        <FieldRow
-          title={t("governance.fields.ttl")}
-          description={t("governance.fields.ttlHint")}
-          htmlFor="governance-ttl"
-        >
-          <TextInput
-            id="governance-ttl"
-            inputMode="numeric"
-            value={draft.approvalTtlHours}
-            disabled={!canEdit}
-            error={errors.approvalTtlHours}
-            onChange={(value) => set("approvalTtlHours", value)}
-          />
-        </FieldRow>
-      </SectionCard>
 
       <SectionCard
         title={t("governance.alerts.title")}

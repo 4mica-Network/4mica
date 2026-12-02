@@ -12,7 +12,6 @@ export const PERMISSION = {
   PAYMENTS_READ: "payments.read",
   FINANCE_READ: "finance.read",
   FINANCE_MANAGE: "finance.manage",
-  APPROVALS_DECIDE: "approvals.decide",
   GOVERNANCE_MANAGE: "governance.manage",
   REPORTS_EXPORT: "reports.export",
   SECURITY_MANAGE: "security.manage",

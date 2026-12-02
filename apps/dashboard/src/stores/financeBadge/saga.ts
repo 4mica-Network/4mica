@@ -1,9 +1,5 @@
 import * as api from "@api/finance";
-import type {
-  ApprovalRequest,
-  CursorList,
-  FinancialAlert,
-} from "@stores/finance/type";
+import type { CursorList, FinancialAlert } from "@stores/finance/type";
 import {
   allows,
   selectActiveOrganization,
@@ -12,14 +8,11 @@ import {
   type OrganizationSummary,
   PERMISSION,
 } from "@stores/organization/type";
-import { all, call, put, select, takeLatest } from "redux-saga/effects";
+import { call, put, select, takeLatest } from "redux-saga/effects";
 import { fetchFinanceBadgesSucceeded } from "./actions";
 import actionTypes from "./actionTypes";
 
 export const BADGE_PAGE = 100;
-
-const settle = <T>(request: Promise<T>): Promise<T | null> =>
-  request.catch(() => null);
 
 export function* fetchFinanceBadges(): Generator {
   const organization = (yield select(
@@ -28,26 +21,16 @@ export function* fetchFinanceBadges(): Generator {
   if (!organization || !allows(organization, PERMISSION.FINANCE_READ)) {
     return;
   }
-  const [approvals, alerts] = (yield all([
-    call(() =>
-      settle(api.getApprovals({ status: "PENDING", limit: BADGE_PAGE })),
-    ),
-    call(() =>
-      settle(api.getAlerts({ acknowledged: false, limit: BADGE_PAGE })),
-    ),
-  ])) as [
-    CursorList<ApprovalRequest> | null,
-    CursorList<FinancialAlert> | null,
-  ];
-
+  const alerts = (yield call(() =>
+    api.getAlerts({ acknowledged: false, limit: BADGE_PAGE }).catch(() => null),
+  )) as CursorList<FinancialAlert> | null;
+  if (!alerts) {
+    return;
+  }
   yield put(
     fetchFinanceBadgesSucceeded({
-      ...(approvals ? { pendingApprovals: approvals.items.length } : {}),
-      ...(alerts ? { unacknowledgedAlerts: alerts.items.length } : {}),
-      more: {
-        approvals: Boolean(approvals?.nextCursor),
-        alerts: Boolean(alerts?.nextCursor),
-      },
+      unacknowledgedAlerts: alerts.items.length,
+      moreAlerts: Boolean(alerts.nextCursor),
     }),
   );
 }

@@ -269,7 +269,7 @@
   "team.roleDescription.OWNER": "Contrôle total, y compris les règles de gouvernance, la propriété et la suppression de l’organisation.",
   "team.roleDescription.ADMIN": "Gère les membres, portefeuilles, projets, clés et règles de dépense.",
   "team.roleDescription.DEVELOPER": "Travaille avec les agents, API et clés des projets auxquels il a accès.",
-  "team.roleDescription.FINANCE": "Gère les règles de dépense, les approbations et les rapports. Voit les paiements, mais n’obtient aucun identifiant technique comme les clés API.",
+  "team.roleDescription.FINANCE": "Gère les règles de dépense et les alertes. Voit les paiements, mais n’obtient aucun identifiant technique comme les clés API.",
   "team.roleDescription.VIEWER": "Accès en lecture seule aux ressources et paiements.",
   "auditLog.filter.search": "Rechercher actions, cibles et détails",
   "auditLog.filter.actor": "Auteur",

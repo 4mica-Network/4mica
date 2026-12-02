@@ -1,4 +1,4 @@
-import { Button, cn, Tag } from "@4mica/ui";
+import { Button, cn } from "@4mica/ui";
 import {
   acknowledgeAlert,
   financePendingKeys,
@@ -9,16 +9,6 @@ import { useAppDispatch, useAppSelector } from "@stores/hooks";
 import { formatDateTime } from "@utils/format";
 import { Check } from "lucide-react";
 import { useTranslation } from "react-i18next";
-
-const KIND_VARIANT: Record<
-  string,
-  "warning" | "error" | "neutral" | "default"
-> = {
-  BUDGET_THRESHOLD: "warning",
-  POLICY_DENIAL: "error",
-  UNAUTHORIZED_SPEND: "error",
-  APPROVAL_REQUESTED: "default",
-};
 
 export function AlertRow({
   alert,
@@ -43,14 +33,7 @@ export function AlertRow({
       data-testid={`alert-${alert.id}`}
     >
       <div className="min-w-0 flex-1">
-        <div className="flex flex-wrap items-center gap-2">
-          <Tag size="sm" variant={KIND_VARIANT[alert.kind] ?? "neutral"}>
-            {t(`finance.alertKind.${alert.kind}`, { defaultValue: alert.kind })}
-          </Tag>
-          <span className="font-medium text-ink-strong text-sm">
-            {alert.title}
-          </span>
-        </div>
+        <p className="font-medium text-ink-strong text-sm">{alert.title}</p>
         {alert.detail && (
           <p className="mt-1 text-ink-muted text-sm">{alert.detail}</p>
         )}

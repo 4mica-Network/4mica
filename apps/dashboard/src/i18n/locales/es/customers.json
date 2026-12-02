@@ -190,7 +190,6 @@
   "customer.policy.discountPercent": "Descuento porcentual",
   "customer.policy.discountFixed": "Descuento fijo",
   "customer.policy.minPayment": "Pago mínimo",
-  "customer.policy.approvalThreshold": "Exigir aprobación por encima de",
   "customer.policy.usageTitle": "Cuota utilizada",
   "customer.policy.usageCount": "{{used}} de {{quota}}",
   "customer.policy.usageRemaining": "Quedan {{remaining}}",
