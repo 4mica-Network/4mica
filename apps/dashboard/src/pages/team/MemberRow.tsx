@@ -31,6 +31,8 @@ import {
 
 type Confirming = "suspend" | "sessions" | null;
 
+const HIDDEN_SOURCES = new Set(["OWNER", "INVITATION"]);
+
 export function MemberRow({
   member,
   isSelf,
@@ -72,6 +74,8 @@ export function MemberRow({
     ),
   ];
   const showSessions = isManagedIdentity(member.email, verifiedDomains);
+  const shownSource =
+    member.source && !HIDDEN_SOURCES.has(member.source) ? member.source : null;
 
   const assign = (value: string) => {
     if (value === roleValue(member)) {
@@ -92,7 +96,7 @@ export function MemberRow({
 
   return (
     <div
-      className="flex items-center gap-3 bg-surface px-4 py-3"
+      className="flex items-center gap-3 px-4 py-3"
       data-testid={`member-row-${member.userId}`}
     >
       <Avatar
@@ -116,7 +120,7 @@ export function MemberRow({
             {member.email}
           </span>
         )}
-        {(suspended || member.source) && (
+        {(suspended || shownSource) && (
           <span className="mt-1 flex flex-wrap items-center gap-1.5">
             {suspended && (
               <Tag
@@ -127,14 +131,14 @@ export function MemberRow({
                 {t("team.members.suspended")}
               </Tag>
             )}
-            {member.source && member.source !== "OWNER" && (
+            {shownSource && (
               <Tag
                 size="sm"
                 variant="neutral"
                 data-testid={`member-source-${member.userId}`}
               >
-                {t(`team.members.source.${member.source}`, {
-                  defaultValue: member.source,
+                {t(`team.members.source.${shownSource}`, {
+                  defaultValue: shownSource,
                 })}
               </Tag>
             )}

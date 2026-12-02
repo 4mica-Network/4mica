@@ -262,7 +262,6 @@
   "team.members.suspended": "Suspendido",
   "team.members.source.SCIM": "Aprovisionado por SCIM",
   "team.members.source.DOMAIN": "Unido por dominio",
-  "team.members.source.INVITATION": "Invitado",
   "team.members.suspend": "Suspender",
   "team.members.reactivate": "Reactivar",
   "team.members.suspendTitle": "¿Suspender a {{name}}?",

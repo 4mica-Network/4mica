@@ -15,11 +15,13 @@ import {
   selectMembersStatus,
 } from "@stores/team";
 import { selectUser } from "@stores/user/selector";
-import { TriangleAlert, UserPlus, Users } from "lucide-react";
+import { Mail, UserPlus, Users } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useSearchParams } from "react-router-dom";
-import { SettingsSection } from "@/components/layout";
+import { ListCard } from "@/components/ListCard";
+import { RetryState } from "@/components/LoadFailure";
+import { SectionCard } from "@/components/layout";
 import { CreateOrganizationModal } from "@/components/Organization/CreateOrganizationModal";
 import { RoleRestrictedNotice } from "@/components/Organization/RoleRestricted";
 import { PageSpinner } from "@/components/PageSpinner";
@@ -107,11 +109,12 @@ function Members() {
     <>
       {!canManage && <RoleRestrictedNotice />}
 
-      <SettingsSection
+      <SectionCard
         title={t("team.members.title")}
         description={t("team.members.description", {
           name: organization?.name ?? "",
         })}
+        data-testid="team-members-card"
         action={
           canManage && (
             <Button
@@ -131,21 +134,15 @@ function Members() {
         {status === "loading" || status === "idle" ? (
           <PageSpinner />
         ) : status === "failed" ? (
-          <EmptyState
-            icon={<TriangleAlert className="h-5 w-5" />}
-            title={t("team.members.loadFailed")}
-            description={error ?? undefined}
-            action={{
-              label: t("team.retry"),
-              onClick: () => dispatch(fetchMembers()),
-            }}
-            data-testid="team-members-error"
-          />
+          <div data-testid="team-members-error">
+            <RetryState
+              title={t("team.members.loadFailed")}
+              message={error}
+              onRetry={() => dispatch(fetchMembers())}
+            />
+          </div>
         ) : (
-          <div
-            className="divide-y divide-overlay/10 overflow-hidden rounded-lg border border-overlay/10"
-            data-testid="team-members"
-          >
+          <ListCard data-testid="team-members">
             {members.map((member) => (
               <MemberRow
                 key={member.userId}
@@ -157,33 +154,32 @@ function Members() {
                 verifiedDomains={verifiedDomains}
               />
             ))}
-          </div>
+          </ListCard>
         )}
-      </SettingsSection>
+      </SectionCard>
 
       {canManage && (
-        <SettingsSection
+        <SectionCard
           title={t("team.invitations.title")}
           description={t("team.invitations.description")}
+          data-testid="team-invitations-card"
         >
           {invitations.length === 0 ? (
             <EmptyState
-              variant="dashed"
+              variant="plain"
               size="sm"
+              icon={<Mail className="h-5 w-5" />}
               title={t("team.invitations.empty")}
               data-testid="team-invitations-empty"
             />
           ) : (
-            <div
-              className="divide-y divide-overlay/10 overflow-hidden rounded-lg border border-overlay/10"
-              data-testid="team-invitations"
-            >
+            <ListCard data-testid="team-invitations">
               {invitations.map((invitation) => (
                 <InvitationRow key={invitation.id} invitation={invitation} />
               ))}
-            </div>
+            </ListCard>
           )}
-        </SettingsSection>
+        </SectionCard>
       )}
 
       <InviteMembersModal

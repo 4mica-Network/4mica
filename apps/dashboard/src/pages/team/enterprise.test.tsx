@@ -127,6 +127,12 @@ describe("enterprise member management", () => {
     expect(within(row).getByText("Auditor (custom)")).toBeInTheDocument();
   });
 
+  it("does not label members who joined by invitation", () => {
+    renderTeam([member({ userId: "invited", source: "INVITATION" })], null);
+
+    expect(screen.queryByTestId("member-source-invited")).toBeNull();
+  });
+
   it("offers custom roles and assigns them by id", () => {
     renderTeam([member({ userId: "dev" })], null);
 

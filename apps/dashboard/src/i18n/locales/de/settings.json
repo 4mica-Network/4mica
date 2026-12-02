@@ -262,7 +262,6 @@
   "team.members.suspended": "Gesperrt",
   "team.members.source.SCIM": "Über SCIM bereitgestellt",
   "team.members.source.DOMAIN": "Über Domain beigetreten",
-  "team.members.source.INVITATION": "Eingeladen",
   "team.members.suspend": "Sperren",
   "team.members.reactivate": "Reaktivieren",
   "team.members.suspendTitle": "{{name}} sperren?",
