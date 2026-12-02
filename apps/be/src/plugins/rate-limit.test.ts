@@ -28,7 +28,7 @@ vi.mock("@clerk/backend", () => ({
 vi.mock("@4mica/db", () => ({
   prisma: {
     $queryRaw: vi.fn(async () => [{ "?column?": 1 }]),
-    user: { findUnique, upsert },
+    user: { findUnique, upsert, update: vi.fn(async () => ({})) },
     apiKey: {
       findUnique: apiKeyFind,
       update: vi.fn(async () => ({})),
@@ -77,12 +77,14 @@ const loadApp = async (limits: Record<string, string>) => {
   const [
     { initApp },
     { healthRoutes },
+    { meRoutes },
     { guards },
-    { apiKeyRateLimit, sensitiveRateLimit },
+    { apiKeyRateLimit, publicSensitiveRateLimit, sensitiveRateLimit },
     { authenticateApiKey },
   ] = await Promise.all([
     import("@/server"),
     import("@routes/health"),
+    import("@routes/me"),
     import("@routes/guards"),
     import("./rate-limit"),
     import("@auth/api-key"),
@@ -110,6 +112,11 @@ const loadApp = async (limits: Record<string, string>) => {
       async () => ({ ok: true }),
     );
     app.post(
+      "/public-sensitive",
+      { preHandler: [publicSensitiveRateLimit(app)] },
+      async () => ({ ok: true }),
+    );
+    app.post(
       "/v1/thing",
       {
         onRequest: [authenticateApiKey],
@@ -121,7 +128,11 @@ const loadApp = async (limits: Record<string, string>) => {
     done();
   };
 
-  return initApp([{ plugin: healthRoutes }, { plugin: testRoutes }]);
+  return initApp([
+    { plugin: healthRoutes },
+    { plugin: meRoutes },
+    { plugin: testRoutes },
+  ]);
 };
 
 const AUTH = { authorization: "Bearer good" };
@@ -253,6 +264,47 @@ describe("rate limiting", () => {
     await app.close();
   });
 
+  it("holds a public sensitive route to the sensitive budget, by IP", async () => {
+    const app = await loadApp({ ip: "50", sensitive: "2" });
+
+    const from = (remoteAddress: string) =>
+      app.inject({ method: "POST", url: "/public-sensitive", remoteAddress });
+
+    expect((await from("203.0.113.1")).statusCode).toBe(200);
+    expect((await from("203.0.113.1")).statusCode).toBe(200);
+    expect((await from("203.0.113.1")).statusCode).toBe(429);
+    expect((await from("203.0.113.2")).statusCode).toBe(200);
+
+    await app.close();
+  });
+
+  it("holds account updates to the sensitive budget only when they change contact details", async () => {
+    const app = await loadApp({ user: "50", sensitive: "1" });
+
+    const patch = (payload: Record<string, unknown>) =>
+      app.inject({
+        method: "PATCH",
+        url: "/me/account",
+        headers: AUTH,
+        payload,
+      });
+
+    for (const payload of [
+      { theme: "dark" },
+      { language: "de" },
+      { timeZone: "Europe/Berlin" },
+      { completeOnboarding: true },
+    ]) {
+      expect((await patch(payload)).statusCode).not.toBe(429);
+    }
+
+    expect((await patch({ email: "a@example.com" })).statusCode).not.toBe(429);
+    expect((await patch({ phoneNumber: "+14155550100" })).statusCode).toBe(429);
+    expect((await patch({ theme: "light" })).statusCode).not.toBe(429);
+
+    await app.close();
+  });
+
   it("shares one sensitive budget across every sensitive route", async () => {
     const app = await loadApp({ user: "50", sensitive: "1" });
 
@@ -347,5 +399,32 @@ describe("rate limiting", () => {
     const { config } = await import("@config/index");
 
     expect(config.rateLimit.enabled).toBe(false);
+  });
+});
+
+describe("the per-user budget key", () => {
+  it("is the account, whichever credential the request carries", async () => {
+    const { userKey } = await import("./rate-limit");
+    const account = { clerkUserId: "user_a" };
+    const byCli = (sessionId: string) =>
+      userKey({
+        auth: null,
+        user: account,
+        cliSession: { id: sessionId },
+        ip: "203.0.113.1",
+      } as never);
+
+    expect(byCli("cli_1")).toBe("user_a");
+    expect(byCli("cli_2")).toBe("user_a");
+    expect(
+      userKey({
+        auth: { clerkUserId: "user_a" },
+        user: account,
+        ip: "203.0.113.9",
+      } as never),
+    ).toBe("user_a");
+    expect(
+      userKey({ auth: null, user: null, ip: "203.0.113.1" } as never),
+    ).toBe("203.0.113.1");
   });
 });

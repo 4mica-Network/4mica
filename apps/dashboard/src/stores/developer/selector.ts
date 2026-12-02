@@ -1,8 +1,8 @@
 import type { RootState } from "@stores/index";
 import type {
   ApiKey,
+  CliSession,
   DeveloperState,
-  RevealedSecret,
   Webhook,
   WebhookEvent,
 } from "./type";
@@ -13,14 +13,23 @@ export const selectDeveloper = (state: RootState): DeveloperState =>
 export const selectApiKeys = (state: RootState): ApiKey[] =>
   state.developer.apiKeys;
 
+export const selectCliSessions = (state: RootState): CliSession[] =>
+  state.developer.cliSessions;
+
+export const selectCliSessionsLoading = (state: RootState): boolean =>
+  state.developer.cliSessionsLoading;
+
+export const selectHasLoadedCliSessions = (state: RootState): boolean =>
+  state.developer.cliSessionsLoaded;
+
+export const selectCliSessionsError = (state: RootState): string | null =>
+  state.developer.cliSessionsError;
+
 export const selectWebhooks = (state: RootState): Webhook[] =>
   state.developer.webhooks;
 
 export const selectWebhookEvents = (state: RootState): WebhookEvent[] =>
   state.developer.events;
-
-export const selectRevealedSecret = (state: RootState): RevealedSecret | null =>
-  state.developer.revealed;
 
 export const selectIsDeveloperLoading = (state: RootState): boolean =>
   state.developer.isLoading;

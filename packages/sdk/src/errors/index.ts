@@ -654,11 +654,45 @@ export class FacilitatorRejectedError extends SponsorshipError {
 export class SponsorshipTransportError extends SponsorshipError {}
 
 /**
- * The request reached the facilitator but no usable answer came back, so
- * whether it submitted a transaction is unknown. Do not blindly retry: the
- * first attempt may already have settled.
+ * Something was sent and no usable answer came back, so whether a
+ * transaction went through is unknown. Do not blindly retry: the first
+ * attempt may already have settled.
+ *
+ * Thrown as this class for a sponsored action the facilitator never
+ * answered, and as {@link TransactionOutcomeUnknownError} for a transaction
+ * the wallet sent itself. Catching this one covers both.
  */
 export class OutcomeUnknownError extends SponsorshipError {}
+
+/**
+ * A transaction the wallet signed and sent itself, whose fate is unknown.
+ *
+ * - `stage: "broadcast"`: it was handed to the chain's node and no usable
+ *   answer came back (a timeout, a dropped connection, a gateway error, a
+ *   JSON-RPC internal error). The node may have taken it, and there is no
+ *   hash to look it up by.
+ * - `stage: "receipt"`: the node accepted it, as `txHash`, and its receipt
+ *   was not seen in time. It may still be mined.
+ *
+ * Either way a second attempt can send it twice. Check first: by `txHash`
+ * when there is one, otherwise by the state it would have changed.
+ *
+ * It extends {@link OutcomeUnknownError} so that one `instanceof` check
+ * covers every unknown outcome, sponsored or not.
+ */
+export class TransactionOutcomeUnknownError extends OutcomeUnknownError {
+  readonly stage: "broadcast" | "receipt";
+  readonly txHash?: string;
+
+  constructor(
+    message: string,
+    options: { stage: "broadcast" | "receipt"; txHash?: string },
+  ) {
+    super(message);
+    this.stage = options.stage;
+    this.txHash = options.txHash;
+  }
+}
 
 /**
  * Permit2 needs a one-time on-chain `approve(PERMIT2, ...)` the signer has not
@@ -681,3 +715,102 @@ export class Permit2AllowanceRequiredError extends SponsorshipError {
 
 /** Thrown for x402 flow issues (invalid scheme, settlement errors, etc.). */
 export class X402Error extends FourMicaError {}
+
+// --- amounts and assets -------------------------------------------------
+
+export interface ListedToken {
+  symbol: string;
+  address: string;
+}
+
+const listTokens = (tokens: readonly ListedToken[]): string =>
+  tokens.length === 0
+    ? "none"
+    : tokens.map((t) => `${t.symbol} (${t.address})`).join(", ");
+
+export class TokenNotSupportedError extends InvalidParamsError {
+  readonly asset: string;
+  readonly network?: string;
+  readonly supported: readonly ListedToken[];
+
+  constructor(options: {
+    asset: string;
+    network?: string;
+    supported: readonly ListedToken[];
+  }) {
+    const where = options.network ? ` on ${options.network}` : "";
+    super(
+      `${options.asset} is not accepted${where}; accepted: ` +
+        `${listTokens(options.supported)}, or the native asset`,
+    );
+    this.asset = options.asset;
+    this.network = options.network;
+    this.supported = options.supported;
+  }
+}
+
+export class AmbiguousTokenError extends InvalidParamsError {
+  readonly symbol: string;
+  readonly matches: readonly ListedToken[];
+
+  constructor(symbol: string, matches: readonly ListedToken[]) {
+    super(
+      `${symbol} matches more than one accepted token: ` +
+        `${listTokens(matches)}; pass the token address instead`,
+    );
+    this.symbol = symbol;
+    this.matches = matches;
+  }
+}
+
+export class AmountPrecisionError extends InvalidParamsError {
+  readonly amount: string;
+  readonly decimals: number;
+
+  constructor(amount: string, decimals: number) {
+    super(
+      `${amount} has more decimal places than the token's ${decimals}; ` +
+        "round it yourself, the SDK never rounds an amount",
+    );
+    this.amount = amount;
+    this.decimals = decimals;
+  }
+}
+
+export class InsufficientBalanceError extends FourMicaError {
+  readonly asset: string;
+  readonly needed: string;
+  readonly available: string;
+
+  constructor(options: { asset: string; needed: string; available: string }) {
+    super(
+      `the wallet holds ${options.available} ${options.asset} but this needs ` +
+        `${options.needed}; fund the wallet first`,
+    );
+    this.asset = options.asset;
+    this.needed = options.needed;
+    this.available = options.available;
+  }
+}
+
+/** The wallet must send its own transaction and has no gas money. */
+export class GasRequiredError extends FourMicaError {}
+
+/** Nothing was signed. */
+export class SpendLimitError extends PaymentError {
+  readonly limit: "perPayment" | "total" | "assets" | "payTo";
+  readonly url: string;
+
+  constructor(
+    limit: "perPayment" | "total" | "assets" | "payTo",
+    url: string,
+    detail: string,
+  ) {
+    super(
+      `payment for ${url} refused by the session's spend limits (${limit}): ` +
+        `${detail}; raise the limit in FourMica.connect({ spend }) to allow it`,
+    );
+    this.limit = limit;
+    this.url = url;
+  }
+}

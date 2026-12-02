@@ -41,7 +41,6 @@ operator's signed guarantee receipt to the recipient.
   from fourmica_sdk import Client, ConfigBuilder, X402Flow, X402PaymentRequired
 
   payer_key = "0x..."    # wallet private key
-  user_address = "0x..." # address to embed in the claims
 
   async def main():
       cfg = (
@@ -57,7 +56,7 @@ operator's signed guarantee receipt to the recipient.
       challenge = X402PaymentRequired.from_raw(json.loads(base64.b64decode(header)))
       accepted = next(a for a in challenge.accepts if a.scheme == "4mica-credit")
 
-      payment = await flow.sign_payment_v2(challenge, accepted, user_address)
+      payment = await flow.sign_payment_v2(challenge, accepted)
       headers = {"PAYMENT-SIGNATURE": payment.header}  # retry header (decode to paymentPayload for /verify)
       await client.aclose()
 
@@ -224,27 +223,27 @@ The facilitator enforces that:
 
 - `GET /supported` – returns all `(scheme, network)` tuples the facilitator can service (4mica and,
   if configured, any additional `exact` flows).
-- `GET /health` – liveness probe. Returns `{ "status": "ok" }`, plus relayer and deposit detail
-  when gas sponsorship is configured:
+- `GET /health` – liveness probe. Returns `{ "status": "ok" }`, plus one entry per relayer when
+  gas sponsorship is configured:
   ```json
   {
     "status": "ok",
-    "relayers": [
-      { "network": "eip155:84532", "address": "0x…", "balanceWei": "…", "belowFloor": false }
-    ],
-    "deposits": { "sponsored": 12, "rejected": 3, "throttled": 1 },
-    "withdrawals": { "sponsored": 4, "rejected": 0, "throttled": 0 }
+    "relayers": [{ "network": "eip155:84532", "belowFloor": false }]
   }
   ```
-  Counters are per sponsored action, so a rising `rejected` names which one is being abused.
   `status` is `degraded` when any relayer is at or below `X402_DEPOSIT_MIN_RELAYER_BALANCE_WEI`, or
-  when its balance cannot be read — so a plain HTTP check is enough to alert on. A rising
-  `throttled` distinguishes an abuse attempt from a merely misconfigured client. Balances are
-  cached for 15s, so polling this endpoint does not amplify into RPC load.
+  when its balance cannot be read — so a plain HTTP check is enough to alert on. The endpoint is
+  unauthenticated, so it deliberately omits the relayer's address and balance and any request
+  counts; those are in the service logs (the address and balance at startup, each refusal as a
+  `warn` line carrying its `code`). Balances are cached for 15s, so polling this endpoint does not
+  amplify into RPC load.
 - `POST /verify`
   - Request: `{ "x402Version": 1|2, "paymentPayload": { ... }, "paymentRequirements": { ... } }`.
   - Response: `{ "isValid": true, "payer" }` or `{ "isValid": false, "invalidReason",
     "invalidMessage", "extra": { "retryable" } }`. See [Errors](#errors).
+  - For 4mica, checks the payment against the requirements and that it is signed by its `payer`
+    under the ClearingHouse domain core publishes. It does not call core, so collateral and
+    cycle state are only checked at `/settle`.
 - `POST /settle`
   - Request: same shape as `/verify`.
   - Response: for 4mica, `{ "success": true, "payer", "transaction": "", "network",
@@ -323,6 +322,11 @@ Reasons for the sponsored endpoints:
 | `chain_unavailable` / `broadcast_failed` | The chain could not be reached; nothing was submitted |
 | `rate_limited` / `duplicate_in_flight` / `relayer_underfunded` | Throttled; retry later |
 
+Messages for failures on the facilitator's side — `chain_unavailable`, `broadcast_failed`,
+`relayer_underfunded`, `gas_ceiling_exceeded`, an unreachable core, `unexpected_*_error` — are
+fixed text. The underlying error, which can name an RPC or core URL, is written to the service
+logs and never returned, so branch on the reason and read the logs for the cause.
+
 ### Sponsored net-credit claims
 
 A net creditor in a committed clearing cycle is owed money on-chain, but collecting it costs a
@@ -351,6 +355,43 @@ pro-rata fraction of it.
 
 Throttling is configured separately (`X402_CLAIM_*`), and concurrent submissions for the same
 cycle are deduplicated so only one pays gas — the other would revert as `AlreadyClaimed`.
+
+#### Claiming every open credit
+
+Leave out `cycleId` and `/clearing/claim` claims every cycle in which the creditor has an open net
+credit, so a seller can collect on a timer with no cycle bookkeeping of its own. The facilitator
+lists the creditor's positions from core (`GET /core/participants/{creditor}/positions`, which core
+serves to the facilitator role) and claims them one after another, soonest payment deadline first,
+up to 20 cycles per request. Claimed cycles leave core's listing, so the next request reaches the
+rest. `/clearing/claim/verify` still needs a `cycleId`.
+
+```jsonc
+{ "creditor": "0x…", "network": "eip155:…" }
+```
+
+The request fails as a whole (`success: false`, the usual `errorReason`) only when the cycles
+cannot be listed: no relayer, an unreachable core, a malformed creditor. Otherwise it succeeds
+with one entry per cycle, and nothing to claim is an empty list:
+
+```jsonc
+{
+  "success": true, "network": "eip155:…", "creditor": "0x…",
+  "claims": [
+    { "cycleId": "0x…", "cycleIdText": "…", "outcome": "claimed", "transaction": "0x…", "amount": "…" },
+    { "cycleId": "0x…", "cycleIdText": "…", "outcome": "not_claimable_yet", "retryable": true, "message": "…" }
+  ]
+}
+```
+
+| `outcome` | Meaning | `retryable` |
+| --- | --- | --- |
+| `claimed` | Paid out to the creditor in `transaction` | — |
+| `already_claimed` | The creditor claimed this cycle before | no |
+| `cycle_finalized` | The cycle is closed: its credit was claimed, or 4mica's operator moved it into the creditor's collateral | no |
+| `not_claimable_yet` | Not committed on-chain yet, or not funded yet; debtors can still pay, and collateral is seized after the finality deadline | yes |
+| any other reason | The claim failed for that reason, as a named-cycle request would report it (`rate_limited`, `simulation_reverted`, …) | as reported |
+
+A request that names a cycle reports these refusals as before, under `simulation_reverted`.
 
 ### Sponsored net-debit payments
 

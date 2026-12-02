@@ -1,31 +1,62 @@
-import { setAuthTokenProvider } from "@api/client";
-import { useAuth } from "@clerk/clerk-react";
+import { setAuthTokenProvider, setUnauthorizedHandler } from "@api/client";
+import { useAuth, useClerk } from "@clerk/clerk-react";
 import { fetchConfig } from "@stores/config/actions";
 import { useAppDispatch } from "@stores/hooks";
+import { resetSession } from "@stores/session";
 import { fetchUser } from "@stores/user/actions";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { FullScreenLoader } from "@/auth/FullScreenLoader";
+import { clearVerifyToken } from "@/lib/verifyToken";
 
 export function CurrentUserProvider({ children }: { children: ReactNode }) {
   const { isSignedIn, userId, getToken } = useAuth();
+  const { signOut } = useClerk();
   const dispatch = useAppDispatch();
   const [tokenReady, setTokenReady] = useState(false);
+  const [sessionUserId, setSessionUserId] = useState<string | null>(null);
 
   const getTokenRef = useRef(getToken);
   getTokenRef.current = getToken;
 
+  const signOutRef = useRef(signOut);
+  signOutRef.current = signOut;
+
   useEffect(() => {
-    setAuthTokenProvider(() => getTokenRef.current());
+    let signingOut = false;
+    setAuthTokenProvider((options) =>
+      getTokenRef.current(
+        options?.forceRefresh ? { skipCache: true } : undefined,
+      ),
+    );
+    setUnauthorizedHandler(() => {
+      if (signingOut) {
+        return;
+      }
+      signingOut = true;
+      const { pathname, search } = window.location;
+      void signOutRef.current({
+        redirectUrl: `/sign-in?redirect_url=${encodeURIComponent(`${pathname}${search}`)}`,
+      });
+    });
     setTokenReady(true);
     return () => {
       setAuthTokenProvider(null);
+      setUnauthorizedHandler(null);
     };
   }, []);
 
   useEffect(() => {
-    if (tokenReady && isSignedIn && userId) {
-      dispatch(fetchUser());
+    if (!tokenReady || !isSignedIn || !userId) {
+      return;
     }
+    dispatch(resetSession());
+    dispatch(fetchUser());
+    setSessionUserId(userId);
+    return () => {
+      dispatch(resetSession());
+      clearVerifyToken();
+      setSessionUserId(null);
+    };
   }, [dispatch, isSignedIn, tokenReady, userId]);
 
   useEffect(() => {
@@ -44,7 +75,7 @@ export function CurrentUserProvider({ children }: { children: ReactNode }) {
     };
   }, [dispatch, isSignedIn, tokenReady]);
 
-  if (!tokenReady) {
+  if (!tokenReady || (isSignedIn && sessionUserId !== userId)) {
     return <FullScreenLoader />;
   }
 

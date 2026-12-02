@@ -1,3 +1,4 @@
+import { formatUnits } from "@/amounts";
 import { InvalidParamsError } from "@/errors";
 import { parsePaymentHeader } from "@/x402/envelope";
 
@@ -8,18 +9,8 @@ export interface ParsedPayment {
   amount: string;
 }
 
-export function toDisplayAmount(raw: bigint, decimals: number): string {
-  if (decimals === 0) {
-    return raw.toString();
-  }
-
-  const negative = raw < 0n;
-  const digits = (negative ? -raw : raw).toString().padStart(decimals + 1, "0");
-  const whole = digits.slice(0, -decimals);
-  const fraction = digits.slice(-decimals).replace(/0+$/, "");
-
-  return `${negative ? "-" : ""}${whole}${fraction ? `.${fraction}` : ""}`;
-}
+/** @deprecated Use `formatUnits` from `@4mica/sdk/amounts`. */
+export const toDisplayAmount = formatUnits;
 
 const asBigInt = (value: unknown): bigint | null => {
   if (typeof value === "bigint") {
@@ -38,12 +29,10 @@ const asBigInt = (value: unknown): bigint | null => {
   return null;
 };
 
-export function paymentFromHeader(
-  header: string,
-  decimals = 18,
-): ParsedPayment {
-  const payment = (parsePaymentHeader(header).payload as { payload?: unknown })
-    .payload as Record<string, unknown> | undefined;
+const readPayment = (payload: unknown, decimals: number): ParsedPayment => {
+  const payment = (payload as { payload?: unknown } | undefined)?.payload as
+    | Record<string, unknown>
+    | undefined;
 
   const reqId = payment?.req_id ?? payment?.reqId;
   const payerAddress = payment?.user_address ?? payment?.userAddress;
@@ -55,7 +44,7 @@ export function paymentFromHeader(
     amountRaw === null
   ) {
     throw new InvalidParamsError(
-      "payment header is missing req_id, user_address or amount",
+      "payment is missing req_id, user_address or amount",
     );
   }
 
@@ -63,6 +52,49 @@ export function paymentFromHeader(
     reqId,
     payerAddress,
     amountRaw,
-    amount: toDisplayAmount(amountRaw, decimals),
+    amount: formatUnits(amountRaw, decimals),
+  };
+};
+
+export function paymentFromHeader(
+  header: string,
+  decimals = 18,
+): ParsedPayment {
+  return readPayment(parsePaymentHeader(header).payload, decimals);
+}
+
+export interface SettlementContext {
+  paymentPayload: { payload: unknown };
+  result: { extra?: Record<string, unknown> };
+}
+
+export interface SettledPayment {
+  reqId: string;
+  payerAddress: string;
+  amount: string;
+  guaranteeClaims: string | null;
+  guaranteeSignature: string | null;
+}
+
+export function parseSettlement({
+  paymentPayload,
+  result,
+}: SettlementContext): SettledPayment {
+  const { reqId, payerAddress, amountRaw } = readPayment(
+    paymentPayload.payload,
+    0,
+  );
+  const receipt = result.extra?.receipt as
+    | { receipt?: unknown; signature?: unknown }
+    | undefined;
+
+  return {
+    reqId,
+    payerAddress,
+    amount: amountRaw.toString(),
+    guaranteeClaims:
+      typeof receipt?.receipt === "string" ? receipt.receipt : null,
+    guaranteeSignature:
+      typeof receipt?.signature === "string" ? receipt.signature : null,
   };
 }

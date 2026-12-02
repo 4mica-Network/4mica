@@ -1,4 +1,5 @@
 import { formatPrice, PAYMENT_NETWORKS } from "@4mica/rules";
+import { agentGaps } from "@/lib/payable";
 import type { PublicAgent } from "@/schema/agent";
 import {
   buildCurlHandshake,
@@ -84,7 +85,7 @@ try {
 }`;
 
   const receipt = `// Each paid response carries its settled payment on this header.
-const receipt = response.headers.get("X-PAYMENT-RESPONSE");
+const receipt = response.headers.get("PAYMENT-RESPONSE");
 
 // Guarantees this agent signed are netted into a settlement cycle. When it
 // ends up a net debtor, pay the committed amount on-chain:
@@ -99,26 +100,30 @@ console.log(receipt);`;
 
 export const isSellable = (
   agent: PublicAgent,
-): agent is PublicAgent & { payToAddress: string; endpointUrl: string } =>
-  agent.payToAddress !== null && agent.endpointUrl !== null;
+): agent is PublicAgent & {
+  payToAddress: string;
+  endpointUrl: string;
+  priceAmount: string;
+} => agentGaps(agent).length === 0;
 
 export const buildAgentBuyerSnippets = (
   agent: PublicAgent,
+  { sellerText = true }: { sellerText?: boolean } = {},
 ): AgentBuyerSnippets | null => {
   if (!isSellable(agent)) {
     return null;
   }
 
   const { caip2, sdkName } = PAYMENT_NETWORKS[agent.network];
-  const url = agent.endpointUrl;
+  const url = sellerText ? agent.endpointUrl : PLACEHOLDER.endpointUrl;
   const price = formatPrice(
     agent.priceAmount,
     agent.priceCurrency,
-    agent.priceLabel,
+    sellerText ? agent.priceLabel : null,
   );
 
   const descriptorParts = [
-    agent.name,
+    sellerText ? agent.name : null,
     price === null ? null : `${price} per call`,
   ];
   const paidToParts = [
@@ -175,16 +180,17 @@ data = response.json()`;
   const curl = buildCurlHandshake({
     method: "POST",
     url,
+    network: agent.network,
     caip2,
     payTo: agent.payToAddress,
     assetAddress: agent.assetAddress,
-    wireAmount: agent.priceAmount,
+    priceAmount: agent.priceAmount,
   });
 
   const receipt = `import { Client, ConfigBuilder } from "@4mica/sdk";
 
 // Every paid response carries its settled payment on this header.
-const receipt = response.headers.get("X-PAYMENT-RESPONSE");
+const receipt = response.headers.get("PAYMENT-RESPONSE");
 
 const client = await Client.connect(
   new ConfigBuilder()

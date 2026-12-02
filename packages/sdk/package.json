@@ -38,6 +38,26 @@
         "default": "./dist/app.cjs"
       }
     },
+    "./networks": {
+      "import": {
+        "types": "./dist/networks.d.ts",
+        "default": "./dist/networks.js"
+      },
+      "require": {
+        "types": "./dist/networks.d.cts",
+        "default": "./dist/networks.cjs"
+      }
+    },
+    "./amounts": {
+      "import": {
+        "types": "./dist/amounts.d.ts",
+        "default": "./dist/amounts.js"
+      },
+      "require": {
+        "types": "./dist/amounts.d.cts",
+        "default": "./dist/amounts.cjs"
+      }
+    },
     "./package.json": "./package.json"
   },
   "files": [
@@ -72,16 +92,23 @@
     "@quillai-network/wachai-validation-sdk": "catalog:",
     "viem": "catalog:"
   },
-  "optionalDependencies": {
+  "peerDependencies": {
     "@coinbase/cdp-sdk": "catalog:"
+  },
+  "peerDependenciesMeta": {
+    "@coinbase/cdp-sdk": {
+      "optional": true
+    }
   },
   "devDependencies": {
     "@4mica/tsconfig": "workspace:*",
     "@arethetypeswrong/cli": "catalog:",
+    "@coinbase/cdp-sdk": "catalog:",
     "@types/node": "catalog:node24",
     "publint": "catalog:",
     "tsup": "catalog:",
     "typescript": "catalog:typescript-latest",
-    "vitest": "catalog:"
+    "vitest": "catalog:",
+    "zod": "catalog:zod4"
   }
 }

@@ -2,7 +2,9 @@ import type { PendingMeta } from "@stores/utils";
 import actionTypes from "./actionTypes";
 import type {
   ApiKey,
-  RevealedSecret,
+  CliSession,
+  NewCliToken,
+  RevealSecret,
   Webhook,
   WebhookEvent,
   WebhookStatus,
@@ -11,6 +13,7 @@ import type {
 export const developerPendingKeys = {
   apiKey: (id: string) => `apiKey:${id}`,
   webhook: (id: string) => `webhook:${id}`,
+  cliSession: (id: string) => `cliSession:${id}`,
 } as const;
 
 export const fetchDeveloper = () => ({
@@ -35,19 +38,19 @@ export const fetchDeveloperFailed = (message: string) => ({
   payload: { message },
 });
 
-export const createApiKey = (payload: { name: string }) => ({
+export const createApiKey = (
+  payload: { name: string },
+  onReveal?: RevealSecret,
+) => ({
   type: actionTypes.CREATE_API_KEY_REQUESTED,
   payload,
   meta: { pendingKey: "createApiKey" },
+  onReveal,
 });
 
-export const createApiKeySucceeded = (
-  apiKey: ApiKey,
-  revealed: RevealedSecret,
-  meta: PendingMeta,
-) => ({
+export const createApiKeySucceeded = (apiKey: ApiKey, meta: PendingMeta) => ({
   type: actionTypes.CREATE_API_KEY_SUCCEEDED,
-  payload: { apiKey, revealed },
+  payload: { apiKey },
   meta,
 });
 
@@ -87,23 +90,26 @@ export const deleteApiKeySucceeded = (id: string, meta: PendingMeta) => ({
   meta,
 });
 
-export const createWebhook = (payload: {
-  url: string;
-  description?: string | null;
-  events: string[];
-}) => ({
+export const createWebhook = (
+  payload: {
+    url: string;
+    description?: string | null;
+    events: string[];
+  },
+  onReveal?: RevealSecret,
+) => ({
   type: actionTypes.CREATE_WEBHOOK_REQUESTED,
   payload,
   meta: { pendingKey: "createWebhook" },
+  onReveal,
 });
 
 export const createWebhookSucceeded = (
   webhook: Webhook,
-  revealed: RevealedSecret,
   meta: PendingMeta,
 ) => ({
   type: actionTypes.CREATE_WEBHOOK_SUCCEEDED,
-  payload: { webhook, revealed },
+  payload: { webhook },
   meta,
 });
 
@@ -130,19 +136,22 @@ export const updateWebhookSucceeded = (
   meta,
 });
 
-export const rotateWebhookSecret = (payload: { id: string }) => ({
+export const rotateWebhookSecret = (
+  payload: { id: string },
+  onReveal?: RevealSecret,
+) => ({
   type: actionTypes.ROTATE_WEBHOOK_SECRET_REQUESTED,
   payload,
   meta: { pendingKey: developerPendingKeys.webhook(payload.id) },
+  onReveal,
 });
 
 export const rotateWebhookSecretSucceeded = (
   webhook: Webhook,
-  revealed: RevealedSecret,
   meta: PendingMeta,
 ) => ({
   type: actionTypes.ROTATE_WEBHOOK_SECRET_SUCCEEDED,
-  payload: { webhook, revealed },
+  payload: { webhook },
   meta,
 });
 
@@ -158,6 +167,58 @@ export const deleteWebhookSucceeded = (id: string, meta: PendingMeta) => ({
   meta,
 });
 
+export const fetchCliSessions = () => ({
+  type: actionTypes.FETCH_CLI_SESSIONS_REQUESTED,
+});
+
+export const fetchCliSessionsPending = () => ({
+  type: actionTypes.FETCH_CLI_SESSIONS_PENDING,
+});
+
+export const fetchCliSessionsSucceeded = (
+  sessions: CliSession[],
+  version: number,
+) => ({
+  type: actionTypes.FETCH_CLI_SESSIONS_SUCCEEDED,
+  payload: { sessions, version },
+});
+
+export const fetchCliSessionsFailed = (message: string) => ({
+  type: actionTypes.FETCH_CLI_SESSIONS_FAILED,
+  payload: { message },
+});
+
+export const createCliToken = (
+  payload: NewCliToken,
+  onReveal?: RevealSecret,
+) => ({
+  type: actionTypes.CREATE_CLI_TOKEN_REQUESTED,
+  payload,
+  meta: { pendingKey: "createCliToken" },
+  onReveal,
+});
+
+export const createCliTokenSucceeded = (
+  session: CliSession,
+  meta: PendingMeta,
+) => ({
+  type: actionTypes.CREATE_CLI_TOKEN_SUCCEEDED,
+  payload: { session },
+  meta,
+});
+
+export const revokeCliSession = (payload: { id: string }) => ({
+  type: actionTypes.REVOKE_CLI_SESSION_REQUESTED,
+  payload,
+  meta: { pendingKey: developerPendingKeys.cliSession(payload.id) },
+});
+
+export const revokeCliSessionSucceeded = (id: string, meta: PendingMeta) => ({
+  type: actionTypes.REVOKE_CLI_SESSION_SUCCEEDED,
+  payload: { id },
+  meta,
+});
+
 export const developerActionFailed = (
   message: string,
   issues: Record<string, string>,
@@ -166,8 +227,4 @@ export const developerActionFailed = (
   type: actionTypes.DEVELOPER_ACTION_FAILED,
   payload: { message, issues },
   meta,
-});
-
-export const dismissRevealedSecret = () => ({
-  type: actionTypes.DISMISS_REVEALED_SECRET,
 });
