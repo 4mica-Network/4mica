@@ -1,4 +1,3 @@
-import { requireProductionKeyApproval } from "@controllers/approvals/key-gate";
 import { UpdateApiKeySchema } from "@controllers/developer/schema";
 import {
   invalidBody,
@@ -241,17 +240,6 @@ export const createServiceAccountKeyHandler: RouteHandler = async (
     return suspended(reply);
   }
 
-  const gate = await requireProductionKeyApproval(
-    request,
-    reply,
-    scope,
-    { kind: "service_account", serviceAccountId: id, ...parsed.data },
-    `Create key "${parsed.data.name}" for service account ${account.name}`,
-  );
-  if (!gate.proceed) {
-    return reply;
-  }
-
   const key = await withProjectAudit(
     request,
     scope,
@@ -277,7 +265,6 @@ export const createServiceAccountKeyHandler: RouteHandler = async (
       metadata: {
         serviceAccountId: id,
         scopes: created.scopes,
-        ...(gate.approvalId ? { approvalId: gate.approvalId } : {}),
       },
     }),
   );
@@ -389,22 +376,6 @@ export const rotateServiceAccountKeyHandler: RouteHandler = async (
     return suspended(reply);
   }
 
-  const gate = await requireProductionKeyApproval(
-    request,
-    reply,
-    scope,
-    {
-      kind: "rotation",
-      serviceAccountId: id,
-      keyId,
-      expireOldInHours: parsed.data.expireOldInHours,
-    },
-    `Rotate a key of service account ${account.name}`,
-  );
-  if (!gate.proceed) {
-    return reply;
-  }
-
   const key = await withProjectAudit(
     request,
     scope,
@@ -426,7 +397,6 @@ export const rotateServiceAccountKeyHandler: RouteHandler = async (
           serviceAccountId: id,
           replacedBy: created.id,
           expireOldInHours: parsed.data.expireOldInHours,
-          ...(gate.approvalId ? { approvalId: gate.approvalId } : {}),
         },
       },
   );

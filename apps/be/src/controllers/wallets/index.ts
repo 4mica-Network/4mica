@@ -1,5 +1,4 @@
 import { requestedEnvironment } from "@auth/project";
-import { requireApproval } from "@controllers/approvals/gate";
 import {
   invalidBody,
   notFound,
@@ -300,18 +299,6 @@ export const deleteWalletHandler: RouteHandler = async (request, reply) => {
     return notFound(reply, "wallet");
   }
 
-  const gate = await requireApproval(
-    request,
-    reply,
-    tenant,
-    "wallet.remove",
-    { walletIds: [id] },
-    `Remove wallet ${wallet.address} on ${wallet.network}`,
-  );
-  if (!gate.proceed) {
-    return reply;
-  }
-
   const deleted = await withAudit(
     request,
     tenant,
@@ -322,9 +309,6 @@ export const deleteWalletHandler: RouteHandler = async (request, reply) => {
             action: "wallet.removed",
             targetType: "wallet",
             targetId: id,
-            ...(gate.approvalId
-              ? { metadata: { approvalId: gate.approvalId } }
-              : {}),
           }
         : null,
   );
@@ -351,19 +335,6 @@ export const batchDeleteWalletsHandler: RouteHandler = async (
     return invalidBody(reply, parsed.issues);
   }
 
-  const walletIds = [...parsed.data.ids].sort();
-  const gate = await requireApproval(
-    request,
-    reply,
-    tenant,
-    "wallet.remove",
-    { walletIds },
-    `Remove ${walletIds.length} wallet${walletIds.length === 1 ? "" : "s"}`,
-  );
-  if (!gate.proceed) {
-    return reply;
-  }
-
   const result = await withAudit(
     request,
     tenant,
@@ -375,7 +346,6 @@ export const batchDeleteWalletsHandler: RouteHandler = async (
             targetType: "wallet",
             metadata: {
               ids: removed.deleted,
-              ...(gate.approvalId ? { approvalId: gate.approvalId } : {}),
             },
           }
         : null,

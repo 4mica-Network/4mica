@@ -138,13 +138,7 @@ export const apiKeyResponseSchema = {
       type: "array",
       items: {
         type: "string",
-        enum: [
-          "PAYMENTS_WRITE",
-          "CUSTOMERS_READ",
-          "RESOURCE_READ",
-          "SPEND_AUTHORIZE",
-          "APPROVALS_WRITE",
-        ],
+        enum: ["PAYMENTS_WRITE", "CUSTOMERS_READ", "RESOURCE_READ"],
       },
     },
     serviceAccountId: nullStr,
@@ -605,7 +599,6 @@ export const customerResponseSchema = {
     discountPercent: nullStr,
     discountFixed: nullStr,
     minPaymentAmount: nullStr,
-    approvalThreshold: nullStr,
     identities: { type: "array", items: customerIdentityResponseSchema },
     totalSpend: spendBuckets,
     recentSpend: spendBuckets,
@@ -689,7 +682,7 @@ export const customerCouponListResponseSchema = {
 
 export const customerResolveResponseSchema = {
   type: "object",
-  required: ["allowed", "gross", "payable", "needsApproval"],
+  required: ["allowed", "gross", "payable"],
   properties: {
     customerId: nullStr,
     allowed: bool,
@@ -706,7 +699,6 @@ export const customerResolveResponseSchema = {
         null,
       ],
     },
-    needsApproval: bool,
     gross: str,
     quotaApplied: str,
     couponApplied: str,
@@ -1351,28 +1343,6 @@ export const cliCurrentSessionResponseSchema = {
         kind: { type: "string", enum: ["DEVICE", "TOKEN"] },
         name: str,
         scopes: cliScopes,
-        expiresAt: date,
-        createdAt: date,
-      },
-    },
-  },
-} as const;
-
-export const approvalRequiredResponseSchema = {
-  type: "object",
-  required: ["status", "message", "approvalRequest"],
-  properties: {
-    status: { type: "string", enum: ["approval_required"] },
-    message: str,
-    approvalRequest: {
-      type: "object",
-      properties: {
-        id: str,
-        kind: str,
-        action: str,
-        summary: str,
-        status: str,
-        requiredApprovals: int,
         expiresAt: date,
         createdAt: date,
       },

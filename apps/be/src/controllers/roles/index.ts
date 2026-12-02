@@ -1,7 +1,6 @@
 import { ASSIGNABLE_PERMISSIONS } from "@auth/permissions";
 import { requireRecentAuth } from "@auth/security";
 import type { Tenant } from "@auth/tenant";
-import { requireApproval } from "@controllers/approvals/gate";
 import {
   invalidBody,
   notFound,
@@ -10,7 +9,6 @@ import {
 } from "@controllers/shared";
 import { isUniqueViolation } from "@utils/prisma-errors";
 import type { FastifyReply, FastifyRequest, RouteHandler } from "fastify";
-import { holdsGovernedPermission } from "./grants";
 import {
   createRole,
   deleteRole,
@@ -19,8 +17,6 @@ import {
   updateRole,
 } from "./repository";
 import { CreateRoleSchema, UpdateRoleSchema } from "./schema";
-
-const SUMMARY_MAX = 280;
 
 const actor = (request: FastifyRequest, userId: string) => ({
   actorUserId: userId,
@@ -107,24 +103,6 @@ export const updateRoleHandler: RouteHandler = async (request, reply) => {
   const current = await findRole(tenant.orgId, id);
   if (!current) {
     return notFound(reply, "role");
-  }
-
-  const { permissions } = parsed.data;
-  const added = (permissions ?? []).filter(
-    (permission) => !current.permissions.includes(permission),
-  );
-  if (current.memberCount > 0 && holdsGovernedPermission(added)) {
-    const gate = await requireApproval(
-      request,
-      reply,
-      tenant,
-      "member.role_grant",
-      { kind: "custom_role_update", customRoleId: id, permissions },
-      `Expand the ${current.name} role`.slice(0, SUMMARY_MAX),
-    );
-    if (!gate.proceed) {
-      return reply;
-    }
   }
 
   try {

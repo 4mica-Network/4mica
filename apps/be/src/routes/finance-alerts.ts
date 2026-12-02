@@ -14,12 +14,7 @@ import {
 const str = { type: "string" } as const;
 const nullStr = { type: "string", nullable: true } as const;
 const date = { type: "string", format: "date-time" } as const;
-const kinds = [
-  "BUDGET_THRESHOLD",
-  "UNAUTHORIZED_SPEND",
-  "POLICY_DENIAL",
-  "APPROVAL_REQUESTED",
-];
+const kinds = ["BUDGET_THRESHOLD"];
 
 const alertSchema = {
   type: "object",

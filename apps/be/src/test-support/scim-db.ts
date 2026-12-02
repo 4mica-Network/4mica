@@ -104,8 +104,6 @@ const DEFAULTS: Record<string, () => Row> = {
     completedAt: null,
   }),
   securitySettings: () => ({}),
-  governanceSettings: () => ({ approvalsRequired: 0, governedActions: [] }),
-  approvalRequest: () => ({ status: "PENDING", executedAt: null }),
   ssoConnection: () => ({ active: false, enforced: false }),
 };
 

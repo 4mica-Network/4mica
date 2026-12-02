@@ -3,7 +3,6 @@ import type { ProjectPermission } from "@auth/permissions";
 import type { ProjectScope } from "@auth/project";
 import { getAgent } from "@controllers/agents/repository";
 import { getApiListing } from "@controllers/api-listings/repository";
-import { requireProductionKeyApproval } from "@controllers/approvals/key-gate";
 import { UpdateApiKeySchema } from "@controllers/developer/schema";
 import {
   invalidBody,
@@ -78,17 +77,6 @@ export const createResourceKeyHandler = (kind: ResourceKind): RouteHandler =>
       return invalidBody(reply, parsed.issues);
     }
 
-    const gate = await requireProductionKeyApproval(
-      request,
-      reply,
-      scope,
-      { kind, resourceId: id, ...parsed.data },
-      `Create ${what(kind)} key "${parsed.data.name}"`,
-    );
-    if (!gate.proceed) {
-      return reply;
-    }
-
     const { apiKey, plaintext } = await withProjectAudit(
       request,
       scope,
@@ -99,7 +87,6 @@ export const createResourceKeyHandler = (kind: ResourceKind): RouteHandler =>
         targetId: created.apiKey.id,
         metadata: {
           ...resourceRef(kind, id),
-          ...(gate.approvalId ? { approvalId: gate.approvalId } : {}),
         },
       }),
     );

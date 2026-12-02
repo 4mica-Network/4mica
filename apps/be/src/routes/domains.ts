@@ -10,7 +10,6 @@ import { sensitiveRateLimit } from "@plugins/rate-limit";
 import type { FastifyPluginCallback } from "fastify";
 import { guards } from "./guards";
 import {
-  approvalRequiredResponseSchema,
   errorResponseSchema,
   idParam,
   limitedResponses,
@@ -155,7 +154,6 @@ export const domainRoutes: FastifyPluginCallback = (app, _opts, done) => {
         response: {
           ...errors,
           200: domainSchema,
-          202: approvalRequiredResponseSchema,
         },
       },
     },

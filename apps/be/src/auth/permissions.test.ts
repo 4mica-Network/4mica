@@ -30,13 +30,12 @@ describe("organization permissions", () => {
     ]);
   });
 
-  it("lets finance govern money without engineering or admin rights", () => {
+  it("lets finance manage money without engineering or admin rights", () => {
     expect(permissionsFor("FINANCE")).toEqual([
       "resources.read",
       "payments.read",
       "finance.read",
       "finance.manage",
-      "approvals.decide",
       "reports.export",
     ]);
     expect(can("FINANCE", "resources.write")).toBe(false);
@@ -45,11 +44,11 @@ describe("organization permissions", () => {
     expect(can("FINANCE", "governance.manage")).toBe(false);
   });
 
-  it("leaves the approval rules to owners", () => {
+  it("leaves the governance settings to owners", () => {
     expect(can("OWNER", "governance.manage")).toBe(true);
     expect(can("ADMIN", "governance.manage")).toBe(false);
-    expect(can("ADMIN", "approvals.decide")).toBe(true);
-    expect(can("DEVELOPER", "approvals.decide")).toBe(false);
+    expect(can("ADMIN", "finance.manage")).toBe(true);
+    expect(can("DEVELOPER", "finance.manage")).toBe(false);
   });
 
   it("lets a developer write resources and create projects but not manage the organization", () => {

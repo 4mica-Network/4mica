@@ -1,12 +1,7 @@
 import { MAX_PAGE_SIZE, positiveInt } from "@controllers/schema-primitives";
 import * as v from "valibot";
 
-export const FinancialAlertKindSchema = v.picklist([
-  "BUDGET_THRESHOLD",
-  "UNAUTHORIZED_SPEND",
-  "POLICY_DENIAL",
-  "APPROVAL_REQUESTED",
-]);
+export const FinancialAlertKindSchema = v.picklist(["BUDGET_THRESHOLD"]);
 
 export const ListAlertsQuerySchema = v.object({
   acknowledged: v.optional(

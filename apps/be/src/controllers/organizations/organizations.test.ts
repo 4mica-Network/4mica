@@ -7,12 +7,6 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { initApp } from "@/server";
 import { AUDIT_DOWN, failAuditInTransaction } from "@/test-support/audit";
 import {
-  APPROVAL_HEADERS,
-  APPROVAL_ID,
-  approvedFor,
-  governOn,
-} from "@/test-support/governance";
-import {
   actAs,
   membershipRow,
   ORG_ID,
@@ -55,15 +49,9 @@ const { authenticateRequest, getUser, getSessionList, revokeSession, db } =
         update: vi.fn(),
         updateMany: vi.fn(),
       },
-      governanceSettings: { findUnique: vi.fn() },
       securitySettings: { findUnique: vi.fn() },
       ssoConnection: { findMany: vi.fn() },
       externalOperation: { create: vi.fn(), update: vi.fn() },
-      approvalRequest: {
-        findFirst: vi.fn(),
-        create: vi.fn(),
-        updateMany: vi.fn(),
-      },
       $queryRaw: vi.fn(),
       $transaction: vi.fn(),
     };
@@ -1050,7 +1038,7 @@ describe("organization routes", () => {
   });
 
   describe("the finance role", () => {
-    it("gives finance read access, approvals and finance management but no keys or members", async () => {
+    it("gives finance read access and finance management but no keys or members", async () => {
       db.membership.findMany.mockResolvedValue([
         { role: "FINANCE", organization: orgRow() },
       ]);
@@ -1070,7 +1058,6 @@ describe("organization routes", () => {
           "payments.read",
           "finance.read",
           "finance.manage",
-          "approvals.decide",
           "reports.export",
         ],
       });
@@ -1107,16 +1094,13 @@ describe("organization routes", () => {
     });
   });
 
-  describe("governed role grants", () => {
-    const patchRole = async (
-      role: string,
-      headers: Record<string, string> = {},
-    ) => {
+  describe("role grants", () => {
+    const patchRole = async (role: string) => {
       const instance = await app();
       const res = await instance.inject({
         method: "PATCH",
         url: `/me/organization/members/${OTHER_USER_ID}`,
-        headers: { ...TEAM, ...headers },
+        headers: TEAM,
         payload: { role },
       });
       await instance.close();
@@ -1125,7 +1109,6 @@ describe("organization routes", () => {
 
     beforeEach(() => {
       actInTeam("OWNER");
-      governOn(db, "member.role_grant");
       db.$queryRaw.mockResolvedValue([{ id: "m1" }]);
       db.membership.findUnique.mockResolvedValue(
         memberRow(OTHER_USER_ID, "DEVELOPER"),
@@ -1137,122 +1120,27 @@ describe("organization routes", () => {
       "ADMIN",
       "FINANCE",
       "OWNER",
-    ])("asks for approval before granting %s", async (role) => {
+    ])("grants %s without asking for approval", async (role) => {
       const res = await patchRole(role);
-
-      expect(res.statusCode).toBe(202);
-      expect(res.json().approvalRequest.id).toBe(APPROVAL_ID);
-      expect(db.approvalRequest.create.mock.calls[0][0].data).toMatchObject({
-        organizationId: ORG_ID,
-        action: "member.role_grant",
-        requestedById: USER_ID,
-        payload: { kind: "role_change", userId: OTHER_USER_ID, role },
-      });
-      expect(db.membership.update).not.toHaveBeenCalled();
-    });
-
-    it("does not govern lowering someone to developer or viewer", async () => {
-      db.membership.update.mockResolvedValue(
-        memberRow(OTHER_USER_ID, "VIEWER"),
-      );
-
-      const res = await patchRole("VIEWER");
-
-      expect(res.statusCode).toBe(200);
-      expect(db.governanceSettings.findUnique).not.toHaveBeenCalled();
-    });
-
-    it("404s before asking for approval for someone who is not a member", async () => {
-      db.membership.findUnique.mockResolvedValue(null);
-
-      const res = await patchRole("ADMIN");
-
-      expect(res.statusCode).toBe(404);
-      expect(db.approvalRequest.create).not.toHaveBeenCalled();
-    });
-
-    it("grants the role with a matching approval", async () => {
-      approvedFor(db, "member.role_grant", {
-        kind: "role_change",
-        userId: OTHER_USER_ID,
-        role: "ADMIN",
-      });
-
-      const res = await patchRole("ADMIN", APPROVAL_HEADERS);
 
       expect(res.statusCode).toBe(200);
       expect(db.membership.update).toHaveBeenCalledOnce();
     });
 
-    it("refuses an approval granted for a different role", async () => {
-      approvedFor(db, "member.role_grant", {
-        kind: "role_change",
-        userId: OTHER_USER_ID,
-        role: "FINANCE",
-      });
+    it("404s a role change for someone who is not a member", async () => {
+      db.membership.findUnique.mockResolvedValue(null);
 
-      const res = await patchRole("ADMIN", APPROVAL_HEADERS);
+      const res = await patchRole("ADMIN");
 
-      expect(res.statusCode).toBe(409);
-      expect(res.json().error).toBe("approval_invalid");
+      expect(res.statusCode).toBe(404);
       expect(db.membership.update).not.toHaveBeenCalled();
     });
 
-    it("asks for approval before inviting an admin, and invites with one", async () => {
+    it("invites admins without asking for approval", async () => {
       actInTeam("ADMIN");
-      governOn(db, "member.role_grant");
       db.membership.findMany.mockResolvedValue([]);
       db.membership.findFirst.mockImplementation(async () => ({
         ...membershipRow("ADMIN", ORG_ID, false),
-        organization: { ...orgRow() },
-      }));
-      db.invitation.create.mockImplementation(
-        async ({ data }: { data: { email: string; role: string } }) => ({
-          id: INVITATION_ID,
-          email: data.email,
-          role: data.role,
-          expiresAt: new Date(Date.now() + 7 * 86_400_000),
-          createdAt: new Date(),
-          invitedBy: { id: USER_ID, name: "Ada Lovelace" },
-        }),
-      );
-      const instance = await app();
-      const invite = (headers: Record<string, string> = {}) =>
-        instance.inject({
-          method: "POST",
-          url: "/me/organization/invitations",
-          headers: { ...TEAM, ...headers },
-          payload: {
-            emails: ["grace@example.com", "alan@example.com"],
-            role: "ADMIN",
-          },
-        });
-
-      const asked = await invite();
-      expect(asked.statusCode).toBe(202);
-      expect(db.approvalRequest.create.mock.calls[0][0].data.payload).toEqual({
-        kind: "invitation",
-        emails: ["alan@example.com", "grace@example.com"],
-        role: "ADMIN",
-      });
-      expect(db.invitation.create).not.toHaveBeenCalled();
-
-      approvedFor(db, "member.role_grant", {
-        kind: "invitation",
-        emails: ["alan@example.com", "grace@example.com"],
-        role: "ADMIN",
-      });
-      const done = await invite(APPROVAL_HEADERS);
-      expect(done.statusCode).toBe(201);
-      expect(db.invitation.create).toHaveBeenCalledTimes(2);
-
-      await instance.close();
-    });
-
-    it("does not govern inviting a developer", async () => {
-      db.membership.findMany.mockResolvedValue([]);
-      db.membership.findFirst.mockImplementation(async () => ({
-        ...membershipRow("OWNER", ORG_ID, false),
         organization: { ...orgRow() },
       }));
       db.invitation.create.mockImplementation(
@@ -1271,16 +1159,19 @@ describe("organization routes", () => {
         method: "POST",
         url: "/me/organization/invitations",
         headers: TEAM,
-        payload: { emails: ["grace@example.com"], role: "DEVELOPER" },
+        payload: {
+          emails: ["grace@example.com", "alan@example.com"],
+          role: "ADMIN",
+        },
       });
 
       expect(res.statusCode).toBe(201);
-      expect(db.approvalRequest.create).not.toHaveBeenCalled();
+      expect(db.invitation.create).toHaveBeenCalledTimes(2);
 
       await instance.close();
     });
 
-    it("asks for approval before transferring ownership", async () => {
+    it("transfers ownership without asking for approval", async () => {
       const instance = await app();
 
       const res = await instance.inject({
@@ -1290,52 +1181,8 @@ describe("organization routes", () => {
         payload: { userId: OTHER_USER_ID },
       });
 
-      expect(res.statusCode).toBe(202);
-      expect(db.approvalRequest.create.mock.calls[0][0].data.payload).toEqual({
-        kind: "transfer",
-        userId: OTHER_USER_ID,
-      });
-      expect(db.membership.update).not.toHaveBeenCalled();
-
-      await instance.close();
-    });
-
-    it("transfers ownership with a matching approval", async () => {
-      approvedFor(db, "member.role_grant", {
-        kind: "transfer",
-        userId: OTHER_USER_ID,
-      });
-      const instance = await app();
-
-      const res = await instance.inject({
-        method: "POST",
-        url: "/me/organization/transfer",
-        headers: { ...TEAM, ...APPROVAL_HEADERS },
-        payload: { userId: OTHER_USER_ID },
-      });
-
       expect(res.statusCode).toBe(204);
       expect(db.membership.update).toHaveBeenCalledTimes(2);
-
-      await instance.close();
-    });
-
-    it("refuses a transfer approval granted for someone else", async () => {
-      approvedFor(db, "member.role_grant", {
-        kind: "transfer",
-        userId: "019fce62-0000-7000-8000-000000000009",
-      });
-      const instance = await app();
-
-      const res = await instance.inject({
-        method: "POST",
-        url: "/me/organization/transfer",
-        headers: { ...TEAM, ...APPROVAL_HEADERS },
-        payload: { userId: OTHER_USER_ID },
-      });
-
-      expect(res.statusCode).toBe(409);
-      expect(db.membership.update).not.toHaveBeenCalled();
 
       await instance.close();
     });

@@ -32,7 +32,7 @@ const {
   apiListing,
   agent,
   redeemPaymentBenefits,
-  reconcileReportedPayment,
+  countReportedPayment,
   getCoreClient,
   verifyGuarantee,
   getSupportedTokens,
@@ -45,7 +45,7 @@ const {
   },
   getSupportedTokens: vi.fn(),
   redeemPaymentBenefits: vi.fn(),
-  reconcileReportedPayment: vi.fn(),
+  countReportedPayment: vi.fn(),
   getCoreClient: vi.fn(),
   verifyGuarantee: vi.fn(),
   authenticateRequest: vi.fn(),
@@ -72,7 +72,7 @@ vi.mock("@controllers/customers/repository", async (importOriginal) => ({
   redeemPaymentBenefits,
 }));
 
-vi.mock("@controllers/spend/decide", () => ({ reconcileReportedPayment }));
+vi.mock("@controllers/spend/count", () => ({ countReportedPayment }));
 
 vi.mock("@services/core", () => ({
   getCoreClient,
@@ -259,8 +259,8 @@ describe("payment routes", () => {
 
     redeemPaymentBenefits.mockReset();
     redeemPaymentBenefits.mockResolvedValue(null);
-    reconcileReportedPayment.mockReset();
-    reconcileReportedPayment.mockResolvedValue(undefined);
+    countReportedPayment.mockReset();
+    countReportedPayment.mockResolvedValue(undefined);
 
     getCoreClient.mockReset();
     getCoreClient.mockResolvedValue(null);
@@ -828,7 +828,7 @@ describe("payment routes", () => {
       await instance.close();
     });
 
-    it("records the reporting key and reconciles the payer's authorization", async () => {
+    it("records the reporting key and counts the payment toward spend", async () => {
       const instance = await app();
 
       const res = await instance.inject({
@@ -840,17 +840,17 @@ describe("payment routes", () => {
 
       expect(res.statusCode).toBe(201);
       expect(payment.create.mock.calls[0][0].data.apiKeyId).toBe("key_1");
-      expect(reconcileReportedPayment.mock.calls[0][0]).toMatchObject({
+      expect(countReportedPayment.mock.calls[0][0]).toMatchObject({
         id: PAYMENT_ID,
         network: "BASE_SEPOLIA",
-        recipientAddress: validReport().recipientAddress.toLowerCase(),
+        payerAddress: validReport().payerAddress.toLowerCase(),
       });
 
       await instance.close();
     });
 
     it("still answers when reconciliation fails", async () => {
-      reconcileReportedPayment.mockRejectedValue(new Error("db down"));
+      countReportedPayment.mockRejectedValue(new Error("db down"));
       const instance = await app();
 
       const res = await instance.inject({

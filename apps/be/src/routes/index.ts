@@ -1,7 +1,6 @@
 import type { FastifyPluginCallback } from "fastify";
 import { agentRoutes } from "./agents";
 import { apiListingRoutes } from "./api-listings";
-import { approvalRoutes } from "./approvals";
 import { auditStreamRoutes } from "./audit-streams";
 import { balanceRoutes } from "./balances";
 import { bannerRoutes } from "./banners";
@@ -12,8 +11,8 @@ import { configRoutes } from "./config";
 import { customerRoutes } from "./customers";
 import { developerRoutes } from "./developer";
 import { domainRoutes } from "./domains";
-import { financeRoutes } from "./finance";
 import { financeAlertRoutes } from "./finance-alerts";
+import { governanceRoutes } from "./governance";
 import { healthRoutes } from "./health";
 import { meRoutes } from "./me";
 import { organizationRoutes } from "./organizations";
@@ -26,7 +25,6 @@ import { scimGroupRoutes } from "./scim-groups";
 import { scimTokenRoutes } from "./scim-tokens";
 import { securityRoutes } from "./security";
 import { serviceAccountRoutes } from "./service-accounts";
-import { spendRoutes } from "./spend";
 import { spendingPolicyRoutes } from "./spending-policies";
 import { ssoRoutes } from "./sso";
 import { supportRoutes } from "./support";
@@ -55,10 +53,9 @@ export const routes: RouteRegistration[] = [
   { plugin: paymentRoutes },
   { plugin: balanceRoutes },
   { plugin: customerRoutes },
-  { plugin: financeRoutes },
   { plugin: financeAlertRoutes },
+  { plugin: governanceRoutes },
   { plugin: spendingPolicyRoutes },
-  { plugin: spendRoutes },
   { plugin: trustRoutes },
   { plugin: resourceKeyRoutes },
   { plugin: serviceAccountRoutes },
@@ -66,7 +63,6 @@ export const routes: RouteRegistration[] = [
   { plugin: configRoutes },
   { plugin: supportRoutes },
   { plugin: cliRoutes },
-  { plugin: approvalRoutes },
   { plugin: roleRoutes },
   { plugin: complianceReportRoutes },
   { plugin: auditStreamRoutes },
@@ -81,7 +77,6 @@ export const routes: RouteRegistration[] = [
 export {
   agentRoutes,
   apiListingRoutes,
-  approvalRoutes,
   auditStreamRoutes,
   balanceRoutes,
   bannerRoutes,
@@ -92,7 +87,7 @@ export {
   developerRoutes,
   domainRoutes,
   financeAlertRoutes,
-  financeRoutes,
+  governanceRoutes,
   healthRoutes,
   meRoutes,
   organizationRoutes,
@@ -106,7 +101,6 @@ export {
   securityRoutes,
   serviceAccountRoutes,
   spendingPolicyRoutes,
-  spendRoutes,
   ssoRoutes,
   supportRoutes,
   trustRoutes,

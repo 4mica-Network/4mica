@@ -36,7 +36,6 @@ import {
 import type { FastifyPluginCallback } from "fastify";
 import { cliGuards, guards } from "./guards";
 import {
-  approvalRequiredResponseSchema,
   errorResponseSchema,
   idParam,
   limitedResponses,
@@ -328,7 +327,6 @@ export const organizationRoutes: FastifyPluginCallback = (app, _opts, done) => {
       ...strict,
       schema: doc("Transfer ownership of the active organization", {
         ...empty,
-        202: approvalRequiredResponseSchema,
       }),
     },
     transferOwnershipHandler,
@@ -352,7 +350,6 @@ export const organizationRoutes: FastifyPluginCallback = (app, _opts, done) => {
       schema: {
         ...doc("Change a member's role or give them a custom role", {
           200: memberSchema,
-          202: approvalRequiredResponseSchema,
         }),
         params: userIdParams,
       },
@@ -432,7 +429,6 @@ export const organizationRoutes: FastifyPluginCallback = (app, _opts, done) => {
       ...strict,
       schema: doc("Invite people by email", {
         201: listOf(invitationSchema),
-        202: approvalRequiredResponseSchema,
       }),
     },
     createInvitationsHandler,

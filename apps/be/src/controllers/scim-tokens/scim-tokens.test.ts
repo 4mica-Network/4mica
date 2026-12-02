@@ -298,32 +298,6 @@ describe("SCIM group mapping", () => {
     ]);
   });
 
-  it("holds a mapping that grants admin for approval when governance covers role grants", async () => {
-    const group = seedGroup();
-    const ada = seedScimMember("ada@acme.com");
-    db.seed("scimGroupMember", { groupId: group.id, userId: ada.id });
-    db.seed("governanceSettings", {
-      organizationId: org.id,
-      approvalsRequired: 1,
-      governedActions: ["member.role_grant"],
-      approvalTtlHours: 72,
-    });
-
-    const res = await call(
-      "PATCH",
-      `/me/organization/scim-groups/${group.id}`,
-      {
-        role: "ADMIN",
-        priority: 10,
-      },
-    );
-
-    expect(res.statusCode).toBe(202);
-    expect(res.json().status).toBe("approval_required");
-    expect(roleOf(ada.id)?.role).not.toBe("ADMIN");
-    expect(audits("scim_group.mapping_updated")).toHaveLength(0);
-  });
-
   it("maps a group to a role and recomputes its members", async () => {
     const group = seedGroup();
     const ada = seedScimMember("ada@acme.com");

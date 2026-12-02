@@ -61,7 +61,7 @@ describe.skipIf(!url)("audited customer changes on real Postgres", () => {
         projectId: project.id,
         name: "Acme",
         dailyLimit: "100",
-        approvalThreshold: "40",
+        minPaymentAmount: "40",
         identities: {
           create: {
             organizationId: org.id,
@@ -96,7 +96,7 @@ describe.skipIf(!url)("audited customer changes on real Postgres", () => {
         repo.setCustomerPolicy(
           scope,
           customer.id,
-          { dailyLimit: "250", approvalThreshold: null },
+          { dailyLimit: "250", minPaymentAmount: null },
           tx,
         ),
       (change) =>
@@ -117,8 +117,8 @@ describe.skipIf(!url)("audited customer changes on real Postgres", () => {
     expect(row?.metadata).toEqual({
       projectId: scope.projectId,
       environment: "SANDBOX",
-      before: { dailyLimit: "100", approvalThreshold: "40" },
-      after: { dailyLimit: "250", approvalThreshold: null },
+      before: { dailyLimit: "100", minPaymentAmount: "40" },
+      after: { dailyLimit: "250", minPaymentAmount: null },
     });
   });
 

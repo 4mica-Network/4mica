@@ -17,7 +17,7 @@ import {
   parseBody,
   requireTenant,
 } from "@controllers/shared";
-import { reconcileReportedPayment } from "@controllers/spend/decide";
+import { countReportedPayment } from "@controllers/spend/count";
 import { appLogger } from "@logger/index";
 import { getCoreClient } from "@services/core";
 import { guaranteeMismatch } from "@utils/guarantee";
@@ -389,7 +389,7 @@ export const reportPaymentHandler: RouteHandler = async (request, reply) => {
   }
 
   try {
-    await reconcileReportedPayment(row, request.server.email);
+    await countReportedPayment(row, request.server.email);
   } catch (error) {
     appLogger.error("Reported payment could not be reconciled", {
       orgId,

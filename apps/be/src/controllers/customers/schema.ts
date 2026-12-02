@@ -206,7 +206,6 @@ export const SetCustomerPolicySchema = v.pipe(
       discountPercent: v.nullable(percent),
       discountFixed: v.nullable(decimalAmount),
       minPaymentAmount: v.nullable(decimalAmount),
-      approvalThreshold: v.nullable(decimalAmount),
       dailyLimit: v.nullable(decimalAmount),
       monthlyLimit: v.nullable(decimalAmount),
       limitNetwork: v.nullable(PaymentNetworkSchema),
@@ -321,7 +320,6 @@ export const ResolveCustomerSchema = v.object({
   amount: positiveDecimalAmount,
   assetAddress: v.optional(v.nullable(address)),
   couponCode: v.optional(v.nullable(couponCode)),
-  approvalRequestId: v.optional(v.nullable(v.pipe(v.string(), v.uuid()))),
 });
 
 export const BatchDeleteCustomersSchema = batchDeleteSchema("a customer id");

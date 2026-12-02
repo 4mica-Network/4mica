@@ -57,7 +57,6 @@ export const CUSTOMER_SELECT = {
   discountPercent: true,
   discountFixed: true,
   minPaymentAmount: true,
-  approvalThreshold: true,
   description: true,
   notes: true,
   dailyLimit: true,
@@ -109,8 +108,7 @@ type MoneyField =
   | "freeQuota"
   | "discountPercent"
   | "discountFixed"
-  | "minPaymentAmount"
-  | "approvalThreshold";
+  | "minPaymentAmount";
 
 export type CustomerRow = Omit<
   RawCustomer,
@@ -154,7 +152,6 @@ const toRow = (
     discountPercent,
     discountFixed,
     minPaymentAmount,
-    approvalThreshold,
     identities,
     suspendedUntil,
     quotaResetAt,
@@ -169,7 +166,6 @@ const toRow = (
     discountPercent: optionalAmountText(discountPercent),
     discountFixed: optionalAmountText(discountFixed),
     minPaymentAmount: optionalAmountText(minPaymentAmount),
-    approvalThreshold: optionalAmountText(approvalThreshold),
     suspendedUntil: suspendedUntil?.toISOString() ?? null,
     quotaResetAt: quotaResetAt?.toISOString() ?? null,
     identities: identities.map(toIdentityRow),
@@ -647,7 +643,6 @@ export const LIMIT_FIELDS = [
   "discountPercent",
   "discountFixed",
   "minPaymentAmount",
-  "approvalThreshold",
 ] as const;
 
 type LimitField = (typeof LIMIT_FIELDS)[number];

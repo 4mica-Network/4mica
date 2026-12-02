@@ -1,5 +1,4 @@
 import { requireApiKeyScope } from "@auth/api-key";
-import { consumeSellerApproval } from "@controllers/approvals/repository";
 import { MAX_OFFSET } from "@controllers/schema-primitives";
 import {
   auditProject,
@@ -833,14 +832,8 @@ export const resolveCustomerHandler: RouteHandler = async (request, reply) => {
     return invalidBody(reply, parsed.issues);
   }
 
-  const {
-    payerAddress,
-    network,
-    amount,
-    assetAddress,
-    couponCode,
-    approvalRequestId,
-  } = parsed.data;
+  const { payerAddress, network, amount, assetAddress, couponCode } =
+    parsed.data;
   const resolved = await resolveCustomerForPayer(
     { orgId, projectId: key.projectId },
     network,
@@ -852,7 +845,6 @@ export const resolveCustomerHandler: RouteHandler = async (request, reply) => {
       customerId: null,
       allowed: true,
       deniedReason: null,
-      needsApproval: false,
       gross: amount,
       quotaApplied: "0",
       couponApplied: "0",
@@ -894,7 +886,6 @@ export const resolveCustomerHandler: RouteHandler = async (request, reply) => {
     discountPercent: optionalAmountText(customer.discountPercent),
     discountFixed: optionalAmountText(customer.discountFixed),
     creditBalance: credit.total,
-    approvalThreshold: optionalAmountText(customer.approvalThreshold),
     dailyLimit: spent.applies ? optionalAmountText(customer.dailyLimit) : null,
     dailySpent: spent.dailySpent,
     monthlyLimit: spent.applies
@@ -903,21 +894,7 @@ export const resolveCustomerHandler: RouteHandler = async (request, reply) => {
     monthlySpent: spent.monthlySpent,
   });
 
-  const approved =
-    result.needsApproval &&
-    approvalRequestId != null &&
-    (await consumeSellerApproval(key, approvalRequestId, {
-      payerAddress,
-      network,
-      amount,
-      assetAddress: assetAddress ?? null,
-    }));
-
-  return reply.send({
-    customerId: customer.id,
-    ...result,
-    ...(approved ? { needsApproval: false } : {}),
-  });
+  return reply.send({ customerId: customer.id, ...result });
 };
 
 export const customerOverviewHandler: RouteHandler = async (request, reply) => {

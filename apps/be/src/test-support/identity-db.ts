@@ -168,12 +168,6 @@ export const createIdentityDb = () => {
       ),
     },
     securitySettings: { findUnique: vi.fn(async () => null) },
-    governanceSettings: { findUnique: vi.fn() },
-    approvalRequest: {
-      findFirst: vi.fn(),
-      create: vi.fn(),
-      updateMany: vi.fn(),
-    },
     user: {
       findUnique: vi.fn(async ({ where }: { where: Row }) =>
         "clerkUserId" in where ? null : { defaultOrganizationId: null },

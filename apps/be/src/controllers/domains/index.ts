@@ -1,9 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { requireRecentAuth } from "@auth/security";
 import type { Tenant } from "@auth/tenant";
-import { requireApproval } from "@controllers/approvals/gate";
 import { trackExternalOperation } from "@controllers/audit/external-operations";
-import { GOVERNED_ROLES } from "@controllers/organizations/schema";
 import {
   invalidBody,
   notFound,
@@ -197,31 +195,12 @@ export const updateDomainHandler: RouteHandler = async (request, reply) => {
   }
 
   const autoJoin = parsed.data.autoJoin ?? current.autoJoin;
-  const autoJoinRole = parsed.data.autoJoinRole ?? current.autoJoinRole;
 
   if (autoJoin && current.verifiedAt === null) {
     return reply.code(409).send({
       error: "domain_unverified",
       message: "Verify the domain before letting its users join automatically.",
     });
-  }
-
-  if (
-    autoJoin &&
-    GOVERNED_ROLES.includes(autoJoinRole) &&
-    (autoJoinRole !== current.autoJoinRole || !current.autoJoin)
-  ) {
-    const gate = await requireApproval(
-      request,
-      reply,
-      tenant,
-      "member.role_grant",
-      { kind: "domain_auto_join", domainId: id, role: autoJoinRole },
-      `Let everyone at ${current.domain} join as ${autoJoinRole.toLowerCase()}`,
-    );
-    if (!gate.proceed) {
-      return reply;
-    }
   }
 
   const row = await withAudit(

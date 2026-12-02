@@ -34,7 +34,6 @@ const { authenticateRequest, getUserList, $transaction, db } = vi.hoisted(
         ssoConnection: model(),
         spendingPolicy: model(),
         governanceSettings: model(),
-        approvalRequest: model(),
         auditStream: model(),
         securitySettings: model(),
         auditLog: model(),
@@ -98,16 +97,8 @@ const snapshot = (over: Partial<ComplianceSnapshot> = {}): ComplianceSnapshot =>
     ssoConnections: [
       { clerkConnectionId: "saml_1", active: true, enforced: true },
     ],
-    policies: [{ enabled: true, mode: "ENFORCE", frozenAt: null }],
-    governance: {
-      approvalsRequired: 1,
-      governedActions: ["member.role_grant"],
-      auditRetentionDays: null,
-    },
-    approvals: [
-      { status: "APPROVED", _count: { _all: 3 } },
-      { status: "REJECTED", _count: { _all: 1 } },
-    ],
+    policies: [{ enabled: true }],
+    governance: { auditRetentionDays: null },
     streams: [{ status: "ACTIVE" }],
     security: {
       requireMfa: true,
@@ -141,11 +132,7 @@ describe("compliance checks", () => {
       percent: 100,
     });
     expect(report.identity.sso.percent).toBe(100);
-    expect(report.financial.approvalStats30d).toMatchObject({
-      total: 4,
-      approved: 3,
-      rejected: 1,
-    });
+    expect(report.financial.policies).toEqual({ total: 1, enabled: 1 });
   });
 
   it("warns where controls are merely missing", () => {
@@ -177,7 +164,6 @@ describe("compliance checks", () => {
       "session_max_age",
       "api_key_rotation",
       "api_key_ip_restriction",
-      "governance",
       "spending_policies",
       "audit_streaming",
     ]) {
@@ -315,7 +301,6 @@ describe("compliance report routes", () => {
     db.ssoConnection.findMany.mockResolvedValue([]);
     db.spendingPolicy.findMany.mockResolvedValue([]);
     db.governanceSettings.findUnique.mockResolvedValue(null);
-    db.approvalRequest.groupBy.mockResolvedValue([]);
     db.auditStream.findMany.mockResolvedValue([]);
     db.securitySettings.findUnique.mockResolvedValue(null);
     getUserList.mockResolvedValue({

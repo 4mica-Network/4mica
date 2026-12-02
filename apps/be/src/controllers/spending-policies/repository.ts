@@ -2,20 +2,23 @@ import {
   type PaymentNetwork,
   type Prisma,
   prisma,
-  type SpendingPolicyMode,
   type SpendingPolicyScope,
 } from "@4mica/db";
-import {
-  ENGINE_POLICY_SELECT,
-  lockPolicyChanges,
-  toEnginePolicy,
-} from "@controllers/spend/repository";
 import { readUsage } from "@controllers/spend/usage";
 import { optionalAmountText } from "@utils/amount";
 import { fromUnits } from "@utils/units";
 
 export const POLICY_SELECT = {
-  ...ENGINE_POLICY_SELECT,
+  id: true,
+  name: true,
+  scope: true,
+  projectId: true,
+  agentId: true,
+  network: true,
+  assetAddress: true,
+  dailyLimit: true,
+  monthlyLimit: true,
+  alertThresholds: true,
   enabled: true,
   createdAt: true,
   updatedAt: true,
@@ -30,28 +33,18 @@ export interface PolicyUsage {
   asset: { network: PaymentNetwork; assetAddress: string | null };
   spentToday: string;
   spentThisMonth: string;
-  reserved: string;
 }
 
 export const toPolicy = (row: PolicyRow, usage: PolicyUsage | null) => ({
   id: row.id,
   name: row.name,
   scope: row.scope,
-  projectId: row.projectId,
   agentId: row.agentId,
-  apiKeyId: row.apiKeyId,
-  mode: row.mode,
   network: row.network,
   assetAddress: row.assetAddress,
-  perPaymentLimit: optionalAmountText(row.perPaymentLimit),
   dailyLimit: optionalAmountText(row.dailyLimit),
   monthlyLimit: optionalAmountText(row.monthlyLimit),
-  approvalThreshold: optionalAmountText(row.approvalThreshold),
-  approvalsRequired: row.approvalsRequired,
-  allowedRecipients: row.allowedRecipients,
   alertThresholds: row.alertThresholds,
-  frozen: row.frozenAt !== null,
-  frozenAt: row.frozenAt?.toISOString() ?? null,
   enabled: row.enabled,
   createdAt: row.createdAt.toISOString(),
   updatedAt: row.updatedAt.toISOString(),
@@ -82,16 +75,15 @@ export const usageForPolicies = async (
       orgId,
       network,
       first.assetAddress,
-      group.map(toEnginePolicy),
+      group,
       now,
     );
     for (const row of group) {
-      const spent = usage(toEnginePolicy(row));
+      const spent = usage(row);
       result.set(row.id, {
         asset: { network, assetAddress: row.assetAddress },
         spentToday: fromUnits(spent.day),
         spentThisMonth: fromUnits(spent.month),
-        reserved: fromUnits(spent.reserved),
       });
     }
   }
@@ -100,8 +92,6 @@ export const usageForPolicies = async (
 
 export interface ListPoliciesFilter {
   scope?: SpendingPolicyScope;
-  projectId?: string;
-  mode?: SpendingPolicyMode;
 }
 
 export const listPolicies = async (
@@ -113,8 +103,6 @@ export const listPolicies = async (
     organizationId: orgId,
     deletedAt: null,
     ...(filter.scope ? { scope: filter.scope } : {}),
-    ...(filter.projectId ? { projectId: filter.projectId } : {}),
-    ...(filter.mode ? { mode: filter.mode } : {}),
   };
   const [rows, total] = await prisma.$transaction([
     prisma.spendingPolicy.findMany({
@@ -141,7 +129,6 @@ export const createPolicy = async (
   data: Prisma.SpendingPolicyUncheckedCreateInput,
   db: Db = prisma,
 ) => {
-  await lockPolicyChanges(db, data.organizationId);
   return db.spendingPolicy.create({ data, select: POLICY_SELECT });
 };
 
@@ -149,12 +136,10 @@ export const updatePolicy = async (
   orgId: string,
   id: string,
   data: Prisma.SpendingPolicyUncheckedUpdateManyInput,
-  where: Prisma.SpendingPolicyWhereInput = {},
   db: Db = prisma,
 ) => {
-  await lockPolicyChanges(db, orgId);
   const { count } = await db.spendingPolicy.updateMany({
-    where: { id, organizationId: orgId, deletedAt: null, ...where },
+    where: { id, organizationId: orgId, deletedAt: null },
     data,
   });
   return count > 0 ? findPolicy(orgId, id, db) : null;
@@ -165,7 +150,6 @@ export const deletePolicy = async (
   id: string,
   db: Db = prisma,
 ) => {
-  await lockPolicyChanges(db, orgId);
   const { count } = await db.spendingPolicy.updateMany({
     where: { id, organizationId: orgId, deletedAt: null },
     data: { deletedAt: new Date() },
@@ -178,25 +162,9 @@ const visibility = (userId: string) => ({
   members: { where: { userId }, select: { role: true } },
 });
 
-export const findProjectTarget = (orgId: string, userId: string, id: string) =>
-  prisma.project.findFirst({
-    where: { id, organizationId: orgId, deletedAt: null },
-    select: { id: true, ...visibility(userId) },
-  });
-
 export const findAgentTarget = (orgId: string, userId: string, id: string) =>
   prisma.agent.findFirst({
     where: { id, organizationId: orgId, deletedAt: null },
-    select: {
-      id: true,
-      projectId: true,
-      project: { select: visibility(userId) },
-    },
-  });
-
-export const findApiKeyTarget = (orgId: string, userId: string, id: string) =>
-  prisma.apiKey.findFirst({
-    where: { id, organizationId: orgId, revokedAt: null },
     select: {
       id: true,
       projectId: true,

@@ -114,21 +114,6 @@ const apiKeysOf = (snapshot: ComplianceSnapshot, now: Date) =>
 
 export type ApiKeyInventory = ReturnType<typeof apiKeysOf>;
 
-const approvalStats = (snapshot: ComplianceSnapshot) => {
-  const counts = Object.fromEntries(
-    snapshot.approvals.map((row) => [row.status, row._count._all]),
-  ) as Record<string, number>;
-  const get = (status: string) => counts[status] ?? 0;
-  return {
-    total: Object.values(counts).reduce((sum, count) => sum + count, 0),
-    approved: get("APPROVED"),
-    rejected: get("REJECTED"),
-    expired: get("EXPIRED"),
-    cancelled: get("CANCELLED"),
-    pending: get("PENDING"),
-  };
-};
-
 const streamStats = (snapshot: ComplianceSnapshot) => ({
   total: snapshot.streams.length,
   active: snapshot.streams.filter((s) => s.status === "ACTIVE").length,
@@ -259,29 +244,14 @@ export const evaluateChecks = (
       : "Every production key is network-restricted.",
   );
 
-  const governed =
-    governance !== null &&
-    governance.approvalsRequired > 0 &&
-    governance.governedActions.length > 0;
-  add(
-    "governance",
-    "Sensitive changes need a second approver",
-    governed ? "pass" : "warn",
-    governed
-      ? `${plural(governance.governedActions.length, "action")} need approval.`
-      : "No action needs approval.",
-  );
-
-  const enforced = snapshot.policies.filter(
-    (policy) => policy.enabled && policy.mode === "ENFORCE",
-  );
+  const monitored = snapshot.policies.filter((policy) => policy.enabled);
   add(
     "spending_policies",
-    "Spending is limited by policy",
-    enforced.length > 0 ? "pass" : "warn",
-    enforced.length > 0
-      ? `${plural(enforced.length, "policy")} enforced.`
-      : "No spending policy is enforced.",
+    "Spending is monitored by policy",
+    monitored.length > 0 ? "pass" : "warn",
+    monitored.length > 0
+      ? `${plural(monitored.length, "policy")} watching spend.`
+      : "No spending policy is set.",
   );
 
   const streams = streamStats(snapshot);
@@ -351,16 +321,7 @@ export const buildReport = (
       policies: {
         total: snapshot.policies.length,
         enabled: snapshot.policies.filter((p) => p.enabled).length,
-        enforced: snapshot.policies.filter(
-          (p) => p.enabled && p.mode === "ENFORCE",
-        ).length,
-        frozen: snapshot.policies.filter((p) => p.frozenAt !== null).length,
       },
-      governance: {
-        approvalsRequired: snapshot.governance?.approvalsRequired ?? 0,
-        governedActions: snapshot.governance?.governedActions ?? [],
-      },
-      approvalStats30d: approvalStats(snapshot),
     },
     logging: {
       auditRetentionDays: snapshot.governance?.auditRetentionDays ?? null,

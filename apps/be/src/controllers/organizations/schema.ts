@@ -3,8 +3,7 @@ import {
   USERNAME_MESSAGE,
   usernameUnavailableReason,
 } from "@4mica/url";
-import { isoInstant } from "@controllers/finance/schema";
-import { email, singleLine } from "@controllers/schema-primitives";
+import { email, isoInstant, singleLine } from "@controllers/schema-primitives";
 import * as v from "valibot";
 
 export const ORG_ROLES = [

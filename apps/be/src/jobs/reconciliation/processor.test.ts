@@ -23,8 +23,6 @@ const payment = (id: string) => ({
   network: "BASE_SEPOLIA",
   assetAddress: null,
   payerAddress: "0x1111111111111111111111111111111111111111",
-  recipientAddress: "0x6c5cc69e4c4863dbc3439ab2673806ea7715ebd5",
-  amount: { toFixed: () => "1" },
   status: "SETTLED",
 });
 
@@ -46,6 +44,14 @@ describe("payment reconciliation sweep", () => {
       where: { reconciliationState: "PENDING", reconcileAfter: { lte: NOW } },
       orderBy: [{ reconcileAfter: "asc" }, { id: "asc" }],
       take: 200,
+      select: {
+        id: true,
+        reqId: true,
+        network: true,
+        assetAddress: true,
+        payerAddress: true,
+        status: true,
+      },
     });
   });
 
@@ -62,10 +68,7 @@ describe("payment reconciliation sweep", () => {
     });
 
     expect(reconcile).toHaveBeenCalledTimes(2);
-    expect(reconcile.mock.calls[0]?.[0]).toMatchObject({
-      id: "a",
-      amount: "1",
-    });
+    expect(reconcile.mock.calls[0]?.[0]).toMatchObject({ id: "a" });
     expect(summary).toMatchObject({ failed: 1, unresolved: 1, reconciled: 0 });
     expect(logger.error).toHaveBeenCalledWith(
       "reconciliation: payment unresolved",

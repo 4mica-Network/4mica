@@ -6,7 +6,6 @@ import { clearClerkUserCache } from "@services/clerk-users";
 import type { FastifyRequest } from "fastify";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { initApp } from "@/server";
-import { governOff } from "@/test-support/governance";
 import {
   actInOrg,
   clerkUser,
@@ -128,7 +127,6 @@ beforeEach(() => {
     fn.mockReset();
   }
   resetIdentity(h.store);
-  governOff(db);
 });
 
 describe("creating a connection", () => {

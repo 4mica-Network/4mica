@@ -82,12 +82,6 @@ const API_KEY_ROUTES = new Set([
   "POST /v1/payments",
   "POST /v1/customers/resolve",
   "GET /v1/resource",
-  "POST /v1/approvals",
-  "GET /v1/approvals/:id",
-  "POST /v1/spend/authorize",
-  "GET /v1/spend/authorizations/:id",
-  "POST /v1/spend/authorizations/:id/consume",
-  "POST /v1/spend/authorizations/:id/release",
 ]);
 
 const SCIM_ROUTES = new Set([
@@ -242,6 +236,25 @@ describe("route inventory", () => {
       ),
     ).toEqual([]);
   });
+
+  it("serves no approvals, spend checks or finance reports", () => {
+    const keys = routes.map(keyOf);
+
+    expect(
+      keys.filter(
+        (key) =>
+          /\/(approvals|spend)(\/|$)/.test(key) ||
+          /\/me\/finance\/(?!alerts)/.test(key) ||
+          /\/(freeze|unfreeze)$/.test(key),
+      ),
+    ).toEqual([]);
+    expect(keys).toEqual(
+      expect.arrayContaining([
+        "GET /me/organization/governance",
+        "PUT /me/organization/governance",
+      ]),
+    );
+  });
 });
 
 describe("authentication matrix", () => {
@@ -355,11 +368,8 @@ describe("authentication matrix", () => {
       "report",
       "auditLog",
       "organization",
-      "approvalRequest",
       "spendingPolicy",
-      "spendAuthorization",
       "financialAlert",
-      "approvalDecision",
       "governanceSettings",
       "scimToken",
       "scimGroup",

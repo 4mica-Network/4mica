@@ -18,7 +18,6 @@ const {
   findUnique,
   upsert,
   apiKey,
-  approvalRequest,
   customer,
   customerCoupon,
   customerCreditEntry,
@@ -68,7 +67,6 @@ const {
   },
   wallet: { findMany: vi.fn() },
   apiKey: { findUnique: vi.fn(), update: vi.fn() },
-  approvalRequest: { findFirst: vi.fn(), updateMany: vi.fn() },
   queryRaw: vi.fn(),
   executeRaw: vi.fn(),
   FakeDecimal: class {
@@ -121,7 +119,6 @@ vi.mock("@4mica/db", () => ({
   prisma: {
     ...tenancy,
     apiKey,
-    approvalRequest,
     customer,
     customerCoupon,
     customerCreditEntry,
@@ -154,7 +151,6 @@ const IDENTITY_ID = "019fce62-6666-7000-8000-000000000000";
 const CREDIT_ID = "019fce62-aaaa-7000-8000-000000000000";
 const COUPON_ID = "019fce62-bbbb-7000-8000-000000000000";
 const PAYER = "0x8a1c3f5b7d092e4a6c8b0d2f4e6a8c1b3d5f7e90";
-const APPROVAL_ID = "019fce62-9999-7000-8000-000000000000";
 
 const AUTH_USER = {
   id: USER_ID,
@@ -264,7 +260,6 @@ const storedCustomer = (over: Record<string, unknown> = {}) => ({
   discountPercent: null,
   discountFixed: null,
   minPaymentAmount: null,
-  approvalThreshold: null,
   createdAt: new Date("2026-09-01T00:00:00.000Z"),
   updatedAt: new Date("2026-09-01T00:00:00.000Z"),
   identities: [storedIdentity()],
@@ -346,7 +341,6 @@ describe("customer routes", () => {
     }
     for (const group of [
       apiKey,
-      approvalRequest,
       customer,
       customerCoupon,
       customerCreditEntry,
@@ -969,11 +963,11 @@ describe("customer routes", () => {
       await instance.close();
     });
 
-    it("records a policy change with the approval threshold before and after", async () => {
+    it("records a policy change with the minimum payment before and after", async () => {
       customer.findFirst
         .mockResolvedValueOnce(storedCustomer())
         .mockResolvedValueOnce(
-          storedCustomer({ approvalThreshold: decimal("50") }),
+          storedCustomer({ minPaymentAmount: decimal("50") }),
         );
 
       const instance = await app();
@@ -981,15 +975,15 @@ describe("customer routes", () => {
         method: "PATCH",
         url: `/me/customers/${CUSTOMER_ID}/policy`,
         headers: AUTH,
-        payload: { approvalThreshold: "50" },
+        payload: { minPaymentAmount: "50" },
       });
 
       expect(tenancy.auditLog.create.mock.calls[0][0].data).toMatchObject({
         action: "customer.limits_updated",
         metadata: {
-          fields: ["approvalThreshold"],
-          before: { approvalThreshold: null },
-          after: { approvalThreshold: "50" },
+          fields: ["minPaymentAmount"],
+          before: { minPaymentAmount: null },
+          after: { minPaymentAmount: "50" },
         },
       });
 
@@ -1645,16 +1639,15 @@ describe("customer routes", () => {
       await instance.close();
     });
 
-    it("stores a minimum payment and an approval threshold", async () => {
+    it("stores a minimum payment", async () => {
       const instance = await app();
       const response = await instance.inject(
-        setPolicy({ minPaymentAmount: "0.01", approvalThreshold: "100" }),
+        setPolicy({ minPaymentAmount: "0.01" }),
       );
 
       expect(response.statusCode).toBe(200);
       expect(customer.updateMany.mock.calls[0][0].data).toMatchObject({
         minPaymentAmount: "0.01",
-        approvalThreshold: "100",
       });
 
       await instance.close();
@@ -1713,7 +1706,6 @@ describe("customer routes", () => {
           discountPercent: decimal("10.50"),
           discountFixed: decimal("1.25"),
           minPaymentAmount: decimal("0.01"),
-          approvalThreshold: decimal("100"),
         }),
       );
 
@@ -1729,7 +1721,6 @@ describe("customer routes", () => {
         discountPercent: "10.50",
         discountFixed: "1.25",
         minPaymentAmount: "0.01",
-        approvalThreshold: "100",
       });
 
       await instance.close();
@@ -2480,168 +2471,14 @@ describe("customer routes", () => {
       await instance.close();
     });
 
-    it("flags a call above the approval threshold but allows it", async () => {
-      customerPaymentIdentity.findFirst.mockResolvedValue(
-        claims({ approvalThreshold: decimal("100") }),
-      );
+    it("allows a large call without asking for approval", async () => {
+      customerPaymentIdentity.findFirst.mockResolvedValue(claims());
 
       const instance = await app();
       const response = await instance.inject(resolve({ amount: "150" }));
 
-      expect(response.json()).toMatchObject({
-        allowed: true,
-        needsApproval: true,
-      });
-
-      await instance.close();
-    });
-
-    it("clears the approval flag with a matching approved seller request and marks it used", async () => {
-      customerPaymentIdentity.findFirst.mockResolvedValue(
-        claims({ approvalThreshold: decimal("100") }),
-      );
-      approvalRequest.findFirst.mockResolvedValue({
-        id: APPROVAL_ID,
-        payload: {
-          payerAddress: PAYER,
-          network: "BASE_SEPOLIA",
-          amount: "150",
-        },
-      });
-      approvalRequest.updateMany.mockResolvedValue({ count: 1 });
-
-      const instance = await app();
-      const response = await instance.inject(
-        resolve({ amount: "150.00", approvalRequestId: APPROVAL_ID }),
-      );
-
-      expect(response.json()).toMatchObject({
-        allowed: true,
-        needsApproval: false,
-      });
-      expect(approvalRequest.findFirst.mock.calls[0][0].where).toMatchObject({
-        id: APPROVAL_ID,
-        organizationId: ORG_ID,
-        kind: "SELLER_PAYMENT",
-        status: "APPROVED",
-        executedAt: null,
-        expiresAt: { gt: expect.any(Date) },
-      });
-      expect(approvalRequest.updateMany.mock.calls[0][0]).toMatchObject({
-        where: { id: APPROVAL_ID, status: "APPROVED", executedAt: null },
-      });
-
-      await instance.close();
-    });
-
-    it("keeps the approval flag for a request of another environment or project", async () => {
-      customerPaymentIdentity.findFirst.mockResolvedValue(
-        claims({ approvalThreshold: decimal("100") }),
-      );
-      const production = {
-        id: APPROVAL_ID,
-        projectId: PROJECT_ID,
-        payload: { payerAddress: PAYER, network: "BASE", amount: "150" },
-      };
-      approvalRequest.findFirst.mockImplementation(
-        async ({
-          where,
-        }: {
-          where: {
-            projectId?: string;
-            OR?: { payload: { equals: string } }[];
-          };
-        }) =>
-          where.projectId === production.projectId &&
-          (where.OR ?? []).some(
-            (entry) => entry.payload.equals === production.payload.network,
-          )
-            ? production
-            : null,
-      );
-
-      const instance = await app();
-      const response = await instance.inject(
-        resolve({
-          network: "BASE",
-          amount: "150",
-          approvalRequestId: APPROVAL_ID,
-        }),
-      );
-
-      expect(response.json().needsApproval).toBe(true);
-      expect(approvalRequest.findFirst.mock.calls[0][0].where).toMatchObject({
-        id: APPROVAL_ID,
-        organizationId: ORG_ID,
-        projectId: PROJECT_ID,
-        kind: "SELLER_PAYMENT",
-      });
-      expect(approvalRequest.updateMany).not.toHaveBeenCalled();
-
-      await instance.close();
-    });
-
-    it("keeps the approval flag when the approved request is for a different amount", async () => {
-      customerPaymentIdentity.findFirst.mockResolvedValue(
-        claims({ approvalThreshold: decimal("100") }),
-      );
-      approvalRequest.findFirst.mockResolvedValue({
-        id: APPROVAL_ID,
-        payload: {
-          payerAddress: PAYER,
-          network: "BASE_SEPOLIA",
-          amount: "120",
-        },
-      });
-
-      const instance = await app();
-      const response = await instance.inject(
-        resolve({ amount: "150", approvalRequestId: APPROVAL_ID }),
-      );
-
-      expect(response.json().needsApproval).toBe(true);
-      expect(approvalRequest.updateMany).not.toHaveBeenCalled();
-
-      await instance.close();
-    });
-
-    it("keeps the approval flag when the approved request is for a different token", async () => {
-      customerPaymentIdentity.findFirst.mockResolvedValue(
-        claims({ approvalThreshold: decimal("100") }),
-      );
-      approvalRequest.findFirst.mockResolvedValue({
-        id: APPROVAL_ID,
-        payload: {
-          payerAddress: PAYER,
-          network: "BASE_SEPOLIA",
-          amount: "150",
-          assetAddress: "0x036cbd53842c5426634e7929541ec2318f3dcf7e",
-        },
-      });
-
-      const instance = await app();
-      const response = await instance.inject(
-        resolve({ amount: "150", approvalRequestId: APPROVAL_ID }),
-      );
-
-      expect(response.json().needsApproval).toBe(true);
-      expect(approvalRequest.updateMany).not.toHaveBeenCalled();
-
-      await instance.close();
-    });
-
-    it("keeps the approval flag when the request was already used", async () => {
-      customerPaymentIdentity.findFirst.mockResolvedValue(
-        claims({ approvalThreshold: decimal("100") }),
-      );
-      approvalRequest.findFirst.mockResolvedValue(null);
-
-      const instance = await app();
-      const response = await instance.inject(
-        resolve({ amount: "150", approvalRequestId: APPROVAL_ID }),
-      );
-
-      expect(response.json().needsApproval).toBe(true);
+      expect(response.json()).toMatchObject({ allowed: true });
+      expect(response.json()).not.toHaveProperty("needsApproval");
 
       await instance.close();
     });

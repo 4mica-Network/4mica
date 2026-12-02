@@ -1,9 +1,9 @@
 import type { EmailClient } from "@4mica/email-client";
 import {
-  type ReconcileOutcome,
+  type CountOutcome,
+  countReportedPayment,
   type ReportedPayment,
-  reconcileReportedPayment,
-} from "@controllers/spend/decide";
+} from "@controllers/spend/count";
 import {
   duePayments,
   type ReconciliationBacklog,
@@ -26,10 +26,10 @@ export interface ReconciliationDeps {
     payment: ReportedPayment,
     email: EmailClient | null,
     now: Date,
-  ) => Promise<ReconcileOutcome>;
+  ) => Promise<CountOutcome>;
 }
 
-export type ReconciliationSummary = Record<ReconcileOutcome, number> & {
+export type ReconciliationSummary = Record<CountOutcome, number> & {
   backlog: ReconciliationBacklog;
 };
 
@@ -40,8 +40,8 @@ export const runReconciliation = async (
 ): Promise<ReconciliationSummary> => {
   const now = deps.now ?? (() => new Date());
   const shouldStop = deps.shouldStop ?? (() => false);
-  const reconcile = deps.reconcile ?? reconcileReportedPayment;
-  const counts: Record<ReconcileOutcome, number> = {
+  const reconcile = deps.reconcile ?? countReportedPayment;
+  const counts: Record<CountOutcome, number> = {
     reconciled: 0,
     skipped: 0,
     failed: 0,

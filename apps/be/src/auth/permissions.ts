@@ -14,7 +14,6 @@ export const PERMISSIONS = [
   "payments.read",
   "finance.read",
   "finance.manage",
-  "approvals.decide",
   "governance.manage",
   "reports.export",
   "security.manage",
@@ -33,7 +32,6 @@ const VIEWER: readonly Permission[] = [
 const FINANCE: readonly Permission[] = [
   ...VIEWER,
   "finance.manage",
-  "approvals.decide",
   "reports.export",
 ];
 
@@ -51,7 +49,6 @@ const ADMIN: readonly Permission[] = [
   "wallets.manage",
   "business.manage",
   "finance.manage",
-  "approvals.decide",
   "reports.export",
   "compliance.read",
 ];

@@ -7,7 +7,6 @@ import type { FastifyPluginCallback } from "fastify";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { initApp } from "@/server";
 import { AUDIT_DOWN, failAuditInTransaction } from "@/test-support/audit";
-import { APPROVAL_ID, governOff, governOn } from "@/test-support/governance";
 import { ORG_ID, projectRow } from "@/test-support/tenancy";
 
 const { authenticateRequest, getUser, db, claims } = vi.hoisted(() => {
@@ -33,12 +32,6 @@ const { authenticateRequest, getUser, db, claims } = vi.hoisted(() => {
     user: { findUnique: vi.fn(), upsert: vi.fn() },
     securitySettings: { findUnique: vi.fn() },
     ssoConnection: { findMany: vi.fn() },
-    governanceSettings: { findUnique: vi.fn() },
-    approvalRequest: {
-      findFirst: vi.fn(),
-      create: vi.fn(),
-      updateMany: vi.fn(),
-    },
     $queryRaw: vi.fn(),
     $transaction: vi.fn(),
   };
@@ -199,7 +192,6 @@ describe("custom roles", () => {
         ? (arg as (tx: unknown) => unknown)(db)
         : Promise.all(arg as Promise<unknown>[]),
     );
-    governOff(db);
     actAs("OWNER");
   });
 
@@ -480,10 +472,13 @@ describe("custom roles", () => {
       await instance.close();
     });
 
-    it("needs approval to widen a role that people hold", async () => {
-      governOn(db, "member.role_grant");
+    it("widens a role that people hold without asking for approval", async () => {
       db.customRole.findFirst.mockResolvedValue(
         roleRow({ _count: { memberships: 2 } }),
+      );
+      db.customRole.updateMany.mockResolvedValue({ count: 1 });
+      db.customRole.findFirstOrThrow.mockResolvedValue(
+        roleRow({ permissions: ["payments.read", "members.manage"] }),
       );
       const instance = await app();
 
@@ -494,8 +489,8 @@ describe("custom roles", () => {
         payload: { permissions: ["payments.read", "members.manage"] },
       });
 
-      expect(res.statusCode).toBe(202);
-      expect(db.customRole.updateMany).not.toHaveBeenCalled();
+      expect(res.statusCode).toBe(200);
+      expect(db.customRole.updateMany).toHaveBeenCalledOnce();
       await instance.close();
     });
 
@@ -624,46 +619,15 @@ describe("custom roles", () => {
       expect(res.json().error).toBe("reauth_required");
     });
 
-    it("is governed when the role manages members, finance, wallets or the business", async () => {
-      governOn(db, "member.role_grant");
+    it("assigns a role that manages members without asking for approval", async () => {
       db.customRole.findFirst.mockResolvedValue(
-        roleRow({ permissions: ["payments.read", "wallets.manage"] }),
+        roleRow({ permissions: ["members.manage", "wallets.manage"] }),
       );
 
       const res = await assign();
 
-      expect(res.statusCode).toBe(202);
-      expect(db.approvalRequest.create.mock.calls[0][0].data).toMatchObject({
-        action: "member.role_grant",
-        payload: {
-          kind: "custom_role",
-          userId: OTHER_USER_ID,
-          customRoleId: ROLE_ID,
-        },
-      });
-      expect(db.membership.update).not.toHaveBeenCalled();
-    });
-
-    it("goes through once the grant is approved", async () => {
-      governOn(db, "member.role_grant");
-      db.approvalRequest.updateMany.mockResolvedValue({ count: 1 });
-      db.customRole.findFirst.mockResolvedValue(
-        roleRow({ permissions: ["members.manage"] }),
-      );
-
-      const res = await assign({ "x-approval-id": APPROVAL_ID });
-
       expect(res.statusCode).toBe(200);
-      expect(db.membership.update).toHaveBeenCalled();
-    });
-
-    it("is not governed for a read-only role", async () => {
-      governOn(db, "member.role_grant");
-
-      const res = await assign();
-
-      expect(res.statusCode).toBe(200);
-      expect(db.approvalRequest.create).not.toHaveBeenCalled();
+      expect(db.membership.update).toHaveBeenCalledOnce();
     });
 
     it("stops a custom-role member from granting what they do not hold", async () => {

@@ -1,10 +1,7 @@
 import { prisma } from "@4mica/db";
 import { findSecuritySettings } from "@controllers/security/repository";
 
-const DAY_MS = 86_400_000;
-
 export const complianceSnapshot = async (orgId: string, now: Date) => {
-  const since = new Date(now.getTime() - 30 * DAY_MS);
   const [
     organization,
     memberships,
@@ -16,7 +13,6 @@ export const complianceSnapshot = async (orgId: string, now: Date) => {
     ssoConnections,
     policies,
     governance,
-    approvals,
     streams,
     security,
   ] = await Promise.all([
@@ -99,20 +95,11 @@ export const complianceSnapshot = async (orgId: string, now: Date) => {
     }),
     prisma.spendingPolicy.findMany({
       where: { organizationId: orgId, deletedAt: null },
-      select: { enabled: true, mode: true, frozenAt: true },
+      select: { enabled: true },
     }),
     prisma.governanceSettings.findUnique({
       where: { organizationId: orgId },
-      select: {
-        approvalsRequired: true,
-        governedActions: true,
-        auditRetentionDays: true,
-      },
-    }),
-    prisma.approvalRequest.groupBy({
-      by: ["status"],
-      where: { organizationId: orgId, createdAt: { gte: since } },
-      _count: { _all: true },
+      select: { auditRetentionDays: true },
     }),
     prisma.auditStream.findMany({
       where: { organizationId: orgId, deletedAt: null },
@@ -132,7 +119,6 @@ export const complianceSnapshot = async (orgId: string, now: Date) => {
     ssoConnections,
     policies,
     governance,
-    approvals,
     streams,
     security,
   };

@@ -1,5 +1,4 @@
 import { requireRecentAuth } from "@auth/security";
-import { requireApproval } from "@controllers/approvals/gate";
 import { GOVERNED_ROLES } from "@controllers/organizations/schema";
 import { holdsGovernedPermission } from "@controllers/roles/grants";
 import {
@@ -81,23 +80,6 @@ export const updateScimGroupHandler: RouteHandler = async (request, reply) => {
 
   if (grantsSensitiveRole) {
     if (!(await requireRecentAuth(request, reply, tenant))) {
-      return reply;
-    }
-    const gate = await requireApproval(
-      request,
-      reply,
-      { orgId: tenant.orgId, userId: tenant.userId },
-      "member.role_grant",
-      {
-        kind: "scim_group_mapping",
-        groupId: id,
-        role: next.role,
-        customRoleId: next.customRoleId,
-        priority: next.priority,
-      },
-      `Map SCIM group ${current.displayName} to ${next.role ?? "a custom role"}`,
-    );
-    if (!gate.proceed) {
       return reply;
     }
   }

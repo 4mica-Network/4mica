@@ -5,12 +5,6 @@ import { clearClerkUserCache } from "@services/clerk-users";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { initApp } from "@/server";
 import {
-  APPROVAL_HEADERS,
-  approvedFor,
-  governOff,
-  governOn,
-} from "@/test-support/governance";
-import {
   actInOrg,
   clerkUser,
   HEADERS,
@@ -84,7 +78,6 @@ beforeEach(() => {
     fn.mockReset();
   }
   resetIdentity(h.store);
-  governOff(db);
   vi.spyOn(txtResolver, "resolveTxt").mockReset();
 });
 
@@ -313,33 +306,17 @@ describe("auto-join settings", () => {
     expect(res.statusCode).toBe(400);
   });
 
-  it("governs ADMIN as the auto-join role", async () => {
+  it("sets ADMIN as the auto-join role without asking for approval", async () => {
     const domain = fake.domain({ verifiedAt: new Date() });
-    governOn(db, "member.role_grant");
     const instance = await app();
-    const payload = { autoJoin: true, autoJoinRole: "ADMIN" };
-
-    const first = await instance.inject({
+    const res = await instance.inject({
       method: "PATCH",
       url: `/me/organization/domains/${domain.id}`,
       headers: HEADERS,
-      payload,
+      payload: { autoJoin: true, autoJoinRole: "ADMIN" },
     });
-    expect(first.statusCode).toBe(202);
-
-    approvedFor(db, "member.role_grant", {
-      kind: "domain_auto_join",
-      domainId: domain.id,
-      role: "ADMIN",
-    });
-    const second = await instance.inject({
-      method: "PATCH",
-      url: `/me/organization/domains/${domain.id}`,
-      headers: { ...HEADERS, ...APPROVAL_HEADERS },
-      payload,
-    });
-    expect(second.statusCode).toBe(200);
-    expect(second.json()).toMatchObject({
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toMatchObject({
       autoJoin: true,
       autoJoinRole: "ADMIN",
     });

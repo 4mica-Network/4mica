@@ -3,7 +3,6 @@ import { permissionsFor, ROLE_PERMISSIONS } from "@auth/permissions";
 import { requireRecentAuth } from "@auth/security";
 import type { Tenant } from "@auth/tenant";
 import { config } from "@config/index";
-import { requireApproval } from "@controllers/approvals/gate";
 import { trackExternalOperation } from "@controllers/audit/external-operations";
 import {
   AUDIT_EXPORT_HEADER,
@@ -11,12 +10,7 @@ import {
   listAuditLogs,
 } from "@controllers/audit/repository";
 import { ensureIdentityMemberships } from "@controllers/domains/membership";
-import { rangeEnd, rangeStart } from "@controllers/finance/schema";
-import {
-  cannotGrant,
-  holdsGovernedPermission,
-  ungrantable,
-} from "@controllers/roles/grants";
+import { cannotGrant, ungrantable } from "@controllers/roles/grants";
 import { findRole } from "@controllers/roles/repository";
 import {
   invalidBody,
@@ -34,6 +28,7 @@ import {
   primaryEmailDomain,
 } from "@services/clerk-users";
 import { CSV_ROW_LIMIT, sendCsv } from "@utils/csv";
+import { rangeEnd, rangeStart } from "@utils/date-range";
 import { isUniqueViolation } from "@utils/prisma-errors";
 import { generateInvitationToken, hashSecret } from "@utils/secrets";
 import type { FastifyReply, FastifyRequest, RouteHandler } from "fastify";
@@ -70,7 +65,6 @@ import {
 import {
   CreateOrganizationSchema,
   ExportAuditLogsQuerySchema,
-  GOVERNED_ROLES,
   INVITATION_TTL_DAYS,
   InviteMembersSchema,
   ListAuditLogsQuerySchema,
@@ -80,12 +74,6 @@ import {
 } from "./schema";
 
 const DAY_MS = 86_400_000;
-const SUMMARY_MAX = 280;
-
-const isGovernedRole = (role: OrgRole) => GOVERNED_ROLES.includes(role);
-
-const roleName = (role: OrgRole) => role.toLowerCase();
-
 const summary = ({ custom, ...org }: OrganizationRow) => ({
   ...org,
   permissions: permissionsFor({ role: org.role, custom }),
@@ -381,18 +369,6 @@ export const transferOwnershipHandler: RouteHandler = async (
     return notFound(reply, "member");
   }
 
-  const gate = await requireApproval(
-    request,
-    reply,
-    tenant,
-    "member.role_grant",
-    { kind: "transfer", userId: parsed.data.userId },
-    `Transfer ownership to ${target.user.name}`.slice(0, SUMMARY_MAX),
-  );
-  if (!gate.proceed) {
-    return reply;
-  }
-
   const result = await transferOwnership(
     tenant.orgId,
     tenant.userId,
@@ -437,32 +413,6 @@ export const updateMemberHandler: RouteHandler = async (request, reply) => {
     return cannotGrant(reply, missing);
   }
 
-  if (isGovernedRole(role)) {
-    const current = await findMemberRole(tenant.orgId, userId);
-    if (!current) {
-      return notFound(reply, "member");
-    }
-    if (
-      (role === "OWNER" || current.role === "OWNER") &&
-      tenant.role !== "OWNER"
-    ) {
-      return membershipError(reply, { ok: false, reason: "owner_only" });
-    }
-    if (current.role !== role || current.customRoleId) {
-      const gate = await requireApproval(
-        request,
-        reply,
-        tenant,
-        "member.role_grant",
-        { kind: "role_change", userId, role },
-        `Make ${current.user.name} ${roleName(role)}`.slice(0, SUMMARY_MAX),
-      );
-      if (!gate.proceed) {
-        return reply;
-      }
-    }
-  }
-
   const result = await changeMemberRole(
     tenant.orgId,
     tenant.role,
@@ -500,26 +450,6 @@ const assignCustomRoleTo = async (
   const missing = ungrantable(tenant, customRole.permissions);
   if (missing.length > 0) {
     return cannotGrant(reply, missing);
-  }
-
-  if (
-    current.customRoleId !== customRole.id &&
-    holdsGovernedPermission(customRole.permissions)
-  ) {
-    const gate = await requireApproval(
-      request,
-      reply,
-      tenant,
-      "member.role_grant",
-      { kind: "custom_role", userId, customRoleId: customRole.id },
-      `Give ${current.user.name} the ${customRole.name} role`.slice(
-        0,
-        SUMMARY_MAX,
-      ),
-    );
-    if (!gate.proceed) {
-      return reply;
-    }
   }
 
   const result = await assignCustomRole(
@@ -758,24 +688,6 @@ export const createInvitationsHandler: RouteHandler = async (
         message: `${email} is already a member`,
       })),
     );
-  }
-
-  if (isGovernedRole(role)) {
-    const invitees = [...emails].sort();
-    const gate = await requireApproval(
-      request,
-      reply,
-      tenant,
-      "member.role_grant",
-      { kind: "invitation", emails: invitees, role },
-      (invitees.length === 1
-        ? `Invite ${invitees[0]} as ${roleName(role)}`
-        : `Invite ${invitees.length} people as ${roleName(role)}`
-      ).slice(0, SUMMARY_MAX),
-    );
-    if (!gate.proceed) {
-      return reply;
-    }
   }
 
   const org = await activeOrganization(reply, tenant);

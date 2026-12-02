@@ -130,22 +130,7 @@ const reportSchema = {
       properties: {
         policies: {
           type: "object",
-          properties: { total: int, enabled: int, enforced: int, frozen: int },
-        },
-        governance: {
-          type: "object",
-          properties: { approvalsRequired: int, governedActions: strings },
-        },
-        approvalStats30d: {
-          type: "object",
-          properties: {
-            total: int,
-            approved: int,
-            rejected: int,
-            expired: int,
-            cancelled: int,
-            pending: int,
-          },
+          properties: { total: int, enabled: int },
         },
       },
     },

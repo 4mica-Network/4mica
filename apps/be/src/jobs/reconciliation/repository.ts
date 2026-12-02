@@ -1,20 +1,19 @@
 import { prisma } from "@4mica/db";
-import type { ReportedPayment } from "@controllers/spend/decide";
-import { MATCH_PAYMENT_SELECT } from "@controllers/spend/matching";
-import { amountText } from "@utils/amount";
+import {
+  REPORTED_PAYMENT_SELECT,
+  type ReportedPayment,
+} from "@controllers/spend/count";
 
 export const duePayments = async (
   now: Date,
   limit: number,
 ): Promise<ReportedPayment[]> =>
-  (
-    await prisma.payment.findMany({
-      where: { reconciliationState: "PENDING", reconcileAfter: { lte: now } },
-      orderBy: [{ reconcileAfter: "asc" }, { id: "asc" }],
-      take: limit,
-      select: MATCH_PAYMENT_SELECT,
-    })
-  ).map((row) => ({ ...row, amount: amountText(row.amount) }));
+  prisma.payment.findMany({
+    where: { reconciliationState: "PENDING", reconcileAfter: { lte: now } },
+    orderBy: [{ reconcileAfter: "asc" }, { id: "asc" }],
+    take: limit,
+    select: REPORTED_PAYMENT_SELECT,
+  });
 
 export interface ReconciliationBacklog {
   pending: number;

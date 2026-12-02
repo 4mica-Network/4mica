@@ -10,7 +10,6 @@ import { sensitiveRateLimit } from "@plugins/rate-limit";
 import type { FastifyPluginCallback } from "fastify";
 import { guards } from "./guards";
 import {
-  approvalRequiredResponseSchema,
   errorResponseSchema,
   idParam,
   limitedResponses,
@@ -105,7 +104,6 @@ export const roleRoutes: FastifyPluginCallback = (app, _opts, done) => {
       schema: {
         ...doc("Change a custom role", {
           200: roleSchema,
-          202: approvalRequiredResponseSchema,
         }),
         params: idParams,
       },

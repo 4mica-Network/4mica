@@ -81,17 +81,16 @@ model Agent {
   project      Project?      @relation(fields: [projectId], references: [id], onDelete: Restrict)
   environment  Environment?  @relation(fields: [environmentId], references: [id], onDelete: Restrict)
 
-  createdBy           User?                @relation("AgentCreator", fields: [createdById], references: [id], onDelete: SetNull)
-  payerWallet         Wallet?              @relation("AgentPayerWallet", fields: [payerWalletId], references: [id], onDelete: SetNull)
-  wallet              Wallet?              @relation("AgentRecipientWallet", fields: [walletId], references: [id], onDelete: SetNull)
-  payments            Payment[]
-  reviews             Review[]
-  reports             Report[]
-  policy              ResourcePolicy?
-  faqs                FaqItem[]
-  apiKeys             ApiKey[]
-  spendingPolicies    SpendingPolicy[]
-  spendAuthorizations SpendAuthorization[]
+  createdBy        User?            @relation("AgentCreator", fields: [createdById], references: [id], onDelete: SetNull)
+  payerWallet      Wallet?          @relation("AgentPayerWallet", fields: [payerWalletId], references: [id], onDelete: SetNull)
+  wallet           Wallet?          @relation("AgentRecipientWallet", fields: [walletId], references: [id], onDelete: SetNull)
+  payments         Payment[]
+  reviews          Review[]
+  reports          Report[]
+  policy           ResourcePolicy?
+  faqs             FaqItem[]
+  apiKeys          ApiKey[]
+  spendingPolicies SpendingPolicy[]
 
   @@unique([walletAddress, network])
   @@unique([organizationId, slug])
@@ -203,49 +202,11 @@ enum AuditStreamStatus {
 
 enum SpendingPolicyScope {
   ORGANIZATION
-  PROJECT
   AGENT
-  API_KEY
-}
-
-enum SpendingPolicyMode {
-  ENFORCE
-  MONITOR
-}
-
-enum SpendAuthorizationStatus {
-  RESERVED
-  PENDING_APPROVAL
-  CONSUMED
-  RELEASED
-  EXPIRED
-  DENIED
-}
-
-enum ApprovalKind {
-  PAYMENT
-  SELLER_PAYMENT
-  GOVERNANCE
-}
-
-enum ApprovalStatus {
-  PENDING
-  APPROVED
-  REJECTED
-  EXPIRED
-  CANCELLED
-}
-
-enum ApprovalVote {
-  APPROVE
-  REJECT
 }
 
 enum FinancialAlertKind {
   BUDGET_THRESHOLD
-  UNAUTHORIZED_SPEND
-  POLICY_DENIAL
-  APPROVAL_REQUESTED
 }
 
 enum ProjectRole {
@@ -263,8 +224,6 @@ enum ApiKeyScope {
   PAYMENTS_WRITE
   CUSTOMERS_READ
   RESOURCE_READ
-  SPEND_AUTHORIZE
-  APPROVALS_WRITE
 }
 
 model Organization {
@@ -298,10 +257,8 @@ model Organization {
   projects              Project[]
   serviceAccounts       ServiceAccount[]
   spendingPolicies      SpendingPolicy[]
-  spendAuthorizations   SpendAuthorization[]
   spendUsageCounters    SpendUsageCounter[]
   spendUsagePayments    SpendUsagePayment[]
-  approvalRequests      ApprovalRequest[]
   governanceSettings    GovernanceSettings?
   financialAlerts       FinancialAlert[]
   domains               OrganizationDomain[]
@@ -331,20 +288,18 @@ model Project {
   createdAt          DateTime  @default(now()) @map("created_at")
   updatedAt          DateTime  @updatedAt @map("updated_at")
 
-  organization        Organization         @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  createdBy           User?                @relation("ProjectCreator", fields: [createdById], references: [id], onDelete: SetNull)
-  environments        Environment[]
-  members             ProjectMembership[]
-  serviceAccounts     ServiceAccount[]
-  agents              Agent[]
-  apiListings         ApiListing[]
-  apiKeys             ApiKey[]
-  webhooks            Webhook[]
-  customers           Customer[]
-  payments            Payment[]
-  spendingPolicies    SpendingPolicy[]
-  spendAuthorizations SpendAuthorization[]
-  approvalRequests    ApprovalRequest[]
+  organization     Organization        @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  createdBy        User?               @relation("ProjectCreator", fields: [createdById], references: [id], onDelete: SetNull)
+  environments     Environment[]
+  members          ProjectMembership[]
+  serviceAccounts  ServiceAccount[]
+  agents           Agent[]
+  apiListings      ApiListing[]
+  apiKeys          ApiKey[]
+  webhooks         Webhook[]
+  customers        Customer[]
+  payments         Payment[]
+  spendingPolicies SpendingPolicy[]
 
   @@unique([organizationId, slug])
   @@index([organizationId])
@@ -400,106 +355,42 @@ model ServiceAccount {
   createdBy    User?        @relation("ServiceAccountCreator", fields: [createdById], references: [id], onDelete: SetNull)
   apiKeys      ApiKey[]
 
-  spendAuthorizations SpendAuthorization[]
-
   @@index([projectId, createdAt(sort: Desc)])
   @@map("service_accounts")
 }
 
 model SpendingPolicy {
-  id                String              @id @default(uuid(7))
-  organizationId    String              @map("organization_id")
-  name              String              @db.VarChar(120)
-  scope             SpendingPolicyScope
-  projectId         String?             @map("project_id")
-  agentId           String?             @map("agent_id")
-  apiKeyId          String?             @map("api_key_id")
-  mode              SpendingPolicyMode  @default(ENFORCE)
-  network           PaymentNetwork?
-  assetAddress      String?             @map("asset_address") @db.VarChar(42)
-  perPaymentLimit   Decimal?            @map("per_payment_limit") @db.Decimal(38, 18)
-  dailyLimit        Decimal?            @map("daily_limit") @db.Decimal(38, 18)
-  monthlyLimit      Decimal?            @map("monthly_limit") @db.Decimal(38, 18)
-  approvalThreshold Decimal?            @map("approval_threshold") @db.Decimal(38, 18)
-  approvalsRequired Int                 @default(1) @map("approvals_required")
-  allowedRecipients String[]            @default([]) @map("allowed_recipients")
-  alertThresholds   Int[]               @default([80, 100]) @map("alert_thresholds")
-  frozenAt          DateTime?           @map("frozen_at")
-  enabled           Boolean             @default(true)
-  createdById       String?             @map("created_by_id")
-  createdAt         DateTime            @default(now()) @map("created_at")
-  updatedAt         DateTime            @updatedAt @map("updated_at")
-  deletedAt         DateTime?           @map("deleted_at")
+  id              String              @id @default(uuid(7))
+  organizationId  String              @map("organization_id")
+  name            String              @db.VarChar(120)
+  scope           SpendingPolicyScope
+  projectId       String?             @map("project_id")
+  agentId         String?             @map("agent_id")
+  network         PaymentNetwork?
+  assetAddress    String?             @map("asset_address") @db.VarChar(42)
+  dailyLimit      Decimal?            @map("daily_limit") @db.Decimal(38, 18)
+  monthlyLimit    Decimal?            @map("monthly_limit") @db.Decimal(38, 18)
+  alertThresholds Int[]               @default([80, 100]) @map("alert_thresholds")
+  enabled         Boolean             @default(true)
+  createdById     String?             @map("created_by_id")
+  createdAt       DateTime            @default(now()) @map("created_at")
+  updatedAt       DateTime            @updatedAt @map("updated_at")
+  deletedAt       DateTime?           @map("deleted_at")
 
-  organization   Organization         @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  project        Project?             @relation(fields: [projectId], references: [id], onDelete: Cascade)
-  agent          Agent?               @relation(fields: [agentId], references: [id], onDelete: Cascade)
-  apiKey         ApiKey?              @relation(fields: [apiKeyId], references: [id], onDelete: Cascade)
-  createdBy      User?                @relation("SpendingPolicyCreator", fields: [createdById], references: [id], onDelete: SetNull)
-  authorizations SpendAuthorization[]
-  alerts         FinancialAlert[]
+  organization Organization     @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  project      Project?         @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  agent        Agent?           @relation(fields: [agentId], references: [id], onDelete: Cascade)
+  createdBy    User?            @relation("SpendingPolicyCreator", fields: [createdById], references: [id], onDelete: SetNull)
+  alerts       FinancialAlert[]
 
   @@index([organizationId, scope])
   @@index([projectId])
   @@index([agentId])
-  @@index([apiKeyId])
   @@map("spending_policies")
-}
-
-model SpendAuthorization {
-  id                String                   @id @default(uuid(7))
-  organizationId    String                   @map("organization_id")
-  projectId         String                   @map("project_id")
-  environment       EnvironmentKind
-  apiKeyId          String?                  @map("api_key_id")
-  issuedByKeyId     String?                  @map("issued_by_key_id")
-  issuedByKeyPrefix String?                  @map("issued_by_key_prefix") @db.VarChar(32)
-  serviceAccountId  String?                  @map("service_account_id")
-  agentId           String?                  @map("agent_id")
-  network           PaymentNetwork
-  assetAddress      String?                  @map("asset_address") @db.VarChar(42)
-  payerAddress      String                   @map("payer_address") @db.VarChar(42)
-  recipientAddress  String                   @map("recipient_address") @db.VarChar(42)
-  amount            Decimal                  @db.Decimal(38, 18)
-  authorizedAmount  Decimal?                 @map("authorized_amount") @db.Decimal(38, 18)
-  settledAmount     Decimal?                 @map("settled_amount") @db.Decimal(38, 18)
-  reqId             String?                  @map("req_id") @db.VarChar(66)
-  reqIdConflict     String?                  @map("req_id_conflict") @db.VarChar(64)
-  status            SpendAuthorizationStatus
-  deniedReason      String?                  @map("denied_reason") @db.VarChar(64)
-  policyId          String?                  @map("policy_id")
-  approvalRequestId String?                  @unique @map("approval_request_id")
-  paymentId         String?                  @map("payment_id")
-  matchedAt         DateTime?                @map("matched_at")
-  expiresAt         DateTime                 @map("expires_at")
-  consumedAt        DateTime?                @map("consumed_at")
-  committedAt       DateTime                 @default(now()) @map("committed_at")
-  createdAt         DateTime                 @default(now()) @map("created_at")
-  updatedAt         DateTime                 @updatedAt @map("updated_at")
-
-  organization    Organization     @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  project         Project          @relation(fields: [projectId], references: [id], onDelete: Cascade)
-  apiKey          ApiKey?          @relation(fields: [apiKeyId], references: [id], onDelete: SetNull)
-  serviceAccount  ServiceAccount?  @relation(fields: [serviceAccountId], references: [id], onDelete: SetNull)
-  agent           Agent?           @relation(fields: [agentId], references: [id], onDelete: SetNull)
-  policy          SpendingPolicy?  @relation(fields: [policyId], references: [id], onDelete: SetNull)
-  approvalRequest ApprovalRequest? @relation(fields: [approvalRequestId], references: [id], onDelete: SetNull)
-
-  @@index([organizationId, network, assetAddress, createdAt])
-  @@index([organizationId, network, assetAddress, committedAt], map: "spend_authorizations_committed_usage_idx")
-  @@index([organizationId, network, assetAddress, status, expiresAt], map: "spend_authorizations_live_expiry_idx")
-  @@index([organizationId, reqId])
-  @@index([apiKeyId, createdAt])
-  @@index([serviceAccountId, createdAt])
-  @@index([agentId, createdAt])
-  @@map("spend_authorizations")
 }
 
 enum SpendUsageScope {
   ORGANIZATION
-  PROJECT
-  AGENT
-  API_KEY
   PAYER
 }
 
@@ -517,7 +408,6 @@ model SpendUsageCounter {
   period         SpendUsagePeriod
   periodStart    DateTime         @map("period_start")
   amount         Decimal          @default(0) @db.Decimal(38, 18)
-  reserved       Decimal          @default(0) @db.Decimal(38, 18)
   updatedAt      DateTime         @updatedAt @map("updated_at")
 
   organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
@@ -544,57 +434,8 @@ model SpendUsagePayment {
   @@map("spend_usage_payments")
 }
 
-model ApprovalRequest {
-  id                  String         @id @default(uuid(7))
-  organizationId      String         @map("organization_id")
-  projectId           String?        @map("project_id")
-  kind                ApprovalKind
-  action              String         @db.VarChar(64)
-  summary             String         @db.VarChar(280)
-  payload             Json
-  payloadHash         String         @map("payload_hash") @db.VarChar(64)
-  requestedById       String?        @map("requested_by_id")
-  requestedByApiKeyId String?        @map("requested_by_api_key_id")
-  requiredApprovals   Int            @default(1) @map("required_approvals")
-  policySnapshot      Json?          @map("policy_snapshot")
-  status              ApprovalStatus @default(PENDING)
-  expiresAt           DateTime       @map("expires_at")
-  decidedAt           DateTime?      @map("decided_at")
-  executedAt          DateTime?      @map("executed_at")
-  createdAt           DateTime       @default(now()) @map("created_at")
-  updatedAt           DateTime       @updatedAt @map("updated_at")
-
-  organization       Organization        @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  project            Project?            @relation(fields: [projectId], references: [id], onDelete: SetNull)
-  requestedBy        User?               @relation("ApprovalRequester", fields: [requestedById], references: [id], onDelete: SetNull)
-  decisions          ApprovalDecision[]
-  spendAuthorization SpendAuthorization?
-
-  @@index([organizationId, status, createdAt(sort: Desc)])
-  @@index([organizationId, action, payloadHash])
-  @@map("approval_requests")
-}
-
-model ApprovalDecision {
-  id                String       @id @default(uuid(7))
-  approvalRequestId String       @map("approval_request_id")
-  userId            String       @map("user_id")
-  vote              ApprovalVote
-  comment           String?      @db.VarChar(500)
-  createdAt         DateTime     @default(now()) @map("created_at")
-
-  approvalRequest ApprovalRequest @relation(fields: [approvalRequestId], references: [id], onDelete: Cascade)
-  user            User            @relation(fields: [userId], references: [id], onDelete: Cascade)
-
-  @@unique([approvalRequestId, userId])
-  @@map("approval_decisions")
-}
-
 model GovernanceSettings {
   organizationId      String   @id @map("organization_id")
-  approvalsRequired   Int      @default(0) @map("approvals_required")
-  governedActions     String[] @default([]) @map("governed_actions")
-  approvalTtlHours    Int      @default(72) @map("approval_ttl_hours")
   financeRecipientIds String[] @default([]) @map("finance_recipient_ids")
   auditRetentionDays  Int?     @map("audit_retention_days")
   updatedAt           DateTime @updatedAt @map("updated_at")
@@ -941,8 +782,6 @@ model User {
   createdServiceAccounts         ServiceAccount[]         @relation("ServiceAccountCreator")
   projectMemberships             ProjectMembership[]
   createdSpendingPolicies        SpendingPolicy[]         @relation("SpendingPolicyCreator")
-  requestedApprovals             ApprovalRequest[]        @relation("ApprovalRequester")
-  approvalDecisions              ApprovalDecision[]
   createdDomains                 OrganizationDomain[]     @relation("OrganizationDomainCreator")
   createdSsoConnections          SsoConnection[]          @relation("SsoConnectionCreator")
   createdCustomRoles             CustomRole[]             @relation("CustomRoleCreator")
@@ -1056,12 +895,10 @@ model ApiKey {
   environment    Environment     @relation(fields: [environmentId], references: [id], onDelete: Restrict)
   serviceAccount ServiceAccount? @relation(fields: [serviceAccountId], references: [id], onDelete: Cascade)
 
-  createdBy           User?                @relation("ApiKeyCreator", fields: [createdById], references: [id], onDelete: SetNull)
-  listing             ApiListing?          @relation(fields: [listingId], references: [id], onDelete: Cascade)
-  agent               Agent?               @relation(fields: [agentId], references: [id], onDelete: Cascade)
-  spendingPolicies    SpendingPolicy[]
-  spendAuthorizations SpendAuthorization[]
-  payments            Payment[]
+  createdBy User?       @relation("ApiKeyCreator", fields: [createdById], references: [id], onDelete: SetNull)
+  listing   ApiListing? @relation(fields: [listingId], references: [id], onDelete: Cascade)
+  agent     Agent?      @relation(fields: [agentId], references: [id], onDelete: Cascade)
+  payments  Payment[]
 
   @@index([organizationId])
   @@index([listingId])
@@ -1293,10 +1130,9 @@ model Customer {
   freeQuotaPeriod CustomerQuotaPeriod? @map("free_quota_period")
   quotaResetAt    DateTime?            @map("quota_reset_at")
 
-  discountPercent   Decimal? @map("discount_percent") @db.Decimal(5, 2)
-  discountFixed     Decimal? @map("discount_fixed") @db.Decimal(38, 18)
-  minPaymentAmount  Decimal? @map("min_payment_amount") @db.Decimal(38, 18)
-  approvalThreshold Decimal? @map("approval_threshold") @db.Decimal(38, 18)
+  discountPercent  Decimal? @map("discount_percent") @db.Decimal(5, 2)
+  discountFixed    Decimal? @map("discount_fixed") @db.Decimal(38, 18)
+  minPaymentAmount Decimal? @map("min_payment_amount") @db.Decimal(38, 18)
 
   createdAt     DateTime                  @default(now()) @map("created_at")
   updatedAt     DateTime                  @updatedAt @map("updated_at")

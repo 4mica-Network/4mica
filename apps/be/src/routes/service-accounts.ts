@@ -16,7 +16,6 @@ import type { FastifyPluginCallback } from "fastify";
 import { guards } from "./guards";
 import {
   apiKeyResponseSchema,
-  approvalRequiredResponseSchema,
   errorResponseSchema,
   idParam,
   limitedResponses,
@@ -227,7 +226,6 @@ export const serviceAccountRoutes: FastifyPluginCallback = (
         response: {
           ...errors,
           201: createdKeyResponseSchema,
-          202: approvalRequiredResponseSchema,
         },
       },
     },
@@ -278,7 +276,6 @@ export const serviceAccountRoutes: FastifyPluginCallback = (
         response: {
           ...errors,
           201: createdKeyResponseSchema,
-          202: approvalRequiredResponseSchema,
         },
       },
     },

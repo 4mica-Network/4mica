@@ -340,7 +340,8 @@ export const registry = {
   }),
 
   "financial-alert": define<"financial-alert">({
-    summary: "Alert finance recipients about spend, budgets or approvals",
+    summary:
+      "Alert finance recipients when spending crosses a budget threshold",
     subject: ({ workspaceName, title }) => `[${workspaceName}] ${title}`,
     component: FinancialAlert,
   }),

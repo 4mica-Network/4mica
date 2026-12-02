@@ -1,9 +1,6 @@
-import type { OrgRole } from "@4mica/db";
 import { requireRecentAuth } from "@auth/security";
 import type { Tenant } from "@auth/tenant";
-import { requireApproval } from "@controllers/approvals/gate";
 import { trackExternalOperation } from "@controllers/audit/external-operations";
-import { GOVERNED_ROLES } from "@controllers/organizations/schema";
 import {
   invalidBody,
   notFound,
@@ -102,28 +99,6 @@ const teamTenant = async (
   return tenant;
 };
 
-const gateDefaultRole = async (
-  request: FastifyRequest,
-  reply: FastifyReply,
-  tenant: Tenant,
-  role: OrgRole,
-  target: string,
-  domain: string,
-) => {
-  if (!GOVERNED_ROLES.includes(role)) {
-    return true;
-  }
-  const gate = await requireApproval(
-    request,
-    reply,
-    tenant,
-    "member.role_grant",
-    { kind: "sso_default_role", target, role },
-    `Let single sign-on users from ${domain} join as ${role.toLowerCase()}`,
-  );
-  return gate.proceed;
-};
-
 export const listSsoConnectionsHandler: RouteHandler = async (
   request,
   reply,
@@ -172,20 +147,6 @@ export const createSsoConnectionHandler: RouteHandler = async (
       error: "sso_exists",
       message: "This domain already has a single sign-on connection.",
     });
-  }
-
-  if (
-    input.jitProvisioning &&
-    !(await gateDefaultRole(
-      request,
-      reply,
-      tenant,
-      input.defaultRole,
-      domain.id,
-      domain.domain,
-    ))
-  ) {
-    return reply;
   }
 
   const idp = input.idpMetadataUrl
@@ -342,20 +303,6 @@ export const updateSsoConnectionHandler: RouteHandler = async (
 
   const jitProvisioning = input.jitProvisioning ?? current.jitProvisioning;
   const defaultRole = input.defaultRole ?? current.defaultRole;
-  if (
-    jitProvisioning &&
-    (defaultRole !== current.defaultRole || !current.jitProvisioning) &&
-    !(await gateDefaultRole(
-      request,
-      reply,
-      tenant,
-      defaultRole,
-      current.id,
-      current.domain.domain,
-    ))
-  ) {
-    return reply;
-  }
 
   let clerkConnection: ClerkSamlConnection | null = null;
   const changes = clerkChanges(input);
