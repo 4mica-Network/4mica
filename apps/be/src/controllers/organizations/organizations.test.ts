@@ -115,6 +115,7 @@ const orgRow = (over: Record<string, unknown> = {}) => ({
   id: ORG_ID,
   handle: "acme",
   name: "Acme",
+  bio: null,
   avatarUrl: null,
   personal: false,
   createdAt: new Date("2026-11-01T00:00:00Z"),
@@ -325,6 +326,111 @@ describe("organization routes", () => {
 
       expect(res.statusCode).toBe(400);
       expect(res.json().error).toBe("personal_organization");
+
+      await instance.close();
+    });
+
+    it("lets an owner set the organization's bio", async () => {
+      actInTeam("OWNER");
+      db.membership.findFirst.mockImplementation(async () => ({
+        ...membershipRow("OWNER", ORG_ID, false),
+        organization: orgRow({ bio: "We build agents." }),
+      }));
+      db.auditLog.create.mockResolvedValue({ id: "a" });
+      const instance = await app();
+
+      const res = await instance.inject({
+        method: "PATCH",
+        url: "/me/organization",
+        headers: TEAM,
+        payload: { bio: "  We build agents.  " },
+      });
+
+      expect(res.statusCode).toBe(200);
+      expect(db.organization.update.mock.calls[0][0]).toMatchObject({
+        where: { id: ORG_ID },
+        data: { bio: "We build agents." },
+      });
+      expect(auditActions()).toEqual(["org.updated"]);
+      expect(res.json().bio).toBe("We build agents.");
+
+      await instance.close();
+    });
+
+    it("clears the bio when it is sent empty", async () => {
+      actInTeam("OWNER");
+      db.membership.findFirst.mockImplementation(async () => ({
+        ...membershipRow("OWNER", ORG_ID, false),
+        organization: orgRow({ bio: "We build agents." }),
+      }));
+      db.auditLog.create.mockResolvedValue({ id: "a" });
+      const instance = await app();
+
+      const res = await instance.inject({
+        method: "PATCH",
+        url: "/me/organization",
+        headers: TEAM,
+        payload: { bio: "   " },
+      });
+
+      expect(res.statusCode).toBe(200);
+      expect(db.organization.update.mock.calls[0][0].data).toEqual({
+        bio: null,
+      });
+
+      await instance.close();
+    });
+
+    it("lets only an owner change the bio", async () => {
+      actInTeam("ADMIN");
+      const instance = await app();
+
+      const res = await instance.inject({
+        method: "PATCH",
+        url: "/me/organization",
+        headers: TEAM,
+        payload: { name: "Acme Labs", bio: "Hello" },
+      });
+
+      expect(res.statusCode).toBe(403);
+      expect(res.json()).toMatchObject({
+        error: "forbidden",
+        permission: "org.profile",
+      });
+      expect(db.organization.update).not.toHaveBeenCalled();
+
+      await instance.close();
+    });
+
+    it("keeps a personal workspace's bio on the profile", async () => {
+      const instance = await app();
+
+      const res = await instance.inject({
+        method: "PATCH",
+        url: "/me/organization",
+        headers: AUTH,
+        payload: { bio: "Hello" },
+      });
+
+      expect(res.statusCode).toBe(400);
+      expect(res.json().error).toBe("personal_organization");
+
+      await instance.close();
+    });
+
+    it("refuses a bio over 2000 characters", async () => {
+      actInTeam("OWNER");
+      const instance = await app();
+
+      const res = await instance.inject({
+        method: "PATCH",
+        url: "/me/organization",
+        headers: TEAM,
+        payload: { bio: "a".repeat(2001) },
+      });
+
+      expect(res.statusCode).toBe(400);
+      expect(db.organization.update).not.toHaveBeenCalled();
 
       await instance.close();
     });

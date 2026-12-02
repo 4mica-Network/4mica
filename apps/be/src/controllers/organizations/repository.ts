@@ -9,6 +9,7 @@ const ORG_SELECT = {
   id: true,
   handle: true,
   name: true,
+  bio: true,
   avatarUrl: true,
   personal: true,
   createdAt: true,
@@ -21,6 +22,7 @@ export interface OrganizationRow {
   id: string;
   handle: string | null;
   name: string;
+  bio: string | null;
   avatarUrl: string | null;
   personal: boolean;
   createdAt: Date;
@@ -61,6 +63,7 @@ const toOrganization = (
     id: row.id,
     handle: row.handle,
     name: row.name,
+    bio: row.bio,
     avatarUrl: row.avatarUrl,
     personal: row.personal,
     createdAt: row.createdAt,
@@ -175,7 +178,7 @@ export const createOrganization = (
 
 export const updateOrganization = (
   orgId: string,
-  data: { name?: string; handle?: string },
+  data: { name?: string; handle?: string; bio?: string | null },
   meta: AuditFields,
 ) =>
   prisma.$transaction(async (tx) => {

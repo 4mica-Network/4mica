@@ -4,6 +4,7 @@ export const PERMISSIONS = [
   "org.delete",
   "org.transfer",
   "org.update",
+  "org.profile",
   "members.manage",
   "audit.read",
   "wallets.manage",
@@ -50,6 +51,7 @@ const ADMIN: readonly Permission[] = [
 
 const OWNER: readonly Permission[] = [
   ...ADMIN,
+  "org.profile",
   "org.delete",
   "org.transfer",
   "governance.manage",
@@ -68,6 +70,7 @@ export const ROLE_PERMISSIONS: Readonly<
 };
 
 export const OWNER_ONLY_PERMISSIONS: ReadonlySet<Permission> = new Set([
+  "org.profile",
   "org.delete",
   "org.transfer",
   "governance.manage",

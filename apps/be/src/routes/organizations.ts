@@ -29,6 +29,7 @@ import {
   MEMBERSHIP_SOURCES,
   ORG_ROLES,
 } from "@controllers/organizations/schema";
+import { revalidateOnWrite } from "@plugins/playground-revalidate";
 import {
   publicSensitiveRateLimit,
   sensitiveRateLimit,
@@ -58,6 +59,7 @@ const organizationSchema = {
     id: str,
     handle: nullableStr,
     name: str,
+    bio: nullableStr,
     avatarUrl: nullableStr,
     personal: { type: "boolean" },
     role,
@@ -302,9 +304,11 @@ export const organizationRoutes: FastifyPluginCallback = (app, _opts, done) => {
     "/me/organization",
     {
       ...strict,
-      schema: doc("Rename the active organization or change its handle", {
-        200: organizationSchema,
-      }),
+      onResponse: revalidateOnWrite,
+      schema: doc(
+        "Rename the active organization, change its handle or, as an owner, its bio",
+        { 200: organizationSchema },
+      ),
     },
     updateOrganizationHandler,
   );

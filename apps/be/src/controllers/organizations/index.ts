@@ -251,7 +251,13 @@ export const updateOrganizationHandler: RouteHandler = async (
   request,
   reply,
 ) => {
-  const tenant = await requireTenant(request, reply, "org.update");
+  const changesBio =
+    (request.body as { bio?: unknown } | null)?.bio !== undefined;
+  const tenant = await requireTenant(
+    request,
+    reply,
+    changesBio ? "org.profile" : "org.update",
+  );
   if (!tenant) {
     return reply;
   }
@@ -261,7 +267,13 @@ export const updateOrganizationHandler: RouteHandler = async (
     return invalidBody(reply, parsed.issues);
   }
 
-  const { name, handle } = parsed.data;
+  const { name, handle, bio } = parsed.data;
+  if (bio !== undefined && tenant.personal) {
+    return personalOrganization(
+      reply,
+      "A personal workspace's bio is your profile bio. Change it from your profile.",
+    );
+  }
   if (handle !== undefined && tenant.personal) {
     return personalOrganization(
       reply,
@@ -273,12 +285,18 @@ export const updateOrganizationHandler: RouteHandler = async (
     return handleTakenReply(reply);
   }
 
+  const previousHandle =
+    handle !== undefined
+      ? (await getOrganization(tenant.orgId, tenant.userId))?.handle
+      : null;
+
   try {
     await updateOrganization(
       tenant.orgId,
       {
         ...(name !== undefined ? { name } : {}),
         ...(handle !== undefined ? { handle } : {}),
+        ...(bio !== undefined ? { bio } : {}),
       },
       actor(request, tenant.userId),
     );
@@ -287,6 +305,10 @@ export const updateOrganizationHandler: RouteHandler = async (
       return handleTakenReply(reply);
     }
     throw error;
+  }
+
+  if (previousHandle && previousHandle !== handle) {
+    request.staleUsernames = [previousHandle];
   }
 
   const org = await activeOrganization(reply, tenant);

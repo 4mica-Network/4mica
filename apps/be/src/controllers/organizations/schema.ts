@@ -57,10 +57,24 @@ const name = v.pipe(
 
 export const CreateOrganizationSchema = v.object({ name, handle });
 
+export const ORGANIZATION_BIO_MAX = 2000;
+
+const bio = v.pipe(
+  v.nullable(v.pipe(v.string(), v.trim(), v.maxLength(ORGANIZATION_BIO_MAX))),
+  v.transform((value) => value || null),
+);
+
 export const UpdateOrganizationSchema = v.pipe(
-  v.object({ name: v.optional(name), handle: v.optional(handle) }),
+  v.object({
+    name: v.optional(name),
+    handle: v.optional(handle),
+    bio: v.optional(bio),
+  }),
   v.check(
-    (value) => value.name !== undefined || value.handle !== undefined,
+    (value) =>
+      value.name !== undefined ||
+      value.handle !== undefined ||
+      value.bio !== undefined,
     "nothing to update",
   ),
 );

@@ -222,6 +222,7 @@ model Organization {
   id        String    @id @default(uuid(7))
   handle    String?   @unique @db.VarChar(64)
   name      String    @default("") @db.VarChar(120)
+  bio       String?
   avatarUrl String?   @map("avatar_url")
   personal  Boolean   @default(false)
   createdAt DateTime  @default(now()) @map("created_at")
