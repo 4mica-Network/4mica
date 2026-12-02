@@ -3,7 +3,12 @@ import {
   USERNAME_MESSAGE,
   usernameUnavailableReason,
 } from "@4mica/url";
-import { email, isoInstant, singleLine } from "@controllers/schema-primitives";
+import {
+  email,
+  isoInstant,
+  positiveInt,
+  singleLine,
+} from "@controllers/schema-primitives";
 import * as v from "valibot";
 
 export const ORG_ROLES = [
@@ -118,7 +123,7 @@ export const ListAuditLogsQuerySchema = v.object({
     ),
     AUDIT_PAGE_DEFAULT,
   ),
-  cursor: v.optional(v.pipe(v.string(), v.uuid())),
+  page: positiveInt(1, Number.MAX_SAFE_INTEGER),
   ...AuditLogFilterEntries,
 });
 

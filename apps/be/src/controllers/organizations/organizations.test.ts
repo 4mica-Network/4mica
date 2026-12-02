@@ -1225,9 +1225,8 @@ describe("organization routes", () => {
     it("pages an admin through the organization's entries only", async () => {
       actInTeam("ADMIN");
       db.$queryRaw.mockResolvedValue([
-        { id: LOG_A },
-        { id: LOG_B },
-        { id: LOG_C },
+        { id: LOG_A, total: 3 },
+        { id: LOG_B, total: 3 },
       ]);
       db.auditLog.findMany.mockResolvedValue([logRow(LOG_A), logRow(LOG_B)]);
       const instance = await app();
@@ -1239,10 +1238,10 @@ describe("organization routes", () => {
       });
 
       expect(res.statusCode).toBe(200);
-      expect(res.json()).toMatchObject({ nextCursor: LOG_B });
+      expect(res.json()).toMatchObject({ total: 3, page: 1, limit: 2 });
       expect(res.json().items).toHaveLength(2);
       expect(rawSql().sql).toContain("l.organization_id = ?");
-      expect(rawSql().values).toEqual([ORG_ID, 3]);
+      expect(rawSql().values).toEqual([ORG_ID, 2, 0]);
       expect(db.auditLog.findMany.mock.calls[0][0]).toMatchObject({
         where: { organizationId: ORG_ID, id: { in: [LOG_A, LOG_B] } },
       });
@@ -1250,21 +1249,22 @@ describe("organization routes", () => {
       await instance.close();
     });
 
-    it("continues after the cursor", async () => {
+    it("skips earlier pages and still counts past the end", async () => {
       actInTeam("ADMIN");
-      db.$queryRaw.mockResolvedValue([]);
+      db.$queryRaw
+        .mockResolvedValueOnce([])
+        .mockResolvedValueOnce([{ total: 3 }]);
       const instance = await app();
 
       const res = await instance.inject({
         method: "GET",
-        url: `/me/organization/audit-logs?cursor=${LOG_B}`,
+        url: "/me/organization/audit-logs?limit=2&page=3",
         headers: TEAM,
       });
 
       expect(res.statusCode).toBe(200);
-      expect(res.json()).toEqual({ items: [], nextCursor: null });
-      expect(rawSql().sql).toContain("l.id <");
-      expect(rawSql().values).toContain(LOG_B);
+      expect(res.json()).toEqual({ items: [], total: 3, page: 3, limit: 2 });
+      expect(rawSql().values).toEqual([ORG_ID, 2, 4]);
       expect(db.auditLog.findMany).not.toHaveBeenCalled();
 
       await instance.close();

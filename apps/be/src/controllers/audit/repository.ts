@@ -75,7 +75,7 @@ export interface AuditLogFilters {
 
 export interface ListAuditLogsQuery extends AuditLogFilters {
   limit: number;
-  cursor?: string;
+  page: number;
 }
 
 const escapeLike = (value: string): string =>
@@ -141,31 +141,37 @@ const AUDIT_LOG_SELECT = {
 
 export const listAuditLogs = async (
   orgId: string,
-  { limit, cursor, ...filters }: ListAuditLogsQuery,
+  { limit, page, ...filters }: ListAuditLogsQuery,
 ) => {
-  const after = cursor ? Prisma.sql`AND l.id < ${cursor}` : Prisma.empty;
-  const ids = await prisma.$queryRaw<{ id: string }[]>`
-    SELECT l.id
+  const where = auditLogWhere(orgId, filters);
+  const offset = (page - 1) * limit;
+  const rows = await prisma.$queryRaw<{ id: string; total: number }[]>`
+    SELECT l.id, count(*) OVER()::int AS total
       FROM audit_logs l
-     WHERE ${auditLogWhere(orgId, filters)} ${after}
+     WHERE ${where}
      ORDER BY l.id DESC
-     LIMIT ${limit + 1}
+     LIMIT ${limit} OFFSET ${offset}
   `;
 
-  const page = ids.slice(0, limit).map((row) => row.id);
-  const items =
-    page.length === 0
+  const ids = rows.map((row) => row.id);
+  const [items, total] = await Promise.all([
+    ids.length === 0
       ? []
-      : await prisma.auditLog.findMany({
-          where: { organizationId: orgId, id: { in: page } },
+      : prisma.auditLog.findMany({
+          where: { organizationId: orgId, id: { in: ids } },
           orderBy: { id: "desc" },
           select: AUDIT_LOG_SELECT,
-        });
+        }),
+    rows[0]
+      ? rows[0].total
+      : offset === 0
+        ? 0
+        : prisma.$queryRaw<{ total: number }[]>`
+            SELECT count(*)::int AS total FROM audit_logs l WHERE ${where}
+          `.then(([row]) => row?.total ?? 0),
+  ]);
 
-  return {
-    items,
-    nextCursor: ids.length > limit ? (page.at(-1) ?? null) : null,
-  };
+  return { items, total, page, limit };
 };
 
 export const AUDIT_EXPORT_HEADER = [

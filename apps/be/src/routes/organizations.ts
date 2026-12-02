@@ -200,7 +200,9 @@ const auditLogListSchema = {
         },
       },
     },
-    nextCursor: nullableStr,
+    total: { type: "integer" },
+    page: { type: "integer" },
+    limit: { type: "integer" },
   },
 } as const;
 
@@ -467,7 +469,7 @@ export const organizationRoutes: FastifyPluginCallback = (app, _opts, done) => {
           type: "object",
           properties: {
             limit: { type: "integer", minimum: 1, maximum: 100 },
-            cursor: str,
+            page: { type: "integer", minimum: 1 },
             ...auditLogFilters,
           },
         },
