@@ -142,78 +142,76 @@ export const evaluateChecks = (
 
   add(
     "mfa_required",
-    "Multi-factor authentication is required",
+    "MFA required",
     security.requireMfa ? "pass" : "warn",
     security.requireMfa
-      ? "Members must sign in with a second factor."
-      : "Members can sign in without a second factor.",
+      ? "Every sign-in needs a second factor."
+      : "Not required.",
   );
 
   const notEnrolled =
     identity.activeMembers - identity.mfa.unknown - identity.mfa.enrolled;
   add(
     "mfa_coverage",
-    "Every member has a second factor",
+    "MFA set up",
     notEnrolled > 0 ? "fail" : identity.mfa.unknown > 0 ? "warn" : "pass",
     notEnrolled > 0
-      ? `${plural(notEnrolled, "member")} ha${notEnrolled === 1 ? "s" : "ve"} no second factor.`
+      ? `${plural(notEnrolled, "member")} without MFA.`
       : identity.mfa.unknown > 0
-        ? `MFA status is unknown for ${plural(identity.mfa.unknown, "member")}.`
-        : "All active members have a second factor.",
+        ? `Unknown for ${plural(identity.mfa.unknown, "member")}.`
+        : "Every member.",
   );
 
   const activeSso = snapshot.ssoConnections.filter((c) => c.active);
   const enforcedSso = activeSso.filter((c) => c.enforced);
   add(
     "sso_enforced",
-    "Single sign-on is enforced",
+    "SSO enforced",
     enforcedSso.length > 0 ? "pass" : "warn",
     enforcedSso.length > 0
-      ? `${plural(enforcedSso.length, "connection")} enforce single sign-on.`
+      ? `${plural(enforcedSso.length, "connection")}.`
       : activeSso.length > 0
-        ? "Single sign-on is active but not enforced."
-        : "No single sign-on connection is active.",
+        ? "Active, not enforced."
+        : "No active connection.",
   );
 
   const owners = identity.byRole.OWNER;
   add(
     "owner_redundancy",
-    "More than one owner",
+    "Backup owner",
     owners >= 2 ? "pass" : "warn",
-    owners >= 2
-      ? `${plural(owners, "owner")} can recover the organization.`
-      : "A single owner is a single point of failure.",
+    owners >= 2 ? `${plural(owners, "owner")}.` : "Only one owner.",
   );
 
   add(
     "ip_allowlist",
-    "Access is limited to known networks",
+    "IP allowlist",
     security.ipAllowlist.length > 0 ? "pass" : "warn",
     security.ipAllowlist.length > 0
-      ? `${plural(security.ipAllowlist.length, "network")} allowed.`
-      : "Members can sign in from any network.",
+      ? `${plural(security.ipAllowlist.length, "network")}.`
+      : "Any network allowed.",
   );
 
   add(
     "session_max_age",
-    "Sessions have a maximum age",
+    "Session limit",
     security.sessionMaxAgeHours !== null ? "pass" : "warn",
     security.sessionMaxAgeHours !== null
-      ? `Sessions expire after ${plural(security.sessionMaxAgeHours, "hour")}.`
-      : "Sessions last as long as Clerk keeps them.",
+      ? `${plural(security.sessionMaxAgeHours, "hour")}.`
+      : "No limit.",
   );
 
   const old = keys.filter((key) => key.ageDays > KEY_MAX_AGE_DAYS);
   const due = keys.filter((key) => key.ageDays > KEY_ROTATION_DAYS);
   add(
     "api_key_rotation",
-    "API keys are rotated",
+    "Key rotation",
     old.length > 0 ? "fail" : due.length > 0 ? "warn" : "pass",
     old.length > 0
-      ? `${plural(old.length, "key")} older than ${KEY_MAX_AGE_DAYS} days.`
+      ? `${plural(old.length, "key")} over ${KEY_MAX_AGE_DAYS} days.`
       : due.length > 0
-        ? `${plural(due.length, "key")} older than ${KEY_ROTATION_DAYS} days.`
-        : `No active key is older than ${KEY_ROTATION_DAYS} days.`,
+        ? `${plural(due.length, "key")} over ${KEY_ROTATION_DAYS} days.`
+        : `All under ${KEY_ROTATION_DAYS} days.`,
   );
 
   const staleBefore = now.getTime() - KEY_STALE_DAYS * DAY_MS;
@@ -224,11 +222,11 @@ export const evaluateChecks = (
   );
   add(
     "api_key_usage",
-    "No unused API keys",
+    "Unused keys",
     stale.length > 0 ? "warn" : "pass",
     stale.length > 0
-      ? `${plural(stale.length, "key")} unused for ${KEY_STALE_DAYS} days.`
-      : "Every active key was used recently.",
+      ? `${plural(stale.length, "key")} idle ${KEY_STALE_DAYS}+ days.`
+      : "All used recently.",
   );
 
   const production = keys.filter((key) => key.environment === "PRODUCTION");
@@ -237,43 +235,41 @@ export const evaluateChecks = (
   );
   add(
     "api_key_ip_restriction",
-    "Production API keys are limited to known networks",
+    "Production key IPs",
     unrestricted.length > 0 ? "warn" : "pass",
     unrestricted.length > 0
-      ? `${plural(unrestricted.length, "production key")} accept requests from any network.`
-      : "Every production key is network-restricted.",
+      ? `${plural(unrestricted.length, "key")} open to any IP.`
+      : "All restricted.",
   );
 
   const monitored = snapshot.policies.filter((policy) => policy.enabled);
   add(
     "spending_policies",
-    "Spending is monitored by policy",
+    "Spending policies",
     monitored.length > 0 ? "pass" : "warn",
     monitored.length > 0
-      ? `${plural(monitored.length, "policy")} watching spend.`
-      : "No spending policy is set.",
+      ? `${plural(monitored.length, "policy")} active.`
+      : "None set.",
   );
 
   const streams = streamStats(snapshot);
   add(
     "audit_streaming",
-    "Audit events are streamed to an external system",
+    "Audit streaming",
     streams.active > 0 ? "pass" : streams.total === 0 ? "warn" : "fail",
     streams.active > 0
       ? `${plural(streams.active, "stream")} delivering.`
       : streams.total === 0
-        ? "No audit stream is configured."
-        : "Every audit stream is failing or paused.",
+        ? "No stream set up."
+        : "All streams failing or paused.",
   );
 
   const retention = governance?.auditRetentionDays ?? null;
   add(
     "audit_retention",
-    "Audit history is kept for at least a year",
+    "Audit retention",
     retention === null || retention >= MIN_RETENTION_DAYS ? "pass" : "warn",
-    retention === null
-      ? "Audit history is kept indefinitely."
-      : `Audit history is kept for ${plural(retention, "day")}.`,
+    retention === null ? "Kept forever." : `Kept ${plural(retention, "day")}.`,
   );
 
   return checks;
