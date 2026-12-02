@@ -1,4 +1,3 @@
-import { visibilityFor } from "@auth/visibility";
 import {
   invalidBody,
   notFound,
@@ -21,7 +20,6 @@ const toAlert = (row: AlertRow, names: Map<string, string>) => ({
   title: row.title,
   detail: row.detail,
   policyId: row.policyId,
-  projectId: row.projectId,
   createdAt: row.createdAt.toISOString(),
   acknowledgedAt: row.acknowledgedAt?.toISOString() ?? null,
   acknowledgedBy: row.acknowledgedById
@@ -48,7 +46,7 @@ export const listAlertsHandler: RouteHandler = async (request, reply) => {
     return invalidBody(reply, parsed.issues);
   }
 
-  const page = await listAlerts(await visibilityFor(tenant), parsed.data);
+  const page = await listAlerts(tenant.orgId, parsed.data);
   const names = await acknowledgers(page.items);
   return reply.send({
     items: page.items.map((row) => toAlert(row, names)),
@@ -63,18 +61,16 @@ export const acknowledgeAlertHandler: RouteHandler = async (request, reply) => {
   }
 
   const { id } = request.params as { id: string };
-  const scope = await visibilityFor(tenant);
   const result = await withAudit(
     request,
     tenant,
-    (tx) => acknowledgeAlert(tx, scope, id),
+    (tx) => acknowledgeAlert(tx, tenant, id),
     (outcome) =>
       outcome?.acknowledged
         ? {
             action: "finance_alert.acknowledged",
             targetType: "financial_alert",
             targetId: id,
-            projectId: outcome.row.projectId,
             metadata: { kind: outcome.row.kind },
           }
         : null,

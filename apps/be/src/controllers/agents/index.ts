@@ -2,11 +2,11 @@ import type { PaymentNetwork } from "@4mica/db";
 import { slugify } from "@4mica/rules";
 import { MAX_OFFSET } from "@controllers/schema-primitives";
 import {
-  auditProject,
+  audit,
   invalidBody,
   notFound,
   parseBody,
-  requireProject,
+  requireScope,
   sellerWalletError,
 } from "@controllers/shared";
 import {
@@ -77,7 +77,7 @@ const uniqueConflict = (reply: FastifyReply, error: unknown) => {
 };
 
 export const listAgentsHandler: RouteHandler = async (request, reply) => {
-  const scope = await requireProject(request, reply, "resources.read");
+  const scope = await requireScope(request, reply, "resources.read");
   if (!scope) {
     return reply;
   }
@@ -97,7 +97,7 @@ export const listAgentsHandler: RouteHandler = async (request, reply) => {
 };
 
 export const getAgentHandler: RouteHandler = async (request, reply) => {
-  const scope = await requireProject(request, reply, "resources.read");
+  const scope = await requireScope(request, reply, "resources.read");
   if (!scope) {
     return reply;
   }
@@ -109,7 +109,7 @@ export const getAgentHandler: RouteHandler = async (request, reply) => {
 };
 
 export const createAgentHandler: RouteHandler = async (request, reply) => {
-  const scope = await requireProject(request, reply, "resources.write");
+  const scope = await requireScope(request, reply, "resources.write");
   if (!scope) {
     return reply;
   }
@@ -198,7 +198,7 @@ export const createAgentHandler: RouteHandler = async (request, reply) => {
       x402Endpoint: data.x402Endpoint ?? null,
     });
 
-    await auditProject(request, scope, {
+    await audit(request, scope, {
       action: "agent.created",
       targetType: "agent",
       targetId: agent.id,
@@ -221,7 +221,7 @@ export const createAgentHandler: RouteHandler = async (request, reply) => {
 };
 
 export const updateAgentHandler: RouteHandler = async (request, reply) => {
-  const scope = await requireProject(request, reply, "resources.write");
+  const scope = await requireScope(request, reply, "resources.write");
   if (!scope) {
     return reply;
   }
@@ -370,7 +370,7 @@ export const updateAgentHandler: RouteHandler = async (request, reply) => {
 };
 
 export const publishAgentHandler: RouteHandler = async (request, reply) => {
-  const scope = await requireProject(request, reply, "resources.write");
+  const scope = await requireScope(request, reply, "resources.write");
   if (!scope) {
     return reply;
   }
@@ -402,7 +402,7 @@ export const publishAgentHandler: RouteHandler = async (request, reply) => {
   });
 
   if (updated) {
-    await auditProject(request, scope, {
+    await audit(request, scope, {
       action: "agent.published",
       targetType: "agent",
       targetId: id,
@@ -418,7 +418,7 @@ export const publishAgentHandler: RouteHandler = async (request, reply) => {
 };
 
 export const unpublishAgentHandler: RouteHandler = async (request, reply) => {
-  const scope = await requireProject(request, reply, "resources.write");
+  const scope = await requireScope(request, reply, "resources.write");
   if (!scope) {
     return reply;
   }
@@ -432,7 +432,7 @@ export const unpublishAgentHandler: RouteHandler = async (request, reply) => {
     return notFound(reply, "agent");
   }
 
-  await auditProject(request, scope, {
+  await audit(request, scope, {
     action: "agent.unpublished",
     targetType: "agent",
     targetId: id,
@@ -442,7 +442,7 @@ export const unpublishAgentHandler: RouteHandler = async (request, reply) => {
 };
 
 export const deleteAgentHandler: RouteHandler = async (request, reply) => {
-  const scope = await requireProject(request, reply, "resources.write");
+  const scope = await requireScope(request, reply, "resources.write");
   if (!scope) {
     return reply;
   }
@@ -451,7 +451,7 @@ export const deleteAgentHandler: RouteHandler = async (request, reply) => {
   const deleted = await softDeleteAgent(scope, id);
 
   if (deleted) {
-    await auditProject(request, scope, {
+    await audit(request, scope, {
       action: "agent.deleted",
       targetType: "agent",
       targetId: id,
@@ -467,7 +467,7 @@ export const batchDeleteAgentsHandler: RouteHandler = async (
   request,
   reply,
 ) => {
-  const scope = await requireProject(request, reply, "resources.write");
+  const scope = await requireScope(request, reply, "resources.write");
   if (!scope) {
     return reply;
   }
@@ -479,7 +479,7 @@ export const batchDeleteAgentsHandler: RouteHandler = async (
 
   const result = await batchSoftDeleteAgents(scope, parsed.data.ids);
   if (result.deleted.length > 0) {
-    await auditProject(request, scope, {
+    await audit(request, scope, {
       action: "agent.deleted",
       targetType: "agent",
       metadata: { ids: result.deleted },

@@ -1,12 +1,12 @@
 import { requireApiKeyScope } from "@auth/api-key";
 import { MAX_OFFSET } from "@controllers/schema-primitives";
 import {
-  auditProject,
+  audit,
   invalidBody,
   notFound,
   parseBody,
-  requireProject,
-  withProjectAudit,
+  requireScope,
+  withAudit,
 } from "@controllers/shared";
 import { appLogger } from "@logger/index";
 import { optionalAmountText } from "@utils/amount";
@@ -80,7 +80,7 @@ const identityTaken = (reply: FastifyReply, error: unknown) => {
 };
 
 export const listCustomersHandler: RouteHandler = async (request, reply) => {
-  const scope = await requireProject(request, reply, "resources.read");
+  const scope = await requireScope(request, reply, "resources.read");
   if (!scope) {
     return reply;
   }
@@ -100,7 +100,7 @@ export const listCustomersHandler: RouteHandler = async (request, reply) => {
 };
 
 export const getCustomerHandler: RouteHandler = async (request, reply) => {
-  const scope = await requireProject(request, reply, "resources.read");
+  const scope = await requireScope(request, reply, "resources.read");
   if (!scope) {
     return reply;
   }
@@ -112,7 +112,7 @@ export const getCustomerHandler: RouteHandler = async (request, reply) => {
 };
 
 export const createCustomerHandler: RouteHandler = async (request, reply) => {
-  const scope = await requireProject(request, reply, "resources.write");
+  const scope = await requireScope(request, reply, "resources.write");
   if (!scope) {
     return reply;
   }
@@ -125,7 +125,7 @@ export const createCustomerHandler: RouteHandler = async (request, reply) => {
   try {
     const customer = await createCustomer(scope, scope.userId, parsed.data);
 
-    await auditProject(request, scope, {
+    await audit(request, scope, {
       action: "customer.created",
       targetType: "customer",
       targetId: customer.id,
@@ -148,7 +148,7 @@ export const createCustomerHandler: RouteHandler = async (request, reply) => {
 };
 
 export const updateCustomerHandler: RouteHandler = async (request, reply) => {
-  const scope = await requireProject(request, reply, "resources.write");
+  const scope = await requireScope(request, reply, "resources.write");
   if (!scope) {
     return reply;
   }
@@ -160,7 +160,7 @@ export const updateCustomerHandler: RouteHandler = async (request, reply) => {
 
   const { id } = request.params as { id: string };
   const fields = Object.keys(parsed.data);
-  const change = await withProjectAudit(
+  const change = await withAudit(
     request,
     scope,
     (tx) => updateCustomer(scope, id, parsed.data, tx),
@@ -179,7 +179,7 @@ export const updateCustomerHandler: RouteHandler = async (request, reply) => {
   }
 
   if (change.limitFields.length === 0) {
-    await auditProject(request, scope, {
+    await audit(request, scope, {
       action: "customer.updated",
       targetType: "customer",
       targetId: id,
@@ -195,7 +195,7 @@ export const setCustomerStatusHandler: RouteHandler = async (
   request,
   reply,
 ) => {
-  const scope = await requireProject(request, reply, "resources.write");
+  const scope = await requireScope(request, reply, "resources.write");
   if (!scope) {
     return reply;
   }
@@ -206,7 +206,7 @@ export const setCustomerStatusHandler: RouteHandler = async (
   }
 
   const { id } = request.params as { id: string };
-  const changed = await withProjectAudit(
+  const changed = await withAudit(
     request,
     scope,
     (tx) => setCustomerStatus(scope, id, parsed.data, tx),
@@ -239,7 +239,7 @@ export const setCustomerPolicyHandler: RouteHandler = async (
   request,
   reply,
 ) => {
-  const scope = await requireProject(request, reply, "resources.write");
+  const scope = await requireScope(request, reply, "resources.write");
   if (!scope) {
     return reply;
   }
@@ -271,7 +271,7 @@ export const setCustomerPolicyHandler: RouteHandler = async (
     }
   }
 
-  const change = await withProjectAudit(
+  const change = await withAudit(
     request,
     scope,
     (tx) => setCustomerPolicy(scope, id, parsed.data, tx),
@@ -307,13 +307,13 @@ export const resetCustomerUsageHandler: RouteHandler = async (
   request,
   reply,
 ) => {
-  const scope = await requireProject(request, reply, "resources.write");
+  const scope = await requireScope(request, reply, "resources.write");
   if (!scope) {
     return reply;
   }
 
   const { id } = request.params as { id: string };
-  const reset = await withProjectAudit(
+  const reset = await withAudit(
     request,
     scope,
     (tx) => resetCustomerUsage(scope, id, tx),
@@ -341,13 +341,13 @@ export const resetCustomerUsageHandler: RouteHandler = async (
 };
 
 export const deleteCustomerHandler: RouteHandler = async (request, reply) => {
-  const scope = await requireProject(request, reply, "resources.write");
+  const scope = await requireScope(request, reply, "resources.write");
   if (!scope) {
     return reply;
   }
 
   const { id } = request.params as { id: string };
-  const deleted = await withProjectAudit(
+  const deleted = await withAudit(
     request,
     scope,
     (tx) => softDeleteCustomer(scope, id, tx),
@@ -372,7 +372,7 @@ export const batchDeleteCustomersHandler: RouteHandler = async (
   request,
   reply,
 ) => {
-  const scope = await requireProject(request, reply, "resources.write");
+  const scope = await requireScope(request, reply, "resources.write");
   if (!scope) {
     return reply;
   }
@@ -382,7 +382,7 @@ export const batchDeleteCustomersHandler: RouteHandler = async (
     return invalidBody(reply, parsed.issues);
   }
 
-  const result = await withProjectAudit(
+  const result = await withAudit(
     request,
     scope,
     (tx) => batchSoftDeleteCustomers(scope, parsed.data.ids, tx),
@@ -407,7 +407,7 @@ export const addCustomerIdentityHandler: RouteHandler = async (
   request,
   reply,
 ) => {
-  const scope = await requireProject(request, reply, "resources.write");
+  const scope = await requireScope(request, reply, "resources.write");
   if (!scope) {
     return reply;
   }
@@ -423,7 +423,7 @@ export const addCustomerIdentityHandler: RouteHandler = async (
   }
 
   try {
-    await withProjectAudit(
+    await withAudit(
       request,
       scope,
       (tx) => addIdentity(scope, id, parsed.data, tx),
@@ -462,7 +462,7 @@ export const updateCustomerIdentityHandler: RouteHandler = async (
   request,
   reply,
 ) => {
-  const scope = await requireProject(request, reply, "resources.write");
+  const scope = await requireScope(request, reply, "resources.write");
   if (!scope) {
     return reply;
   }
@@ -478,7 +478,7 @@ export const updateCustomerIdentityHandler: RouteHandler = async (
     return notFound(reply, "customer");
   }
 
-  const changed = await withProjectAudit(
+  const changed = await withAudit(
     request,
     scope,
     (tx) => updateIdentity(scope, id, identityId, parsed.data, tx),
@@ -508,7 +508,7 @@ export const removeCustomerIdentityHandler: RouteHandler = async (
   request,
   reply,
 ) => {
-  const scope = await requireProject(request, reply, "resources.write");
+  const scope = await requireScope(request, reply, "resources.write");
   if (!scope) {
     return reply;
   }
@@ -519,7 +519,7 @@ export const removeCustomerIdentityHandler: RouteHandler = async (
     return notFound(reply, "customer");
   }
 
-  const removed = await withProjectAudit(
+  const removed = await withAudit(
     request,
     scope,
     (tx) => removeIdentity(scope.orgId, id, identityId, tx),
@@ -550,7 +550,7 @@ export const listCustomerCreditHandler: RouteHandler = async (
   request,
   reply,
 ) => {
-  const scope = await requireProject(request, reply, "resources.read");
+  const scope = await requireScope(request, reply, "resources.read");
   if (!scope) {
     return reply;
   }
@@ -572,7 +572,7 @@ export const grantCustomerCreditHandler: RouteHandler = async (
   request,
   reply,
 ) => {
-  const scope = await requireProject(request, reply, "resources.write");
+  const scope = await requireScope(request, reply, "resources.write");
   if (!scope) {
     return reply;
   }
@@ -587,7 +587,7 @@ export const grantCustomerCreditHandler: RouteHandler = async (
     return notFound(reply, "customer");
   }
 
-  const entry = await withProjectAudit(
+  const entry = await withAudit(
     request,
     scope,
     (tx) => grantCredit(scope.orgId, id, parsed.data, tx),
@@ -629,7 +629,7 @@ export const zeroCustomerCreditHandler: RouteHandler = async (
   request,
   reply,
 ) => {
-  const scope = await requireProject(request, reply, "resources.write");
+  const scope = await requireScope(request, reply, "resources.write");
   if (!scope) {
     return reply;
   }
@@ -639,7 +639,7 @@ export const zeroCustomerCreditHandler: RouteHandler = async (
     return notFound(reply, "customer");
   }
 
-  const balance = await withProjectAudit(
+  const balance = await withAudit(
     request,
     scope,
     (tx) => zeroCredit(scope.orgId, id, "reset", tx),
@@ -672,7 +672,7 @@ export const listCustomerCouponsHandler: RouteHandler = async (
   request,
   reply,
 ) => {
-  const scope = await requireProject(request, reply, "resources.read");
+  const scope = await requireScope(request, reply, "resources.read");
   if (!scope) {
     return reply;
   }
@@ -689,7 +689,7 @@ export const createCustomerCouponHandler: RouteHandler = async (
   request,
   reply,
 ) => {
-  const scope = await requireProject(request, reply, "resources.write");
+  const scope = await requireScope(request, reply, "resources.write");
   if (!scope) {
     return reply;
   }
@@ -705,7 +705,7 @@ export const createCustomerCouponHandler: RouteHandler = async (
   }
 
   try {
-    const coupon = await withProjectAudit(
+    const coupon = await withAudit(
       request,
       scope,
       (tx) => createCoupon(scope.orgId, id, parsed.data, tx),
@@ -740,7 +740,7 @@ export const updateCustomerCouponHandler: RouteHandler = async (
   request,
   reply,
 ) => {
-  const scope = await requireProject(request, reply, "resources.write");
+  const scope = await requireScope(request, reply, "resources.write");
   if (!scope) {
     return reply;
   }
@@ -756,7 +756,7 @@ export const updateCustomerCouponHandler: RouteHandler = async (
     return notFound(reply, "customer");
   }
 
-  const coupon = await withProjectAudit(
+  const coupon = await withAudit(
     request,
     scope,
     (tx) => updateCoupon(scope.orgId, id, couponId, parsed.data, tx),
@@ -782,7 +782,7 @@ export const deleteCustomerCouponHandler: RouteHandler = async (
   request,
   reply,
 ) => {
-  const scope = await requireProject(request, reply, "resources.write");
+  const scope = await requireScope(request, reply, "resources.write");
   if (!scope) {
     return reply;
   }
@@ -793,7 +793,7 @@ export const deleteCustomerCouponHandler: RouteHandler = async (
     return notFound(reply, "customer");
   }
 
-  const removed = await withProjectAudit(
+  const removed = await withAudit(
     request,
     scope,
     (tx) => deleteCoupon(scope.orgId, id, couponId, tx),
@@ -835,7 +835,7 @@ export const resolveCustomerHandler: RouteHandler = async (request, reply) => {
   const { payerAddress, network, amount, assetAddress, couponCode } =
     parsed.data;
   const resolved = await resolveCustomerForPayer(
-    { orgId, projectId: key.projectId },
+    { orgId },
     network,
     payerAddress,
   );
@@ -898,7 +898,7 @@ export const resolveCustomerHandler: RouteHandler = async (request, reply) => {
 };
 
 export const customerOverviewHandler: RouteHandler = async (request, reply) => {
-  const scope = await requireProject(request, reply, "resources.read");
+  const scope = await requireScope(request, reply, "resources.read");
   if (!scope) {
     return reply;
   }
@@ -912,7 +912,7 @@ export const customerOverviewHandler: RouteHandler = async (request, reply) => {
 };
 
 export const customerActivityHandler: RouteHandler = async (request, reply) => {
-  const scope = await requireProject(request, reply, "resources.read");
+  const scope = await requireScope(request, reply, "resources.read");
   if (!scope) {
     return reply;
   }
@@ -940,7 +940,7 @@ export const customerBreakdownHandler: RouteHandler = async (
   request,
   reply,
 ) => {
-  const scope = await requireProject(request, reply, "resources.read");
+  const scope = await requireScope(request, reply, "resources.read");
   if (!scope) {
     return reply;
   }

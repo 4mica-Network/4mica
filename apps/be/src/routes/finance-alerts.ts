@@ -25,7 +25,6 @@ const alertSchema = {
     title: str,
     detail: { type: "object", additionalProperties: true },
     policyId: nullStr,
-    projectId: nullStr,
     createdAt: date,
     acknowledgedAt: { ...date, nullable: true },
     acknowledgedBy: {

@@ -1,7 +1,7 @@
-import { type OrgRole, type Prisma, type ProjectRole, prisma } from "@4mica/db";
+import { type OrgRole, type Prisma, prisma } from "@4mica/db";
+import { environmentsCreate } from "@auth/environment";
 import type { CustomRoleGrant } from "@auth/permissions";
 import { type AuditEntry, writeAudit } from "@controllers/audit/repository";
-import { defaultProjectCreate } from "@utils/default-project";
 
 type Tx = Prisma.TransactionClient;
 
@@ -37,7 +37,6 @@ const MEMBERSHIP_ROLE_SELECT = {
       id: true,
       name: true,
       permissions: true,
-      projectRole: true,
       deletedAt: true,
     },
   },
@@ -49,7 +48,6 @@ interface MembershipRole {
     id: string;
     name: string;
     permissions: string[];
-    projectRole: ProjectRole;
     deletedAt: Date | null;
   } | null;
 }
@@ -72,7 +70,6 @@ const toOrganization = (
     custom: live && {
       id: live.id,
       permissions: live.permissions,
-      projectRole: live.projectRole,
     },
   };
 };
@@ -159,7 +156,7 @@ export const createOrganization = (
         name: data.name,
         handle: data.handle,
         memberships: { create: { userId, role: "OWNER" } },
-        projects: { create: defaultProjectCreate() },
+        environments: environmentsCreate(),
       },
       select: ORG_SELECT,
     });
@@ -416,9 +413,6 @@ export const removeMember = (
       where: {
         organizationId_userId: { organizationId: orgId, userId: targetUserId },
       },
-    });
-    await tx.projectMembership.deleteMany({
-      where: { userId: targetUserId, project: { organizationId: orgId } },
     });
     await tx.user.updateMany({
       where: { id: targetUserId, defaultOrganizationId: orgId },

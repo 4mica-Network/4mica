@@ -4,7 +4,7 @@ import { governanceRoutes } from "@routes/governance";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { initApp } from "@/server";
 import { AUDIT_DOWN, failAuditInTransaction } from "@/test-support/audit";
-import { actAs, ORG_ID, visibilityRows } from "@/test-support/tenancy";
+import { accessLockRows, actAs, ORG_ID } from "@/test-support/tenancy";
 
 const { authenticateRequest, getUser, db, claims } = vi.hoisted(() => ({
   authenticateRequest: vi.fn(),
@@ -13,7 +13,6 @@ const { authenticateRequest, getUser, db, claims } = vi.hoisted(() => ({
   db: {
     membership: { findFirst: vi.fn(), findMany: vi.fn(), create: vi.fn() },
     auditLog: { create: vi.fn() },
-    project: { findFirst: vi.fn(), findMany: vi.fn() },
     user: { findUnique: vi.fn(), upsert: vi.fn() },
     securitySettings: { findUnique: vi.fn() },
     ssoConnection: { findMany: vi.fn() },
@@ -102,7 +101,7 @@ describe("governance settings", () => {
     db.ssoConnection.findMany.mockResolvedValue([]);
     db.$queryRaw.mockImplementation(
       async (strings: TemplateStringsArray, ...values: unknown[]) =>
-        (await visibilityRows(db, strings, values)) ?? [],
+        (await accessLockRows(db, strings, values)) ?? [],
     );
     db.$transaction.mockImplementation(async (arg: unknown) =>
       typeof arg === "function"

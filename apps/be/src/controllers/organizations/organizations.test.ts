@@ -26,7 +26,6 @@ const { authenticateRequest, getUser, getSessionList, revokeSession, db } =
         delete: vi.fn(),
       },
       auditLog: { create: vi.fn(), findMany: vi.fn() },
-      projectMembership: { deleteMany: vi.fn() },
       cliSession: { updateMany: vi.fn() },
       organizationDomain: { findFirst: vi.fn() },
       organization: {
@@ -229,7 +228,6 @@ describe("organization routes", () => {
         role: "DEVELOPER",
         memberCount: 2,
         permissions: [
-          "projects.create",
           "resources.write",
           "resources.read",
           "payments.read",
@@ -304,14 +302,8 @@ describe("organization routes", () => {
         name: "Acme",
         handle: "acme",
         memberships: { create: { userId: USER_ID, role: "OWNER" } },
-        projects: {
-          create: {
-            slug: "default",
-            isDefault: true,
-            environments: {
-              create: [{ kind: "SANDBOX" }, { kind: "PRODUCTION" }],
-            },
-          },
+        environments: {
+          create: [{ kind: "SANDBOX" }, { kind: "PRODUCTION" }],
         },
       });
       expect(auditActions()).toEqual(["org.created"]);
@@ -614,9 +606,6 @@ describe("organization routes", () => {
 
       expect(res.statusCode).toBe(204);
       expect(db.membership.delete).toHaveBeenCalledOnce();
-      expect(db.projectMembership.deleteMany.mock.calls[0][0]).toEqual({
-        where: { userId: OTHER_USER_ID, project: { organizationId: ORG_ID } },
-      });
       expect(auditActions()).toEqual(["member.removed"]);
 
       await instance.close();
@@ -1296,7 +1285,6 @@ describe("organization routes", () => {
       [`actorApiKeyId=${LOG_C}`, "l.actor_api_key_id =", LOG_C],
       ["targetType=wallet", "l.target_type =", "wallet"],
       ["targetId=abc", "l.target_id =", "abc"],
-      [`projectId=${LOG_A}`, "l.project_id =", LOG_A],
       ["q=0xABC", "l.metadata::text ILIKE", "%0xABC%"],
     ] as const)("filters on %s", async (query, clause, value) => {
       actInTeam("ADMIN");
@@ -1339,7 +1327,6 @@ describe("organization routes", () => {
       "from=yesterday",
       "from=2026-02-30",
       "actorUserId=not-a-uuid",
-      "projectId=1",
       "from=2026-11-02&to=2026-11-01",
     ])("refuses %s", async (query) => {
       actInTeam("ADMIN");
@@ -1365,7 +1352,6 @@ describe("organization routes", () => {
         actor_user_id: USER_ID,
         actor_name: '=HYPERLINK("http://evil")',
         actor_api_key_id: null,
-        project_id: null,
         target_type: "wallet",
         target_id: "w1",
         ip: "127.0.0.1",
@@ -1393,10 +1379,10 @@ describe("organization routes", () => {
 
         const lines = res.body.split("\r\n");
         expect(lines[0]).toBe(
-          "id,created_at,action,actor_user_id,actor_name,actor_api_key_id,project_id,target_type,target_id,ip,metadata",
+          "id,created_at,action,actor_user_id,actor_name,actor_api_key_id,target_type,target_id,ip,metadata",
         );
         expect(lines[1]).toBe(
-          `${LOG_A},2026-11-20T10:00:00.000Z,wallet.removed,${USER_ID},"'=HYPERLINK(""http://evil"")",,,wallet,w1,127.0.0.1,"{""note"":""a,b""}"`,
+          `${LOG_A},2026-11-20T10:00:00.000Z,wallet.removed,${USER_ID},"'=HYPERLINK(""http://evil"")",,wallet,w1,127.0.0.1,"{""note"":""a,b""}"`,
         );
         expect(rawSql().values).toContain("wallet.%");
 

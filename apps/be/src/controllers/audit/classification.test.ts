@@ -17,9 +17,7 @@ vi.mock("@4mica/db", () => ({
   disconnect: vi.fn(),
 }));
 
-const { audit, recordAudit, withAudit, withProjectAudit } = await import(
-  "@controllers/shared"
-);
+const { audit, recordAudit, withAudit } = await import("@controllers/shared");
 
 const SRC = join(import.meta.dirname, "..", "..");
 
@@ -79,7 +77,7 @@ describe("audit classification", () => {
   });
 
   it("writes no mandatory event through the best-effort path", () => {
-    const bestEffort = callsOf(/(?<![\w.])(?:audit|auditProject)\(/g);
+    const bestEffort = callsOf(/(?<![\w.])(?:audit|audit)\(/g);
     const offending = bestEffort
       .filter(({ action }) => isMandatoryAuditAction(action))
       .map(({ file, action }) => `${file}:${action}`);
@@ -89,7 +87,7 @@ describe("audit classification", () => {
   });
 
   it("names only classified actions on the best-effort path", () => {
-    const unclassified = callsOf(/(?<![\w.])(?:audit|auditProject)\(/g)
+    const unclassified = callsOf(/(?<![\w.])(?:audit|audit)\(/g)
       .map(({ action }) => action)
       .filter(
         (action) =>
@@ -129,7 +127,7 @@ describe("audit classification", () => {
 
   it("routes every converted mandatory event through the transactional helpers", () => {
     const transactional = new Set(
-      callsOf(/(?<![\w.])(?:withAudit|withProjectAudit|recordAudit)\(/g).map(
+      callsOf(/(?<![\w.])(?:withAudit|recordAudit)\(/g).map(
         ({ action }) => action,
       ),
     );
@@ -230,17 +228,16 @@ describe("audit helpers", () => {
     expect(tx.auditLog.create).not.toHaveBeenCalled();
   });
 
-  it("passes the isolation level through and tags project events", async () => {
+  it("passes the isolation level through and tags environment events", async () => {
     const tx = { auditLog: { create: vi.fn().mockResolvedValue({ id: "a" }) } };
     inTransaction(tx);
     const scope = {
       orgId: "org",
       userId: "user",
-      projectId: "project",
       environment: "SANDBOX",
-    } as Parameters<typeof withProjectAudit>[1];
+    } as Parameters<typeof withAudit>[1];
 
-    await withProjectAudit(
+    await withAudit(
       request,
       scope,
       async () => undefined,
@@ -252,9 +249,11 @@ describe("audit helpers", () => {
       isolationLevel: "Serializable",
     });
     expect(tx.auditLog.create.mock.calls[0]?.[0].data).toMatchObject({
-      projectId: "project",
-      metadata: { projectId: "project", environment: "SANDBOX", kind: "reset" },
+      metadata: { environment: "SANDBOX", kind: "reset" },
     });
+    expect(tx.auditLog.create.mock.calls[0]?.[0].data).not.toHaveProperty(
+      "projectId",
+    );
   });
 
   it("propagates a failed record of an event with no local write", async () => {

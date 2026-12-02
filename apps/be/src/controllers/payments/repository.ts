@@ -161,9 +161,6 @@ const whereFor = (
   if (query.status) {
     where.status = query.status;
   }
-  if (query.projectId) {
-    where.projectId = query.projectId;
-  }
 
   if (query.q) {
     const needle = escapeLike(query.q);
@@ -334,22 +331,8 @@ export interface ReportResolution {
 
 export interface ReportScope {
   orgId: string;
-  projectId: string;
   environmentId: string;
 }
-
-export const projectVisibleTo = async (
-  orgId: string,
-  userId: string,
-  projectId: string,
-) =>
-  prisma.project.findFirst({
-    where: { id: projectId, organizationId: orgId, deletedAt: null },
-    select: {
-      restricted: true,
-      members: { where: { userId }, select: { role: true } },
-    },
-  });
 
 export const resolveReportTargets = async (
   scope: ReportScope,
@@ -357,7 +340,6 @@ export const resolveReportTargets = async (
 ): Promise<ReportResolution> => {
   const owner = {
     organizationId: scope.orgId,
-    projectId: scope.projectId,
     environmentId: scope.environmentId,
     deletedAt: null,
   };
@@ -473,7 +455,6 @@ export interface ReportAmount {
 
 export const reportPayment = async (
   orgId: string,
-  projectId: string,
   data: ReportPaymentInput,
   targets: ReportResolution,
   apiKeyId: string | null = null,
@@ -516,7 +497,6 @@ export const reportPayment = async (
         const row = await prisma.payment.create({
           data: {
             organizationId: orgId,
-            projectId,
             apiKeyId,
             reqId: data.reqId,
             ...identity,

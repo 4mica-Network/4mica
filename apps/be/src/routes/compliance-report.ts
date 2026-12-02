@@ -15,14 +15,6 @@ const dateTime = { type: "string", format: "date-time" } as const;
 const nullDateTime = { type: ["string", "null"], format: "date-time" } as const;
 const strings = { type: "array", items: str } as const;
 
-const projectRef = {
-  type: "array",
-  items: {
-    type: "object",
-    properties: { id: str, name: str, slug: str },
-  },
-} as const;
-
 const coverage = {
   type: "object",
   properties: { unknown: int, percent: num, enrolled: int, covered: int },
@@ -88,13 +80,10 @@ const reportSchema = {
               id: str,
               name: str,
               permissions: strings,
-              projectRole: str,
               members: int,
             },
           },
         },
-        restrictedProjects: projectRef,
-        productionRestrictedProjects: projectRef,
       },
     },
     credentials: {

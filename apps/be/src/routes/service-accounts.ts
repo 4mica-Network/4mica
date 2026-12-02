@@ -116,7 +116,7 @@ export const serviceAccountRoutes: FastifyPluginCallback = (
       ...base,
       schema: {
         tags,
-        summary: "Service accounts in the active project",
+        summary: "Service accounts in this organization",
         security,
         response: { ...errors, 200: serviceAccountListResponseSchema },
       },

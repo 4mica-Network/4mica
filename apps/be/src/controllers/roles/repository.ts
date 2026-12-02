@@ -10,7 +10,6 @@ const ROLE_SELECT = {
   name: true,
   description: true,
   permissions: true,
-  projectRole: true,
   createdAt: true,
   updatedAt: true,
   _count: { select: { memberships: true } },
@@ -28,7 +27,6 @@ export const toRole = (row: RoleRow) => ({
   name: row.name,
   description: row.description,
   permissions: assignablePermissions(row.permissions),
-  projectRole: row.projectRole,
   memberCount: row._count.memberships,
   createdAt: row.createdAt,
   updatedAt: row.updatedAt,
@@ -82,7 +80,6 @@ export const createRole = (
       metadata: {
         name: row.name,
         permissions: input.permissions,
-        projectRole: input.projectRole,
       },
     });
     return toRole(row);

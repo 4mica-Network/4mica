@@ -1,4 +1,4 @@
-import { requestedEnvironment } from "@auth/project";
+import { requestedEnvironment } from "@auth/environment";
 import {
   invalidBody,
   notFound,

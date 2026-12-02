@@ -5,7 +5,6 @@ import {
   listRolesHandler,
   updateRoleHandler,
 } from "@controllers/roles/index";
-import { PROJECT_ROLES } from "@controllers/roles/schema";
 import { sensitiveRateLimit } from "@plugins/rate-limit";
 import type { FastifyPluginCallback } from "fastify";
 import { guards } from "./guards";
@@ -29,13 +28,12 @@ const errorSchema = {
 
 const roleSchema = {
   type: "object",
-  required: ["id", "name", "permissions", "projectRole", "memberCount"],
+  required: ["id", "name", "permissions", "memberCount"],
   properties: {
     id: str,
     name: str,
     description: { type: ["string", "null"] },
     permissions: { type: "array", items: permission },
-    projectRole: { type: "string", enum: PROJECT_ROLES },
     memberCount: { type: "integer" },
     createdAt: dateTime,
     updatedAt: dateTime,

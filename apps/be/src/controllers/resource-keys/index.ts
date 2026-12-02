@@ -1,6 +1,6 @@
 import { requireApiKeyScope, requireResourceKey } from "@auth/api-key";
-import type { ProjectPermission } from "@auth/permissions";
-import type { ProjectScope } from "@auth/project";
+import type { EnvironmentScope } from "@auth/environment";
+import type { Permission } from "@auth/permissions";
 import { getAgent } from "@controllers/agents/repository";
 import { getApiListing } from "@controllers/api-listings/repository";
 import { UpdateApiKeySchema } from "@controllers/developer/schema";
@@ -8,8 +8,8 @@ import {
   invalidBody,
   notFound,
   parseBody,
-  requireProject,
-  withProjectAudit,
+  requireScope,
+  withAudit,
 } from "@controllers/shared";
 import {
   getPolicy,
@@ -35,16 +35,16 @@ const what = (kind: ResourceKind) =>
 const withOwnedResource =
   (
     kind: ResourceKind,
-    permission: ProjectPermission,
+    permission: Permission,
     run: (
       id: string,
-      scope: ProjectScope,
+      scope: EnvironmentScope,
       request: Parameters<RouteHandler>[0],
       reply: Parameters<RouteHandler>[1],
     ) => Promise<unknown>,
   ): RouteHandler =>
   async (request, reply) => {
-    const scope = await requireProject(request, reply, permission);
+    const scope = await requireScope(request, reply, permission);
     if (!scope) {
       return reply;
     }
@@ -71,112 +71,129 @@ export const listResourceKeysHandler = (kind: ResourceKind): RouteHandler =>
   );
 
 export const createResourceKeyHandler = (kind: ResourceKind): RouteHandler =>
-  withOwnedResource(kind, "keys.manage", async (id, scope, request, reply) => {
-    const parsed = parseBody(CreateResourceKeySchema, request.body);
-    if (!parsed.success) {
-      return invalidBody(reply, parsed.issues);
-    }
+  withOwnedResource(
+    kind,
+    "resources.write",
+    async (id, scope, request, reply) => {
+      const parsed = parseBody(CreateResourceKeySchema, request.body);
+      if (!parsed.success) {
+        return invalidBody(reply, parsed.issues);
+      }
 
-    const { apiKey, plaintext } = await withProjectAudit(
-      request,
-      scope,
-      (tx) => createResourceKey(scope, scope.userId, kind, id, parsed.data, tx),
-      (created) => ({
-        action: "api_key.created",
-        targetType: "api_key",
-        targetId: created.apiKey.id,
-        metadata: {
-          ...resourceRef(kind, id),
-        },
-      }),
-    );
-    appLogger.info("API key created", {
-      userId: scope.userId,
-      apiKeyId: apiKey.id,
-      ...resourceRef(kind, id),
-    });
+      const { apiKey, plaintext } = await withAudit(
+        request,
+        scope,
+        (tx) =>
+          createResourceKey(scope, scope.userId, kind, id, parsed.data, tx),
+        (created) => ({
+          action: "api_key.created",
+          targetType: "api_key",
+          targetId: created.apiKey.id,
+          metadata: {
+            ...resourceRef(kind, id),
+          },
+        }),
+      );
+      appLogger.info("API key created", {
+        userId: scope.userId,
+        apiKeyId: apiKey.id,
+        ...resourceRef(kind, id),
+      });
 
-    return reply.code(201).send({ apiKey, plaintext });
-  });
+      return reply.code(201).send({ apiKey, plaintext });
+    },
+  );
 
 export const revokeResourceKeyHandler = (kind: ResourceKind): RouteHandler =>
-  withOwnedResource(kind, "keys.manage", async (id, scope, request, reply) => {
-    const { keyId } = request.params as { keyId: string };
-    const revoked = await withProjectAudit(
-      request,
-      scope,
-      (tx) => revokeResourceKey(scope, kind, id, keyId, tx),
-      (row) =>
-        row && {
-          action: "api_key.revoked",
-          targetType: "api_key",
-          targetId: keyId,
-          metadata: resourceRef(kind, id),
-        },
-    );
+  withOwnedResource(
+    kind,
+    "resources.write",
+    async (id, scope, request, reply) => {
+      const { keyId } = request.params as { keyId: string };
+      const revoked = await withAudit(
+        request,
+        scope,
+        (tx) => revokeResourceKey(scope, kind, id, keyId, tx),
+        (row) =>
+          row && {
+            action: "api_key.revoked",
+            targetType: "api_key",
+            targetId: keyId,
+            metadata: resourceRef(kind, id),
+          },
+      );
 
-    if (revoked) {
-      appLogger.info("API key revoked", {
-        userId: scope.userId,
-        apiKeyId: keyId,
-      });
-      return reply.send(revoked);
-    }
+      if (revoked) {
+        appLogger.info("API key revoked", {
+          userId: scope.userId,
+          apiKeyId: keyId,
+        });
+        return reply.send(revoked);
+      }
 
-    return notFound(reply, "active key");
-  });
+      return notFound(reply, "active key");
+    },
+  );
 
 export const updateResourceKeyHandler = (kind: ResourceKind): RouteHandler =>
-  withOwnedResource(kind, "keys.manage", async (id, scope, request, reply) => {
-    const parsed = parseBody(UpdateApiKeySchema, request.body);
-    if (!parsed.success) {
-      return invalidBody(reply, parsed.issues);
-    }
+  withOwnedResource(
+    kind,
+    "resources.write",
+    async (id, scope, request, reply) => {
+      const parsed = parseBody(UpdateApiKeySchema, request.body);
+      if (!parsed.success) {
+        return invalidBody(reply, parsed.issues);
+      }
 
-    const { keyId } = request.params as { keyId: string };
-    const updated = await withProjectAudit(
-      request,
-      scope,
-      (tx) => updateResourceKey(scope, kind, id, keyId, parsed.data, tx),
-      (row) =>
-        row && {
-          action: "api_key.updated",
-          targetType: "api_key",
-          targetId: keyId,
-          metadata: { ...resourceRef(kind, id), ...parsed.data },
-        },
-    );
-    if (!updated) {
-      return notFound(reply, "key");
-    }
+      const { keyId } = request.params as { keyId: string };
+      const updated = await withAudit(
+        request,
+        scope,
+        (tx) => updateResourceKey(scope, kind, id, keyId, parsed.data, tx),
+        (row) =>
+          row && {
+            action: "api_key.updated",
+            targetType: "api_key",
+            targetId: keyId,
+            metadata: { ...resourceRef(kind, id), ...parsed.data },
+          },
+      );
+      if (!updated) {
+        return notFound(reply, "key");
+      }
 
-    return reply.send(updated);
-  });
+      return reply.send(updated);
+    },
+  );
 
 export const deleteResourceKeyHandler = (kind: ResourceKind): RouteHandler =>
-  withOwnedResource(kind, "keys.manage", async (id, scope, request, reply) => {
-    const { keyId } = request.params as { keyId: string };
-    const deleted = await withProjectAudit(
-      request,
-      scope,
-      (tx) => deleteResourceKey(scope, kind, id, keyId, tx),
-      (found) =>
-        found
-          ? {
-              action: "api_key.deleted",
-              targetType: "api_key",
-              targetId: keyId,
-              metadata: resourceRef(kind, id),
-            }
-          : null,
-    );
+  withOwnedResource(
+    kind,
+    "resources.write",
+    async (id, scope, request, reply) => {
+      const { keyId } = request.params as { keyId: string };
+      const deleted = await withAudit(
+        request,
+        scope,
+        (tx) => deleteResourceKey(scope, kind, id, keyId, tx),
+        (found) =>
+          found
+            ? {
+                action: "api_key.deleted",
+                targetType: "api_key",
+                targetId: keyId,
+                metadata: resourceRef(kind, id),
+              }
+            : null,
+      );
 
-    if (!deleted) {
-      return notFound(reply, "key");
-    }
+      if (!deleted) {
+        return notFound(reply, "key");
+      }
 
-    return reply.code(204).send();
-  });
+      return reply.code(204).send();
+    },
+  );
 
 export const getResourceHandler: RouteHandler = async (request, reply) => {
   const apiKey = requireApiKeyScope(request, reply, "RESOURCE_READ");
@@ -190,7 +207,6 @@ export const getResourceHandler: RouteHandler = async (request, reply) => {
 
   const scope = {
     orgId: apiKey.orgId,
-    projectId: apiKey.projectId,
     environmentId: apiKey.environmentId,
     environment: apiKey.environment,
   };

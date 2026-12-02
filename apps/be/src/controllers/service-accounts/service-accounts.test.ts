@@ -9,9 +9,7 @@ import { runTransactionsOn } from "@/test-support/audit";
 import {
   actAs,
   ORG_ID,
-  OTHER_PROJECT_ID,
   PRODUCTION_ENV_ID,
-  PROJECT_ID,
   SANDBOX_ENV_ID,
 } from "@/test-support/tenancy";
 
@@ -29,7 +27,7 @@ const {
   tenancy: {
     membership: { findFirst: vi.fn(), create: vi.fn() },
     auditLog: { create: vi.fn() },
-    project: { findFirst: vi.fn() },
+    environment: { findUnique: vi.fn() },
   },
   authenticateRequest: vi.fn(),
   getUser: vi.fn(),
@@ -138,7 +136,6 @@ const storedKey = (over: Record<string, unknown> = {}) => ({
 const authRecord = (over: Record<string, unknown> = {}) => ({
   id: KEY_ID,
   organizationId: ORG_ID,
-  projectId: PROJECT_ID,
   environmentId: SANDBOX_ENV_ID,
   serviceAccountId: ACCOUNT_ID,
   scopes: ["RESOURCE_READ"],
@@ -147,7 +144,6 @@ const authRecord = (over: Record<string, unknown> = {}) => ({
   revokedAt: null,
   expiresAt: null,
   organization: { deletedAt: null },
-  project: { deletedAt: null, archivedAt: null },
   environment: { kind: "SANDBOX" },
   serviceAccount: { suspendedAt: null, deletedAt: null },
   listing: { deletedAt: null },
@@ -209,7 +205,7 @@ describe("service account routes", () => {
     vi.useRealTimers();
   });
 
-  it("lists the project's live service accounts with their key counts", async () => {
+  it("lists the organization's live service accounts with their key counts", async () => {
     const res = await call("GET", BASE);
 
     expect(res.statusCode).toBe(200);
@@ -227,7 +223,6 @@ describe("service account routes", () => {
     const args = serviceAccount.findMany.mock.calls[0][0];
     expect(args.where).toEqual({
       organizationId: ORG_ID,
-      projectId: PROJECT_ID,
       deletedAt: null,
     });
     expect(args.select._count.select.apiKeys.where).toEqual({
@@ -236,7 +231,7 @@ describe("service account routes", () => {
     });
   });
 
-  it("creates a service account in the active project and audits it", async () => {
+  it("creates a service account in the organization and audits it", async () => {
     const res = await call("POST", BASE, {
       name: "CI",
       description: "Deploys",
@@ -245,7 +240,6 @@ describe("service account routes", () => {
     expect(res.statusCode).toBe(201);
     expect(serviceAccount.create.mock.calls[0][0].data).toEqual({
       organizationId: ORG_ID,
-      projectId: PROJECT_ID,
       createdById: USER_ID,
       name: "CI",
       description: "Deploys",
@@ -253,7 +247,7 @@ describe("service account routes", () => {
     expect(tenancy.auditLog.create.mock.calls[0][0].data).toMatchObject({
       action: "service_account.created",
       targetId: ACCOUNT_ID,
-      metadata: { projectId: PROJECT_ID, environment: "SANDBOX" },
+      metadata: { environment: "SANDBOX" },
     });
   });
 
@@ -265,7 +259,6 @@ describe("service account routes", () => {
       where: {
         id: ACCOUNT_ID,
         organizationId: ORG_ID,
-        projectId: PROJECT_ID,
         deletedAt: null,
       },
       data: { name: "Bots" },
@@ -311,7 +304,7 @@ describe("service account routes", () => {
     expect(auditActions()).toEqual(["service_account.deleted"]);
   });
 
-  it("404s on a service account outside the project", async () => {
+  it("404s on a service account outside the organization", async () => {
     serviceAccount.findFirst.mockResolvedValue(null);
     serviceAccount.updateMany.mockResolvedValue({ count: 0 });
 
@@ -339,9 +332,9 @@ describe("service account routes", () => {
     expect(tenancy.auditLog.create).not.toHaveBeenCalled();
   });
 
-  it("404s on a foreign X-Project-Id without reading anything", async () => {
+  it("404s on an unknown environment without reading anything", async () => {
     const res = await call("GET", BASE, undefined, {
-      "x-project-id": OTHER_PROJECT_ID,
+      "x-environment": "staging",
     });
 
     expect(res.statusCode).toBe(404);
@@ -357,43 +350,33 @@ describe("service account routes", () => {
     );
 
     for (const [method, url, payload, permission] of [
-      ["POST", BASE, { name: "CI" }, "service_accounts.manage"],
-      [
-        "PATCH",
-        `${BASE}/${ACCOUNT_ID}`,
-        { name: "x" },
-        "service_accounts.manage",
-      ],
-      [
-        "POST",
-        `${BASE}/${ACCOUNT_ID}/suspend`,
-        undefined,
-        "service_accounts.manage",
-      ],
+      ["POST", BASE, { name: "CI" }, "resources.write"],
+      ["PATCH", `${BASE}/${ACCOUNT_ID}`, { name: "x" }, "resources.write"],
+      ["POST", `${BASE}/${ACCOUNT_ID}/suspend`, undefined, "resources.write"],
       [
         "POST",
         `${BASE}/${ACCOUNT_ID}/reactivate`,
         undefined,
-        "service_accounts.manage",
+        "resources.write",
       ],
-      ["DELETE", `${BASE}/${ACCOUNT_ID}`, undefined, "service_accounts.manage"],
+      ["DELETE", `${BASE}/${ACCOUNT_ID}`, undefined, "resources.write"],
       [
         "POST",
         `${BASE}/${ACCOUNT_ID}/keys`,
         { name: "x", scopes: ["PAYMENTS_WRITE"] },
-        "keys.manage",
+        "resources.write",
       ],
       [
         "POST",
         `${BASE}/${ACCOUNT_ID}/keys/${KEY_ID}/revoke`,
         undefined,
-        "keys.manage",
+        "resources.write",
       ],
       [
         "POST",
         `${BASE}/${ACCOUNT_ID}/keys/${KEY_ID}/rotate`,
         {},
-        "keys.manage",
+        "resources.write",
       ],
     ] as const) {
       const res = await call(method, url, payload);
@@ -422,13 +405,12 @@ describe("service account routes", () => {
       });
       expect(apiKey.findMany.mock.calls[0][0].where).toEqual({
         organizationId: ORG_ID,
-        projectId: PROJECT_ID,
         environmentId: PRODUCTION_ENV_ID,
         serviceAccountId: ACCOUNT_ID,
       });
     });
 
-    it("mints a key carrying the project, environment, scopes and account", async () => {
+    it("mints a key carrying the environment, scopes and account", async () => {
       const res = await call("POST", `${BASE}/${ACCOUNT_ID}/keys`, {
         name: "Deploys",
         scopes: ["PAYMENTS_WRITE", "CUSTOMERS_READ"],
@@ -446,7 +428,6 @@ describe("service account routes", () => {
       const data = apiKey.create.mock.calls[0][0].data;
       expect(data).toMatchObject({
         organizationId: ORG_ID,
-        projectId: PROJECT_ID,
         environmentId: SANDBOX_ENV_ID,
         serviceAccountId: ACCOUNT_ID,
         createdById: USER_ID,
@@ -515,7 +496,6 @@ describe("service account routes", () => {
       expect(apiKey.updateMany.mock.calls[0][0].where).toEqual({
         id: KEY_ID,
         organizationId: ORG_ID,
-        projectId: PROJECT_ID,
         environmentId: SANDBOX_ENV_ID,
         serviceAccountId: ACCOUNT_ID,
         revokedAt: null,
@@ -533,7 +513,6 @@ describe("service account routes", () => {
         where: {
           id: KEY_ID,
           organizationId: ORG_ID,
-          projectId: PROJECT_ID,
           environmentId: SANDBOX_ENV_ID,
           serviceAccountId: ACCOUNT_ID,
         },
@@ -559,7 +538,6 @@ describe("service account routes", () => {
         name: "Deploys",
         scopes: ["PAYMENTS_WRITE"],
         serviceAccountId: ACCOUNT_ID,
-        projectId: PROJECT_ID,
         environmentId: SANDBOX_ENV_ID,
       });
       expect(tenancy.auditLog.create.mock.calls[0][0].data).toMatchObject({

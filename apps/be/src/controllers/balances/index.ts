@@ -3,7 +3,7 @@ import {
   networkForChainId,
   PAYMENT_NETWORKS,
 } from "@4mica/rules";
-import { requestedEnvironment } from "@auth/project";
+import { requestedEnvironment } from "@auth/environment";
 import { coreUnavailable, notFound, requireTenant } from "@controllers/shared";
 import { appLogger } from "@logger/index";
 import { getCoreClient } from "@services/core";

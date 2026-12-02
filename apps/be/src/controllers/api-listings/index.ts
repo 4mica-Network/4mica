@@ -2,11 +2,11 @@ import type { PaymentNetwork } from "@4mica/db";
 import { slugify } from "@4mica/rules";
 import { MAX_OFFSET } from "@controllers/schema-primitives";
 import {
-  auditProject,
+  audit,
   invalidBody,
   notFound,
   parseBody,
-  requireProject,
+  requireScope,
   sellerWalletError,
 } from "@controllers/shared";
 import { resolveSellerWallet } from "@controllers/wallets/repository";
@@ -48,7 +48,7 @@ const notPayable = (reply: FastifyReply) =>
   });
 
 export const listApiListingsHandler: RouteHandler = async (request, reply) => {
-  const scope = await requireProject(request, reply, "resources.read");
+  const scope = await requireScope(request, reply, "resources.read");
   if (!scope) {
     return reply;
   }
@@ -68,7 +68,7 @@ export const listApiListingsHandler: RouteHandler = async (request, reply) => {
 };
 
 export const getApiListingHandler: RouteHandler = async (request, reply) => {
-  const scope = await requireProject(request, reply, "resources.read");
+  const scope = await requireScope(request, reply, "resources.read");
   if (!scope) {
     return reply;
   }
@@ -80,7 +80,7 @@ export const getApiListingHandler: RouteHandler = async (request, reply) => {
 };
 
 export const createApiListingHandler: RouteHandler = async (request, reply) => {
-  const scope = await requireProject(request, reply, "resources.write");
+  const scope = await requireScope(request, reply, "resources.write");
   if (!scope) {
     return reply;
   }
@@ -150,7 +150,7 @@ export const createApiListingHandler: RouteHandler = async (request, reply) => {
       x402Endpoint: data.x402Endpoint ?? null,
     });
 
-    await auditProject(request, scope, {
+    await audit(request, scope, {
       action: "api_listing.created",
       targetType: "api_listing",
       targetId: listing.id,
@@ -173,7 +173,7 @@ export const createApiListingHandler: RouteHandler = async (request, reply) => {
 };
 
 export const updateApiListingHandler: RouteHandler = async (request, reply) => {
-  const scope = await requireProject(request, reply, "resources.write");
+  const scope = await requireScope(request, reply, "resources.write");
   if (!scope) {
     return reply;
   }
@@ -264,7 +264,7 @@ export const updateApiListingHandler: RouteHandler = async (request, reply) => {
     if (!updated) {
       return notFound(reply, "listing");
     }
-    await auditProject(request, scope, {
+    await audit(request, scope, {
       action: "api_listing.updated",
       targetType: "api_listing",
       targetId: id,
@@ -282,7 +282,7 @@ export const publishApiListingHandler: RouteHandler = async (
   request,
   reply,
 ) => {
-  const scope = await requireProject(request, reply, "resources.write");
+  const scope = await requireScope(request, reply, "resources.write");
   if (!scope) {
     return reply;
   }
@@ -310,7 +310,7 @@ export const publishApiListingHandler: RouteHandler = async (
   });
 
   if (updated) {
-    await auditProject(request, scope, {
+    await audit(request, scope, {
       action: "api_listing.published",
       targetType: "api_listing",
       targetId: id,
@@ -330,7 +330,7 @@ export const unpublishApiListingHandler: RouteHandler = async (
   request,
   reply,
 ) => {
-  const scope = await requireProject(request, reply, "resources.write");
+  const scope = await requireScope(request, reply, "resources.write");
   if (!scope) {
     return reply;
   }
@@ -344,7 +344,7 @@ export const unpublishApiListingHandler: RouteHandler = async (
     return notFound(reply, "listing");
   }
 
-  await auditProject(request, scope, {
+  await audit(request, scope, {
     action: "api_listing.unpublished",
     targetType: "api_listing",
     targetId: id,
@@ -357,7 +357,7 @@ export const unpublishApiListingHandler: RouteHandler = async (
 };
 
 export const deleteApiListingHandler: RouteHandler = async (request, reply) => {
-  const scope = await requireProject(request, reply, "resources.write");
+  const scope = await requireScope(request, reply, "resources.write");
   if (!scope) {
     return reply;
   }
@@ -366,7 +366,7 @@ export const deleteApiListingHandler: RouteHandler = async (request, reply) => {
   const deleted = await softDeleteApiListing(scope, id);
 
   if (deleted) {
-    await auditProject(request, scope, {
+    await audit(request, scope, {
       action: "api_listing.deleted",
       targetType: "api_listing",
       targetId: id,
@@ -382,7 +382,7 @@ export const batchDeleteApiListingsHandler: RouteHandler = async (
   request,
   reply,
 ) => {
-  const scope = await requireProject(request, reply, "resources.write");
+  const scope = await requireScope(request, reply, "resources.write");
   if (!scope) {
     return reply;
   }
@@ -394,7 +394,7 @@ export const batchDeleteApiListingsHandler: RouteHandler = async (
 
   const result = await batchSoftDeleteApiListings(scope, parsed.data.ids);
   if (result.deleted.length > 0) {
-    await auditProject(request, scope, {
+    await audit(request, scope, {
       action: "api_listing.deleted",
       targetType: "api_listing",
       metadata: { ids: result.deleted },

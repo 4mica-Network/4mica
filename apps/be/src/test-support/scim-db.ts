@@ -43,9 +43,7 @@ const RELATIONS: Record<string, Record<string, Relation>> = {
     group: one("scimGroup", "groupId"),
     user: one("user", "userId"),
   },
-  projectMembership: { project: one("project", "projectId") },
   cliSession: { user: one("user", "userId") },
-  project: { members: many("projectMembership", "projectId") },
   ssoConnection: { domain: one("organizationDomain", "domainId") },
   user: {},
   organization: { defaultFor: many("user", "defaultOrganizationId") },
@@ -81,14 +79,11 @@ const DEFAULTS: Record<string, () => Row> = {
   customRole: () => ({
     deletedAt: null,
     permissions: [],
-    projectRole: "VIEWER",
   }),
-  projectMembership: () => ({ role: "DEVELOPER" }),
-  project: () => ({ deletedAt: null }),
   cliSession: () => ({ revokedAt: null, organizationId: null }),
+  wallet: () => ({}),
   organizationDomain: () => ({ verifiedAt: null }),
   auditLog: () => ({
-    projectId: null,
     actorUserId: null,
     actorApiKeyId: null,
     targetType: null,
@@ -237,7 +232,7 @@ export const createScimDb = () => {
         : same(value, condition);
     });
 
-  const project = (table: string, row: Row, select?: Row): Row => {
+  const selectFields = (table: string, row: Row, select?: Row): Row => {
     if (!select) {
       return { ...row };
     }
@@ -261,7 +256,11 @@ export const createScimDb = () => {
           matches(relation.table, other, nested?.where as Where),
         );
         const shaped = others.map((other) =>
-          project(relation.table, other, nested?.select as Row | undefined),
+          selectFields(
+            relation.table,
+            other,
+            nested?.select as Row | undefined,
+          ),
         );
         out[key] = relation.many ? shaped : (shaped[0] ?? null);
         continue;
@@ -354,7 +353,7 @@ export const createScimDb = () => {
       const row = rows(table).find((entry) =>
         matches(table, entry, args.where),
       );
-      return row ? project(table, row, args.select) : null;
+      return row ? selectFields(table, row, args.select) : null;
     },
     findFirst: async (
       args: { where?: Where; select?: Row; orderBy?: unknown } = {},
@@ -363,7 +362,7 @@ export const createScimDb = () => {
         rows(table).filter((entry) => matches(table, entry, args.where)),
         args.orderBy,
       )[0];
-      return row ? project(table, row, args.select) : null;
+      return row ? selectFields(table, row, args.select) : null;
     },
     findMany: async (
       args: {
@@ -379,11 +378,11 @@ export const createScimDb = () => {
         args.orderBy,
       )
         .slice(args.skip ?? 0, (args.skip ?? 0) + (args.take ?? 1e9))
-        .map((row) => project(table, row, args.select)),
+        .map((row) => selectFields(table, row, args.select)),
     count: async (args: { where?: Where } = {}) =>
       rows(table).filter((entry) => matches(table, entry, args.where)).length,
     create: async (args: { data: Row; select?: Row }) =>
-      project(table, insert(table, args.data), args.select),
+      selectFields(table, insert(table, args.data), args.select),
     createMany: async (args: { data: Row[]; skipDuplicates?: boolean }) => {
       let count = 0;
       for (const data of args.data) {
@@ -407,7 +406,7 @@ export const createScimDb = () => {
         throw Object.assign(new Error("Record not found"), { code: "P2025" });
       }
       assign(table, row, args.data);
-      return project(table, row, args.select);
+      return selectFields(table, row, args.select);
     },
     updateMany: async (args: { where?: Where; data: Row }) => {
       const hit = rows(table).filter((entry) =>
@@ -456,7 +455,7 @@ export const createScimDb = () => {
     );
     if (existing) {
       assign("user", existing, update);
-      return project("user", existing, select);
+      return selectFields("user", existing, select);
     }
     const { memberships: _memberships, ...scalars } = create;
     const user = insert("user", scalars);
@@ -471,7 +470,7 @@ export const createScimDb = () => {
       role: "OWNER",
       source: "CREATOR",
     });
-    return project("user", user, select);
+    return selectFields("user", user, select);
   };
 
   const prisma: Record<string, unknown> = {

@@ -12,9 +12,7 @@ import {
   actAs,
   ORG_ID,
   OTHER_ORG_ID,
-  OTHER_PROJECT_ID,
   PRODUCTION_ENV_ID,
-  PROJECT_ID,
   SANDBOX_ENV_ID,
 } from "@/test-support/tenancy";
 
@@ -30,7 +28,7 @@ const {
   tenancy: {
     membership: { findFirst: vi.fn(), create: vi.fn() },
     auditLog: { create: vi.fn() },
-    project: { findFirst: vi.fn() },
+    environment: { findUnique: vi.fn() },
   },
   authenticateRequest: vi.fn(),
   getUser: vi.fn(),
@@ -167,7 +165,6 @@ describe("developer routes", () => {
     expect(res.statusCode).toBe(200);
     expect(apiKey.findMany.mock.calls[0][0].where).toEqual({
       organizationId: ORG_ID,
-      projectId: PROJECT_ID,
       environmentId: SANDBOX_ENV_ID,
       listingId: null,
       agentId: null,
@@ -231,7 +228,6 @@ describe("developer routes", () => {
     expect(apiKey.updateMany.mock.calls[0][0].where).toEqual({
       id: "key_1",
       organizationId: ORG_ID,
-      projectId: PROJECT_ID,
       environmentId: SANDBOX_ENV_ID,
       listingId: null,
       agentId: null,
@@ -246,7 +242,6 @@ describe("developer routes", () => {
     expect(apiKey.deleteMany.mock.calls[0][0].where).toEqual({
       id: "key_1",
       organizationId: ORG_ID,
-      projectId: PROJECT_ID,
       environmentId: SANDBOX_ENV_ID,
       listingId: null,
       agentId: null,
@@ -289,7 +284,6 @@ describe("developer routes", () => {
     });
     expect(webhook.create.mock.calls[0][0].data).toMatchObject({
       organizationId: ORG_ID,
-      projectId: PROJECT_ID,
       environmentId: SANDBOX_ENV_ID,
       createdById: USER_ID,
     });
@@ -539,7 +533,7 @@ describe("developer routes", () => {
 
     await app.close();
   });
-  describe("projects, environments and scopes", () => {
+  describe("environments and scopes", () => {
     it("mints a sandbox key with every scope by default", async () => {
       const app = await initApp([{ plugin: developerRoutes }]);
       const res = await app.inject({
@@ -556,7 +550,6 @@ describe("developer routes", () => {
         serviceAccountId: null,
       });
       expect(apiKey.create.mock.calls[0][0].data).toMatchObject({
-        projectId: PROJECT_ID,
         environmentId: SANDBOX_ENV_ID,
         scopes: ["PAYMENTS_WRITE", "CUSTOMERS_READ", "RESOURCE_READ"],
       });
@@ -656,7 +649,7 @@ describe("developer routes", () => {
       await app.close();
     });
 
-    it("scopes webhooks to the active project and environment", async () => {
+    it("scopes webhooks to the active environment", async () => {
       const app = await initApp([{ plugin: developerRoutes }]);
       await app.inject({
         method: "GET",
@@ -666,19 +659,18 @@ describe("developer routes", () => {
 
       expect(webhook.findMany.mock.calls[0][0].where).toEqual({
         organizationId: ORG_ID,
-        projectId: PROJECT_ID,
         environmentId: PRODUCTION_ENV_ID,
       });
       await app.close();
     });
 
-    it("404s on a project the caller cannot see", async () => {
+    it("404s on an unknown environment", async () => {
       const app = await initApp([{ plugin: developerRoutes }]);
       for (const url of ["/me/api-keys", "/me/webhooks"]) {
         const res = await app.inject({
           method: "GET",
           url,
-          headers: { ...AUTH, "x-project-id": OTHER_PROJECT_ID },
+          headers: { ...AUTH, "x-environment": "staging" },
         });
         expect(res.statusCode, url).toBe(404);
       }
@@ -705,7 +697,7 @@ describe("developer routes", () => {
       expect(key.statusCode).toBe(403);
       expect(key.json()).toMatchObject({
         error: "forbidden",
-        permission: "keys.manage",
+        permission: "resources.write",
       });
 
       const hook = await app.inject({
@@ -741,7 +733,6 @@ describe("developer routes", () => {
       expect(apiKey.create).toHaveBeenCalledOnce();
       expect(apiKey.create.mock.calls[0][0].data).toMatchObject({
         organizationId: ORG_ID,
-        projectId: PROJECT_ID,
         environmentId: PRODUCTION_ENV_ID,
       });
     });

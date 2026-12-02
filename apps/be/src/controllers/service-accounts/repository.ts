@@ -46,7 +46,6 @@ const toServiceAccount = ({ _count, ...rest }: RawServiceAccount) => ({
 const ownedWhere = (scope: ResourceScope, id: string) => ({
   id,
   organizationId: scope.orgId,
-  projectId: scope.projectId,
   deletedAt: null,
 });
 
@@ -54,7 +53,6 @@ export const listServiceAccounts = async (scope: ResourceScope) => {
   const rows = await prisma.serviceAccount.findMany({
     where: {
       organizationId: scope.orgId,
-      projectId: scope.projectId,
       deletedAt: null,
     },
     orderBy: [{ createdAt: "desc" }, { id: "desc" }],
@@ -84,7 +82,6 @@ export const createServiceAccount = async (
   const row = await db.serviceAccount.create({
     data: {
       organizationId: scope.orgId,
-      projectId: scope.projectId,
       createdById: userId,
       name: data.name,
       description: data.description ?? null,

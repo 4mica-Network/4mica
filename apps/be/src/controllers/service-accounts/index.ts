@@ -3,8 +3,8 @@ import {
   invalidBody,
   notFound,
   parseBody,
-  requireProject,
-  withProjectAudit,
+  requireScope,
+  withAudit,
 } from "@controllers/shared";
 import { appLogger } from "@logger/index";
 import type { FastifyReply, RouteHandler } from "fastify";
@@ -40,7 +40,7 @@ export const listServiceAccountsHandler: RouteHandler = async (
   request,
   reply,
 ) => {
-  const scope = await requireProject(request, reply, "resources.read");
+  const scope = await requireScope(request, reply, "resources.read");
   if (!scope) {
     return reply;
   }
@@ -51,7 +51,7 @@ export const createServiceAccountHandler: RouteHandler = async (
   request,
   reply,
 ) => {
-  const scope = await requireProject(request, reply, "service_accounts.manage");
+  const scope = await requireScope(request, reply, "resources.write");
   if (!scope) {
     return reply;
   }
@@ -61,7 +61,7 @@ export const createServiceAccountHandler: RouteHandler = async (
     return invalidBody(reply, parsed.issues);
   }
 
-  const account = await withProjectAudit(
+  const account = await withAudit(
     request,
     scope,
     (tx) => createServiceAccount(scope, scope.userId, parsed.data, tx),
@@ -83,7 +83,7 @@ export const updateServiceAccountHandler: RouteHandler = async (
   request,
   reply,
 ) => {
-  const scope = await requireProject(request, reply, "service_accounts.manage");
+  const scope = await requireScope(request, reply, "resources.write");
   if (!scope) {
     return reply;
   }
@@ -94,7 +94,7 @@ export const updateServiceAccountHandler: RouteHandler = async (
   }
 
   const { id } = params(request);
-  const updated = await withProjectAudit(
+  const updated = await withAudit(
     request,
     scope,
     (tx) => updateServiceAccount(scope, id, parsed.data, tx),
@@ -115,11 +115,7 @@ export const updateServiceAccountHandler: RouteHandler = async (
 const setSuspended =
   (suspend: boolean): RouteHandler =>
   async (request, reply) => {
-    const scope = await requireProject(
-      request,
-      reply,
-      "service_accounts.manage",
-    );
+    const scope = await requireScope(request, reply, "resources.write");
     if (!scope) {
       return reply;
     }
@@ -133,7 +129,7 @@ const setSuspended =
       return reply.send(current);
     }
 
-    const updated = await withProjectAudit(
+    const updated = await withAudit(
       request,
       scope,
       (tx) =>
@@ -170,13 +166,13 @@ export const deleteServiceAccountHandler: RouteHandler = async (
   request,
   reply,
 ) => {
-  const scope = await requireProject(request, reply, "service_accounts.manage");
+  const scope = await requireScope(request, reply, "resources.write");
   if (!scope) {
     return reply;
   }
 
   const { id } = params(request);
-  const deleted = await withProjectAudit(
+  const deleted = await withAudit(
     request,
     scope,
     (tx) => deleteServiceAccount(scope, id, tx),
@@ -204,7 +200,7 @@ export const listServiceAccountKeysHandler: RouteHandler = async (
   request,
   reply,
 ) => {
-  const scope = await requireProject(request, reply, "resources.read");
+  const scope = await requireScope(request, reply, "resources.read");
   if (!scope) {
     return reply;
   }
@@ -221,7 +217,7 @@ export const createServiceAccountKeyHandler: RouteHandler = async (
   request,
   reply,
 ) => {
-  const scope = await requireProject(request, reply, "keys.manage");
+  const scope = await requireScope(request, reply, "resources.write");
   if (!scope) {
     return reply;
   }
@@ -240,7 +236,7 @@ export const createServiceAccountKeyHandler: RouteHandler = async (
     return suspended(reply);
   }
 
-  const key = await withProjectAudit(
+  const key = await withAudit(
     request,
     scope,
     (tx) =>
@@ -281,7 +277,7 @@ export const updateServiceAccountKeyHandler: RouteHandler = async (
   request,
   reply,
 ) => {
-  const scope = await requireProject(request, reply, "keys.manage");
+  const scope = await requireScope(request, reply, "resources.write");
   if (!scope) {
     return reply;
   }
@@ -296,7 +292,7 @@ export const updateServiceAccountKeyHandler: RouteHandler = async (
     return notFound(reply, "service account");
   }
 
-  const updated = await withProjectAudit(
+  const updated = await withAudit(
     request,
     scope,
     (tx) => updateServiceAccountKey(scope, id, keyId, parsed.data, tx),
@@ -319,7 +315,7 @@ export const revokeServiceAccountKeyHandler: RouteHandler = async (
   request,
   reply,
 ) => {
-  const scope = await requireProject(request, reply, "keys.manage");
+  const scope = await requireScope(request, reply, "resources.write");
   if (!scope) {
     return reply;
   }
@@ -329,7 +325,7 @@ export const revokeServiceAccountKeyHandler: RouteHandler = async (
     return notFound(reply, "service account");
   }
 
-  const revoked = await withProjectAudit(
+  const revoked = await withAudit(
     request,
     scope,
     (tx) => revokeServiceAccountKey(scope, id, keyId, tx),
@@ -357,7 +353,7 @@ export const rotateServiceAccountKeyHandler: RouteHandler = async (
   request,
   reply,
 ) => {
-  const scope = await requireProject(request, reply, "keys.manage");
+  const scope = await requireScope(request, reply, "resources.write");
   if (!scope) {
     return reply;
   }
@@ -376,7 +372,7 @@ export const rotateServiceAccountKeyHandler: RouteHandler = async (
     return suspended(reply);
   }
 
-  const key = await withProjectAudit(
+  const key = await withAudit(
     request,
     scope,
     (tx) =>

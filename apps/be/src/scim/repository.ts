@@ -184,9 +184,6 @@ export const deprovisionMember = (
     const removed = await tx.membership.deleteMany({
       where: { organizationId: orgId, userId, role: { not: "OWNER" } },
     });
-    await tx.projectMembership.deleteMany({
-      where: { userId, project: { organizationId: orgId } },
-    });
     const sessions = await tx.cliSession.updateMany({
       where: { userId, organizationId: orgId, revokedAt: null },
       data: { revokedAt: new Date() },

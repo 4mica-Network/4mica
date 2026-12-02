@@ -39,7 +39,6 @@ const stream = (over: Record<string, unknown> = {}) => ({
 const row = (n: number) => ({
   id: `019fce62-0000-7000-8000-000000000e${String(n).padStart(2, "0")}`,
   organizationId: ORG_ID,
-  projectId: null,
   actorUserId: null,
   actorApiKeyId: null,
   action: "member.joined",

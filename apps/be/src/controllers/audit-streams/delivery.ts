@@ -30,7 +30,6 @@ export const signature = (secret: string, timestamp: number, body: string) =>
 export interface AuditEventRow {
   id: string;
   organizationId: string;
-  projectId: string | null;
   actorUserId: string | null;
   actorApiKeyId: string | null;
   action: string;
@@ -45,7 +44,6 @@ export const toAuditEvent = (row: AuditEventRow) => ({
   id: row.id,
   action: row.action,
   createdAt: row.createdAt.toISOString(),
-  projectId: row.projectId,
   actorUserId: row.actorUserId,
   actorApiKeyId: row.actorApiKeyId,
   targetType: row.targetType,

@@ -2,9 +2,9 @@ import {
   invalidBody,
   notFound,
   parseBody,
-  requireProject,
+  requireScope,
   requireUserId,
-  withProjectAudit,
+  withAudit,
 } from "@controllers/shared";
 import { appLogger } from "@logger/index";
 import { WEBHOOK_EVENTS } from "@utils/webhook-events";
@@ -39,7 +39,7 @@ export const listWebhookEventsHandler: RouteHandler = async (
 };
 
 export const listApiKeysHandler: RouteHandler = async (request, reply) => {
-  const scope = await requireProject(request, reply, "resources.read");
+  const scope = await requireScope(request, reply, "resources.read");
   if (!scope) {
     return reply;
   }
@@ -47,7 +47,7 @@ export const listApiKeysHandler: RouteHandler = async (request, reply) => {
 };
 
 export const createApiKeyHandler: RouteHandler = async (request, reply) => {
-  const scope = await requireProject(request, reply, "keys.manage");
+  const scope = await requireScope(request, reply, "resources.write");
   if (!scope) {
     return reply;
   }
@@ -57,7 +57,7 @@ export const createApiKeyHandler: RouteHandler = async (request, reply) => {
     return invalidBody(reply, parsed.issues);
   }
 
-  const { apiKey, plaintext } = await withProjectAudit(
+  const { apiKey, plaintext } = await withAudit(
     request,
     scope,
     (tx) => createApiKey(scope, scope.userId, parsed.data, tx),
@@ -76,7 +76,7 @@ export const createApiKeyHandler: RouteHandler = async (request, reply) => {
 };
 
 export const updateApiKeyHandler: RouteHandler = async (request, reply) => {
-  const scope = await requireProject(request, reply, "keys.manage");
+  const scope = await requireScope(request, reply, "resources.write");
   if (!scope) {
     return reply;
   }
@@ -87,7 +87,7 @@ export const updateApiKeyHandler: RouteHandler = async (request, reply) => {
   }
 
   const { id } = request.params as { id: string };
-  const updated = await withProjectAudit(
+  const updated = await withAudit(
     request,
     scope,
     (tx) => updateApiKey(scope, id, parsed.data, tx),
@@ -108,13 +108,13 @@ export const updateApiKeyHandler: RouteHandler = async (request, reply) => {
 };
 
 export const revokeApiKeyHandler: RouteHandler = async (request, reply) => {
-  const scope = await requireProject(request, reply, "keys.manage");
+  const scope = await requireScope(request, reply, "resources.write");
   if (!scope) {
     return reply;
   }
 
   const { id } = request.params as { id: string };
-  const revoked = await withProjectAudit(
+  const revoked = await withAudit(
     request,
     scope,
     (tx) => revokeApiKey(scope, id, tx),
@@ -131,13 +131,13 @@ export const revokeApiKeyHandler: RouteHandler = async (request, reply) => {
 };
 
 export const deleteApiKeyHandler: RouteHandler = async (request, reply) => {
-  const scope = await requireProject(request, reply, "keys.manage");
+  const scope = await requireScope(request, reply, "resources.write");
   if (!scope) {
     return reply;
   }
 
   const { id } = request.params as { id: string };
-  const deleted = await withProjectAudit(
+  const deleted = await withAudit(
     request,
     scope,
     (tx) => deleteApiKey(scope, id, tx),
@@ -155,7 +155,7 @@ export const deleteApiKeyHandler: RouteHandler = async (request, reply) => {
 };
 
 export const listWebhooksHandler: RouteHandler = async (request, reply) => {
-  const scope = await requireProject(request, reply, "resources.read");
+  const scope = await requireScope(request, reply, "resources.read");
   if (!scope) {
     return reply;
   }
@@ -163,7 +163,7 @@ export const listWebhooksHandler: RouteHandler = async (request, reply) => {
 };
 
 export const createWebhookHandler: RouteHandler = async (request, reply) => {
-  const scope = await requireProject(request, reply, "resources.write");
+  const scope = await requireScope(request, reply, "resources.write");
   if (!scope) {
     return reply;
   }
@@ -173,7 +173,7 @@ export const createWebhookHandler: RouteHandler = async (request, reply) => {
     return invalidBody(reply, parsed.issues);
   }
 
-  const { webhook, plaintext } = await withProjectAudit(
+  const { webhook, plaintext } = await withAudit(
     request,
     scope,
     (tx) => createWebhook(scope, scope.userId, parsed.data, tx),
@@ -192,7 +192,7 @@ export const createWebhookHandler: RouteHandler = async (request, reply) => {
 };
 
 export const updateWebhookHandler: RouteHandler = async (request, reply) => {
-  const scope = await requireProject(request, reply, "resources.write");
+  const scope = await requireScope(request, reply, "resources.write");
   if (!scope) {
     return reply;
   }
@@ -203,7 +203,7 @@ export const updateWebhookHandler: RouteHandler = async (request, reply) => {
   }
 
   const { id } = request.params as { id: string };
-  const updated = await withProjectAudit(
+  const updated = await withAudit(
     request,
     scope,
     (tx) => updateWebhook(scope, id, parsed.data, tx),
@@ -222,13 +222,13 @@ export const rotateWebhookSecretHandler: RouteHandler = async (
   request,
   reply,
 ) => {
-  const scope = await requireProject(request, reply, "resources.write");
+  const scope = await requireScope(request, reply, "resources.write");
   if (!scope) {
     return reply;
   }
 
   const { id } = request.params as { id: string };
-  const rotated = await withProjectAudit(
+  const rotated = await withAudit(
     request,
     scope,
     (tx) => rotateWebhookSecret(scope, id, tx),
@@ -252,13 +252,13 @@ export const rotateWebhookSecretHandler: RouteHandler = async (
 };
 
 export const deleteWebhookHandler: RouteHandler = async (request, reply) => {
-  const scope = await requireProject(request, reply, "resources.write");
+  const scope = await requireScope(request, reply, "resources.write");
   if (!scope) {
     return reply;
   }
 
   const { id } = request.params as { id: string };
-  const deleted = await withProjectAudit(
+  const deleted = await withAudit(
     request,
     scope,
     (tx) => deleteWebhook(scope, id, tx),

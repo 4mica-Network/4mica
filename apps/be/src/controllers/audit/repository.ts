@@ -4,7 +4,6 @@ type Db = Pick<Prisma.TransactionClient, "auditLog">;
 
 export interface AuditEntry {
   orgId: string;
-  projectId?: string | null;
   actorUserId?: string | null;
   actorApiKeyId?: string | null;
   action: string;
@@ -18,7 +17,6 @@ export const writeAudit = (db: Db, entry: AuditEntry) =>
   db.auditLog.create({
     data: {
       organizationId: entry.orgId,
-      projectId: entry.projectId ?? null,
       actorUserId: entry.actorUserId ?? null,
       actorApiKeyId: entry.actorApiKeyId ?? null,
       action: entry.action,
@@ -72,7 +70,6 @@ export interface AuditLogFilters {
   actorApiKeyId?: string;
   targetType?: string;
   targetId?: string;
-  projectId?: string;
   q?: string;
 }
 
@@ -116,9 +113,6 @@ export const auditLogWhere = (
   if (filters.targetId) {
     clauses.push(Prisma.sql`l.target_id = ${filters.targetId}`);
   }
-  if (filters.projectId) {
-    clauses.push(Prisma.sql`l.project_id = ${filters.projectId}`);
-  }
   if (filters.q) {
     const needle = `%${escapeLike(filters.q)}%`;
     clauses.push(Prisma.sql`(
@@ -134,7 +128,6 @@ export const auditLogWhere = (
 const AUDIT_LOG_SELECT = {
   id: true,
   action: true,
-  projectId: true,
   targetType: true,
   targetId: true,
   metadata: true,
@@ -182,7 +175,6 @@ export const AUDIT_EXPORT_HEADER = [
   "actor_user_id",
   "actor_name",
   "actor_api_key_id",
-  "project_id",
   "target_type",
   "target_id",
   "ip",
@@ -196,7 +188,6 @@ interface AuditExportRow {
   actor_user_id: string | null;
   actor_name: string | null;
   actor_api_key_id: string | null;
-  project_id: string | null;
   target_type: string | null;
   target_id: string | null;
   ip: string | null;
@@ -224,7 +215,6 @@ export const exportAuditLogs = async (
              l.actor_user_id,
              u.name AS actor_name,
              l.actor_api_key_id,
-             l.project_id,
              l.target_type,
              l.target_id,
              l.ip,
@@ -244,7 +234,6 @@ export const exportAuditLogs = async (
         row.actor_user_id,
         row.actor_name,
         row.actor_api_key_id,
-        row.project_id,
         row.target_type,
         row.target_id,
         row.ip,

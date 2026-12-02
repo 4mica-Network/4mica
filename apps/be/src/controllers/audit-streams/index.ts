@@ -228,7 +228,6 @@ export const testStreamHandler: RouteHandler = async (request, reply) => {
       toAuditEvent({
         id: randomUUID(),
         organizationId: tenant.orgId,
-        projectId: null,
         actorUserId: tenant.userId,
         actorApiKeyId: null,
         action: "audit_stream.test",

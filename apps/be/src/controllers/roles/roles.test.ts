@@ -1,13 +1,13 @@
-import type { OrgRole, ProjectRole } from "@4mica/db";
+import type { OrgRole } from "@4mica/db";
 import { clearUserCache } from "@auth/user-store";
-import { requireProject, requireTenant } from "@controllers/shared";
+import { requireScope, requireTenant } from "@controllers/shared";
 import { organizationRoutes } from "@routes/organizations";
 import { roleRoutes } from "@routes/roles";
 import type { FastifyPluginCallback } from "fastify";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { initApp } from "@/server";
 import { AUDIT_DOWN, failAuditInTransaction } from "@/test-support/audit";
-import { ORG_ID, projectRow } from "@/test-support/tenancy";
+import { ORG_ID, SANDBOX_ENV_ID } from "@/test-support/tenancy";
 
 const { authenticateRequest, getUser, db, claims } = vi.hoisted(() => {
   const db = {
@@ -27,7 +27,7 @@ const { authenticateRequest, getUser, db, claims } = vi.hoisted(() => {
       updateMany: vi.fn(),
     },
     scimGroup: { updateMany: vi.fn() },
-    project: { findFirst: vi.fn() },
+    environment: { findUnique: vi.fn() },
     auditLog: { create: vi.fn() },
     user: { findUnique: vi.fn(), upsert: vi.fn() },
     securitySettings: { findUnique: vi.fn() },
@@ -75,7 +75,6 @@ const HEADERS = { authorization: "Bearer good", "x-org-id": ORG_ID };
 
 interface Custom {
   permissions: string[];
-  projectRole?: ProjectRole;
 }
 
 const actAs = (role: OrgRole, custom: Custom | null = null) => {
@@ -86,7 +85,6 @@ const actAs = (role: OrgRole, custom: Custom | null = null) => {
       id: ROLE_ID,
       name: "Custom",
       permissions: custom.permissions,
-      projectRole: custom.projectRole ?? "VIEWER",
       deletedAt: null,
     },
     organization: { id: ORG_ID, personal: false },
@@ -98,7 +96,6 @@ const roleRow = (over: Record<string, unknown> = {}) => ({
   name: "Treasury",
   description: null,
   permissions: ["payments.read"],
-  projectRole: "VIEWER",
   createdAt: new Date("2026-11-01T00:00:00Z"),
   updatedAt: new Date("2026-11-01T00:00:00Z"),
   _count: { memberships: 0 },
@@ -136,8 +133,8 @@ const probe: FastifyPluginCallback = (app, _opts, done) => {
       : reply,
   );
   app.post("/probe/resources", base, async (request, reply) => {
-    const scope = await requireProject(request, reply, "resources.write");
-    return scope ? reply.send({ role: scope.role }) : reply;
+    const scope = await requireScope(request, reply, "resources.write");
+    return scope ? reply.send({ environmentId: scope.environmentId }) : reply;
   });
   done();
 };
@@ -249,29 +246,26 @@ describe("custom roles", () => {
       await instance.close();
     });
 
-    it("applies the custom project role on unrestricted projects only", async () => {
-      actAs("VIEWER", {
-        permissions: ["resources.read"],
-        projectRole: "DEVELOPER",
-      });
-      db.project.findFirst.mockResolvedValue(projectRow());
+    it("lets a custom role write resources in the active environment", async () => {
+      actAs("VIEWER", { permissions: ["resources.write"] });
+      db.environment.findUnique.mockResolvedValue({ id: SANDBOX_ENV_ID });
       const instance = await app();
 
-      const open = await instance.inject({
+      const allowed = await instance.inject({
         method: "POST",
         url: "/probe/resources",
         headers: HEADERS,
       });
-      expect(open.statusCode).toBe(200);
-      expect(open.json()).toEqual({ role: "DEVELOPER" });
+      expect(allowed.statusCode).toBe(200);
+      expect(allowed.json()).toEqual({ environmentId: SANDBOX_ENV_ID });
 
-      db.project.findFirst.mockResolvedValue(projectRow({ restricted: true }));
-      const restricted = await instance.inject({
+      actAs("VIEWER", { permissions: ["resources.read"] });
+      const denied = await instance.inject({
         method: "POST",
         url: "/probe/resources",
         headers: HEADERS,
       });
-      expect(restricted.statusCode).toBe(404);
+      expect(denied.statusCode).toBe(403);
 
       await instance.close();
     });
@@ -281,7 +275,6 @@ describe("custom roles", () => {
         id: ROLE_ID,
         name: "Analyst",
         permissions: ["resources.read", "payments.read", "roles.manage"],
-        projectRole: "VIEWER",
         deletedAt: null,
       };
       db.membership.findFirst
@@ -379,7 +372,6 @@ describe("custom roles", () => {
         payload: {
           name: " Treasury ",
           permissions: ["finance.read", "payments.read", "payments.read"],
-          projectRole: "DEVELOPER",
         },
       });
 
@@ -387,7 +379,6 @@ describe("custom roles", () => {
       expect(db.customRole.create.mock.calls[0][0].data).toMatchObject({
         name: "Treasury",
         permissions: ["finance.read", "payments.read"],
-        projectRole: "DEVELOPER",
         organizationId: ORG_ID,
         createdById: USER_ID,
       });

@@ -6,9 +6,7 @@ import {
   actAs,
   ORG_ID,
   OTHER_ORG_ID,
-  OTHER_PROJECT_ID,
   PRODUCTION_ENV_ID,
-  PROJECT_ID,
   SANDBOX_ENV_ID,
 } from "@/test-support/tenancy";
 
@@ -24,7 +22,7 @@ const {
   tenancy: {
     membership: { findFirst: vi.fn(), create: vi.fn() },
     auditLog: { create: vi.fn() },
-    project: { findFirst: vi.fn() },
+    environment: { findUnique: vi.fn() },
   },
   authenticateRequest: vi.fn(),
   getUser: vi.fn(),
@@ -1070,7 +1068,6 @@ describe("api listing routes", () => {
     expect(res.statusCode).toBe(201);
     expect(apiListing.create.mock.calls[0][0].data).toMatchObject({
       organizationId: ORG_ID,
-      projectId: PROJECT_ID,
       environmentId: SANDBOX_ENV_ID,
       createdById: USER_ID,
     });
@@ -1110,7 +1107,6 @@ describe("api listing routes", () => {
     expect(apiListing.findFirst.mock.calls[0][0].where).toMatchObject({
       id: LISTING_ID,
       organizationId: ORG_ID,
-      projectId: PROJECT_ID,
       environmentId: SANDBOX_ENV_ID,
       deletedAt: null,
     });
@@ -1124,14 +1120,13 @@ describe("api listing routes", () => {
     expect(apiListing.updateMany.mock.calls[0][0].where).toMatchObject({
       id: LISTING_ID,
       organizationId: ORG_ID,
-      projectId: PROJECT_ID,
       environmentId: SANDBOX_ENV_ID,
       deletedAt: null,
     });
 
     await instance.close();
   });
-  describe("projects and environments", () => {
+  describe("environments", () => {
     const listListings = async (headers: Record<string, string> = {}) => {
       const instance = await app();
       const res = await instance.inject({
@@ -1164,16 +1159,8 @@ describe("api listing routes", () => {
 
       expect(res.statusCode).toBe(200);
       expect(apiListing.findMany.mock.calls[0][0].where).toMatchObject({
-        projectId: PROJECT_ID,
         environmentId: PRODUCTION_ENV_ID,
       });
-    });
-
-    it("404s on a foreign project without reading listings", async () => {
-      expect(
-        (await listListings({ "x-project-id": OTHER_PROJECT_ID })).statusCode,
-      ).toBe(404);
-      expect(apiListing.findMany).not.toHaveBeenCalled();
     });
 
     it("lets a viewer read but not create", async () => {
@@ -1222,12 +1209,12 @@ describe("api listing routes", () => {
       await instance.close();
     });
 
-    it("tags the audit entry with the project and environment", async () => {
+    it("tags the audit entry with the environment", async () => {
       await createListing({ name: "Listing" });
 
       expect(
         tenancy.auditLog.create.mock.calls[0][0].data.metadata,
-      ).toMatchObject({ projectId: PROJECT_ID, environment: "SANDBOX" });
+      ).toMatchObject({ environment: "SANDBOX" });
     });
   });
 });

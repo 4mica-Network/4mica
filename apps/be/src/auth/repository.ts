@@ -1,7 +1,7 @@
 import type { AuthIdentity } from "@4mica/auth";
-import { type ProjectRole, prisma } from "@4mica/db";
-import { defaultProjectCreate } from "@utils/default-project";
+import { prisma } from "@4mica/db";
 import { isUniqueViolation } from "@utils/prisma-errors";
+import { environmentsCreate } from "./environment";
 import type { Tenant } from "./tenant";
 
 const USER_FIELDS = {
@@ -76,7 +76,7 @@ export const upsertUser = (
               personal: true,
               handle: username,
               ...(identity.name !== null ? { name: identity.name } : {}),
-              projects: { create: defaultProjectCreate() },
+              environments: environmentsCreate(),
             },
           },
         },
@@ -101,7 +101,6 @@ export const findApiKeyByHash = (hashedKey: string) =>
       agentId: true,
       revokedAt: true,
       expiresAt: true,
-      projectId: true,
       environmentId: true,
       serviceAccountId: true,
       scopes: true,
@@ -114,7 +113,6 @@ export const findApiKeyByHash = (hashedKey: string) =>
           },
         },
       },
-      project: { select: { deletedAt: true, archivedAt: true } },
       environment: { select: { kind: true } },
       serviceAccount: { select: { suspendedAt: true, deletedAt: true } },
       listing: { select: { deletedAt: true } },
@@ -129,7 +127,7 @@ const MEMBERSHIP_SELECT = {
   role: true,
   suspendedAt: true,
   customRole: {
-    select: { id: true, permissions: true, projectRole: true, deletedAt: true },
+    select: { id: true, permissions: true, deletedAt: true },
   },
   organization: { select: { id: true, personal: true } },
 } as const;
@@ -142,7 +140,6 @@ const toTenant = (
     customRole?: {
       id: string;
       permissions: string[];
-      projectRole: ProjectRole;
       deletedAt: Date | null;
     } | null;
     organization: { id: string; personal: boolean };
@@ -157,7 +154,6 @@ const toTenant = (
       ? {
           id: row.customRole.id,
           permissions: row.customRole.permissions,
-          projectRole: row.customRole.projectRole,
         }
       : null,
   suspended: Boolean(row.suspendedAt),
@@ -209,7 +205,7 @@ export const ensurePersonalOrganization = async (
             personal: true,
             handle,
             name: user.name,
-            projects: { create: defaultProjectCreate() },
+            environments: environmentsCreate(),
           },
         },
       },
@@ -267,36 +263,3 @@ export const touchCliSession = async (
     data: { lastUsedAt: new Date(now) },
   });
 };
-
-export const findProjectForMember = (
-  orgId: string,
-  userId: string,
-  projectId: string | undefined,
-) =>
-  prisma.project.findFirst({
-    where: {
-      organizationId: orgId,
-      deletedAt: null,
-      ...(projectId ? { id: projectId } : { isDefault: true }),
-    },
-    select: {
-      id: true,
-      slug: true,
-      isDefault: true,
-      restricted: true,
-      restrictProduction: true,
-      archivedAt: true,
-      members: { where: { userId }, select: { role: true } },
-      environments: { select: { id: true, kind: true } },
-    },
-  });
-
-export const findProjectsForMember = (orgId: string, userId: string) =>
-  prisma.project.findMany({
-    where: { organizationId: orgId },
-    select: {
-      id: true,
-      restricted: true,
-      members: { where: { userId }, select: { role: true } },
-    },
-  });

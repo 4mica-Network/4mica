@@ -12,13 +12,7 @@ import {
 import { initApp } from "@/server";
 import { AUDIT_DOWN, failAuditInTransaction } from "@/test-support/audit";
 import type { SpendDb } from "@/test-support/spend-db";
-import {
-  actAs,
-  ORG_ID,
-  OTHER_ORG_ID,
-  OTHER_PROJECT_ID,
-  PROJECT_ID,
-} from "@/test-support/tenancy";
+import { actAs, ORG_ID, OTHER_ORG_ID } from "@/test-support/tenancy";
 
 const h = vi.hoisted(() => {
   process.env.RATE_LIMIT_ENABLED = "false";
@@ -183,7 +177,6 @@ describe("spending policy CRUD", () => {
     expect(h.db.spendingPolicy.rows[0]).toMatchObject({
       organizationId: ORG_ID,
       createdById: USER_ID,
-      projectId: null,
     });
     expect(actions()).toContain("spending_policy.created");
   });
@@ -211,6 +204,7 @@ describe("spending policy CRUD", () => {
       "allowedRecipients",
       "frozenAt",
       "apiKeyId",
+      "projectId",
     ]) {
       expect(row, field).not.toHaveProperty(field);
       expect(res.json(), field).not.toHaveProperty(field);
@@ -223,7 +217,6 @@ describe("spending policy CRUD", () => {
       spendingPolicy: {
         create: vi.fn(async () => ({
           id: "019fce62-0000-7000-8000-0000000000e9",
-          projectId: null,
         })),
       },
     });
@@ -294,48 +287,10 @@ describe("spending policy CRUD", () => {
     expect(h.db.spendingPolicy.rows).toEqual([]);
   });
 
-  it("404s an agent outside the organization or invisible to the caller", async () => {
-    h.db.agent.seed({
-      id: AGENT_ID,
-      organizationId: OTHER_ORG_ID,
-      projectId: OTHER_PROJECT_ID,
-      project: { restricted: false, members: [] },
-    });
-    expect(
-      (
-        await send(
-          "POST",
-          "/me/spending-policies",
-          valid({ scope: "AGENT", agentId: AGENT_ID }),
-        )
-      ).statusCode,
-    ).toBe(404);
-
-    h.db.agent.rows.length = 0;
+  it("stores an agent policy for the agent", async () => {
     h.db.agent.seed({
       id: AGENT_ID,
       organizationId: ORG_ID,
-      projectId: PROJECT_ID,
-      project: { restricted: true, members: [] },
-    });
-    expect(
-      (
-        await send(
-          "POST",
-          "/me/spending-policies",
-          valid({ scope: "AGENT", agentId: AGENT_ID }),
-        )
-      ).statusCode,
-    ).toBe(404);
-    expect(h.db.spendingPolicy.rows).toEqual([]);
-  });
-
-  it("stores an agent policy with the agent's project", async () => {
-    h.db.agent.seed({
-      id: AGENT_ID,
-      organizationId: ORG_ID,
-      projectId: PROJECT_ID,
-      project: { restricted: false, members: [] },
     });
     const res = await send(
       "POST",
@@ -346,7 +301,6 @@ describe("spending policy CRUD", () => {
     expect(res.json()).toMatchObject({ scope: "AGENT", agentId: AGENT_ID });
     expect(h.db.spendingPolicy.rows[0]).toMatchObject({
       agentId: AGENT_ID,
-      projectId: PROJECT_ID,
     });
   });
 

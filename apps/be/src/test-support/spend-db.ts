@@ -1,13 +1,12 @@
 import { vi } from "vitest";
 import { memoryTable } from "./memory-table";
-import { tenancyMocks, visibilityRows } from "./tenancy";
+import { accessLockRows, tenancyMocks } from "./tenancy";
 
 type Row = Record<string, unknown>;
 
 export const createSpendDb = () => {
   const spendingPolicy = memoryTable<Row>(
     () => ({
-      projectId: null,
       agentId: null,
       network: null,
       assetAddress: null,
@@ -23,7 +22,6 @@ export const createSpendDb = () => {
 
   const financialAlert = memoryTable<Row>(
     () => ({
-      projectId: null,
       policyId: null,
       dedupeKey: null,
       acknowledgedAt: null,
@@ -68,7 +66,7 @@ export const createSpendDb = () => {
     findMany: vi.fn(),
   };
   const organization = { findUnique: vi.fn() };
-  const project = tenancy.project;
+  const environment = tenancy.environment;
   const $executeRaw = vi.fn(async () => 0);
 
   const $queryRaw = vi.fn(
@@ -77,7 +75,7 @@ export const createSpendDb = () => {
         const found = payment.rows.find((row) => row.id === values[0]);
         return found ? [{ state: found.reconciliationState }] : [];
       }
-      return (await visibilityRows(tenancy, strings, values)) ?? [];
+      return (await accessLockRows(tenancy, strings, values)) ?? [];
     },
   );
 
@@ -92,7 +90,7 @@ export const createSpendDb = () => {
     governanceSettings,
     membership,
     auditLog: tenancy.auditLog,
-    project,
+    environment,
     apiKey,
     user,
     organization,
@@ -129,13 +127,13 @@ export const createSpendDb = () => {
     governanceSettings,
     membership,
     auditLog: tenancy.auditLog,
-    project,
+    environment,
     apiKey,
     user,
     organization,
     $executeRaw,
     $queryRaw,
-    tenancy: { membership, auditLog: tenancy.auditLog, project },
+    tenancy: { membership, auditLog: tenancy.auditLog, environment },
     reset: () => {
       for (const table of tables) {
         table.rows.length = 0;

@@ -6,8 +6,7 @@ import {
 import { GuaranteeReceipt } from "@4mica/sdk";
 import { toDisplayAmount } from "@4mica/sdk/app";
 import { requireApiKeyScope } from "@auth/api-key";
-import { effectiveProjectRole } from "@auth/permissions";
-import { requestedEnvironment } from "@auth/project";
+import { requestedEnvironment } from "@auth/environment";
 import { redeemPaymentBenefits } from "@controllers/customers/repository";
 import { MAX_OFFSET } from "@controllers/schema-primitives";
 import {
@@ -28,7 +27,6 @@ import {
   ownsRecipientWallet,
   paymentStats,
   paymentSummary,
-  projectVisibleTo,
   reportPayment,
   resolveReportTargets,
 } from "./repository";
@@ -72,26 +70,6 @@ export const listPaymentsHandler: RouteHandler = async (request, reply) => {
     return invalidBody(reply, [
       { path: "page", message: "is beyond the last page" },
     ]);
-  }
-
-  const { projectId } = parsed.data;
-  if (projectId) {
-    const project = await projectVisibleTo(
-      tenant.orgId,
-      tenant.userId,
-      projectId,
-    );
-    const visible =
-      project &&
-      effectiveProjectRole({
-        orgRole: tenant.role,
-        customProjectRole: tenant.custom?.projectRole ?? null,
-        projectRole: project.members[0]?.role ?? null,
-        restricted: project.restricted,
-      });
-    if (!visible) {
-      return notFound(reply, "project");
-    }
   }
 
   return reply.send(
@@ -308,7 +286,6 @@ export const reportPaymentHandler: RouteHandler = async (request, reply) => {
   const targets = await resolveReportTargets(
     {
       orgId,
-      projectId: key.projectId,
       environmentId: key.environmentId,
     },
     data,
@@ -342,14 +319,10 @@ export const reportPaymentHandler: RouteHandler = async (request, reply) => {
     targets.agentId = key.agentId;
   }
 
-  const outcome = await reportPayment(
-    orgId,
-    key.projectId,
-    data,
-    targets,
-    key.id,
-    { decimals, verified },
-  );
+  const outcome = await reportPayment(orgId, data, targets, key.id, {
+    decimals,
+    verified,
+  });
 
   if (outcome.kind === "conflict") {
     appLogger.warn("Payment report conflicts with an earlier one", {

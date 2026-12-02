@@ -9,7 +9,6 @@ export interface ApiKeyContext {
   id: string;
   prefix: string;
   orgId: string;
-  projectId: string;
   environmentId: string;
   environment: EnvironmentKind;
   serviceAccountId: string | null;
@@ -20,7 +19,7 @@ export interface ApiKeyContext {
 
 export interface ResourceKeyContext {
   orgId: string;
-  projectId: string;
+  environmentId: string;
   environment: EnvironmentKind;
   kind: "listing" | "agent";
   id: string;
@@ -121,16 +120,13 @@ export const authenticateApiKey = async (
         ? "expired"
         : record.organization.deletedAt !== null
           ? "organization_deleted"
-          : record.project.deletedAt !== null ||
-              record.project.archivedAt !== null
-            ? "project_inactive"
-            : record.serviceAccount &&
-                (record.serviceAccount.suspendedAt !== null ||
-                  record.serviceAccount.deletedAt !== null)
-              ? "service_account_inactive"
-              : record.listing?.deletedAt || record.agent?.deletedAt
-                ? "resource_deleted"
-                : ipRefusal(request.ip, record);
+          : record.serviceAccount &&
+              (record.serviceAccount.suspendedAt !== null ||
+                record.serviceAccount.deletedAt !== null)
+            ? "service_account_inactive"
+            : record.listing?.deletedAt || record.agent?.deletedAt
+              ? "resource_deleted"
+              : ipRefusal(request.ip, record);
 
   if (!record || reason) {
     rejected(request, reply, reason ?? "unknown", token);
@@ -141,7 +137,6 @@ export const authenticateApiKey = async (
     id: record.id,
     prefix: record.prefix,
     orgId: record.organizationId,
-    projectId: record.projectId,
     environmentId: record.environmentId,
     environment: record.environment.kind,
     serviceAccountId: record.serviceAccountId,
@@ -174,13 +169,20 @@ export const requireResourceKey = (
     return null;
   }
 
-  const { orgId, projectId, environment, listingId, agentId } = request.apiKey;
+  const { orgId, environmentId, environment, listingId, agentId } =
+    request.apiKey;
 
   if (listingId) {
-    return { orgId, projectId, environment, kind: "listing", id: listingId };
+    return {
+      orgId,
+      environmentId,
+      environment,
+      kind: "listing",
+      id: listingId,
+    };
   }
   if (agentId) {
-    return { orgId, projectId, environment, kind: "agent", id: agentId };
+    return { orgId, environmentId, environment, kind: "agent", id: agentId };
   }
 
   reply.code(403).send({

@@ -18,12 +18,10 @@ type Db = Prisma.TransactionClient;
 
 export interface CustomerScope {
   orgId: string;
-  projectId: string;
 }
 
 const customerWhere = (scope: CustomerScope) => ({
   organizationId: scope.orgId,
-  projectId: scope.projectId,
   deletedAt: null,
 });
 
@@ -232,7 +230,6 @@ const filterFor = (
 ): Prisma.Sql => {
   const clauses: Prisma.Sql[] = [
     Prisma.sql`c.organization_id = ${scope.orgId}`,
-    Prisma.sql`c.project_id = ${scope.projectId}`,
     Prisma.sql`c.deleted_at IS NULL`,
   ];
 
@@ -524,7 +521,6 @@ export const listCustomers = async (
       where: {
         id: { in: pageIds },
         organizationId: orgId,
-        projectId: scope.projectId,
       },
       select: CUSTOMER_SELECT,
     }),
@@ -605,7 +601,6 @@ export const createCustomer = async (
   const row = await prisma.customer.create({
     data: {
       organizationId: orgId,
-      projectId: scope.projectId,
       createdById: userId,
       name: data.name,
       email: data.email ?? null,
@@ -1088,7 +1083,7 @@ export const resolveCustomerForPayer = async (
       type: "WALLET",
       address,
       network: network as never,
-      customer: { deletedAt: null, projectId: scope.projectId },
+      customer: { deletedAt: null },
       AND: [
         { OR: [{ validFrom: null }, { validFrom: { lte: at } }] },
         { OR: [{ validUntil: null }, { validUntil: { gt: at } }] },
@@ -1145,7 +1140,6 @@ export const redeemPaymentBenefits = async (
         where: { id: paymentId },
         select: {
           reqId: true,
-          projectId: true,
           payerAddress: true,
           network: true,
           couponCode: true,
@@ -1163,12 +1157,8 @@ export const redeemPaymentBenefits = async (
         creditDrawn: "0",
       };
 
-      if (!payment.projectId) {
-        return redemption;
-      }
-
       const resolved = await resolveCustomerForPayer(
-        { orgId, projectId: payment.projectId },
+        { orgId },
         payment.network,
         payment.payerAddress,
         payment.createdAt,

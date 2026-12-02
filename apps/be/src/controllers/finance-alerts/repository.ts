@@ -4,19 +4,14 @@ import {
   type Prisma,
   prisma,
 } from "@4mica/db";
+import { lockPermission } from "@auth/access-lock";
 import { can, ROLE_PERMISSIONS } from "@auth/permissions";
-import {
-  lockVisibility,
-  type Visibility,
-  visibleWhere,
-} from "@auth/visibility";
 
 type Db = Pick<Prisma.TransactionClient, "financialAlert">;
 
 export const ALERT_SELECT = {
   id: true,
   organizationId: true,
-  projectId: true,
   kind: true,
   policyId: true,
   title: true,
@@ -32,7 +27,6 @@ export type AlertRow = Prisma.FinancialAlertGetPayload<{
 
 export interface AlertInput {
   orgId: string;
-  projectId?: string | null;
   kind: FinancialAlertKind;
   policyId?: string | null;
   title: string;
@@ -50,7 +44,6 @@ export const raiseAlerts = async (
   return db.financialAlert.createManyAndReturn({
     data: inputs.map((input) => ({
       organizationId: input.orgId,
-      projectId: input.projectId ?? null,
       kind: input.kind,
       policyId: input.policyId ?? null,
       title: input.title.slice(0, 160),
@@ -101,7 +94,6 @@ export const financeRecipients = async (orgId: string) => {
         select: {
           id: true,
           permissions: true,
-          projectRole: true,
           deletedAt: true,
         },
       },
@@ -148,13 +140,10 @@ export interface ListAlertsFilter {
   limit: number;
 }
 
-export const listAlerts = async (
-  scope: Visibility,
-  filter: ListAlertsFilter,
-) => {
+export const listAlerts = async (orgId: string, filter: ListAlertsFilter) => {
   const rows = await prisma.financialAlert.findMany({
     where: {
-      ...visibleWhere(scope),
+      organizationId: orgId,
       ...(filter.acknowledged === undefined
         ? {}
         : { acknowledgedAt: filter.acknowledged ? { not: null } : null }),
@@ -175,14 +164,15 @@ export const listAlerts = async (
 
 export const acknowledgeAlert = async (
   tx: Prisma.TransactionClient,
-  scope: Visibility,
+  scope: { orgId: string; userId: string },
   id: string,
 ): Promise<{ row: AlertRow; acknowledged: boolean } | null> => {
-  const access = await lockVisibility(tx, scope, "finance.manage");
-  if (!access) {
+  if (
+    !(await lockPermission(tx, scope.orgId, scope.userId, "finance.manage"))
+  ) {
     return null;
   }
-  const where = { id, ...visibleWhere(access.visibility) };
+  const where = { id, organizationId: scope.orgId };
   const { count } = await tx.financialAlert.updateMany({
     where: { ...where, acknowledgedAt: null },
     data: { acknowledgedAt: new Date(), acknowledgedById: scope.userId },

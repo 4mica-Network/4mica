@@ -1,11 +1,6 @@
 import { type Prisma, prisma } from "@4mica/db";
-import {
-  can,
-  isWrite,
-  type Permission,
-  type ProjectPermission,
-} from "@auth/permissions";
-import { type ProjectScope, resolveProject } from "@auth/project";
+import { type EnvironmentScope, resolveEnvironment } from "@auth/environment";
+import { can, type Permission } from "@auth/permissions";
 import { enforceAccessPolicy } from "@auth/security";
 import { resolveTenant, type Tenant } from "@auth/tenant";
 import type { MandatoryAuditAction } from "@controllers/audit/classification";
@@ -48,7 +43,6 @@ const recordDenied = (
   orgId: string,
   userId: string,
   permission: string,
-  projectId?: string,
 ) => {
   void Promise.resolve()
     .then(() =>
@@ -56,7 +50,6 @@ const recordDenied = (
         orgId,
         actorUserId: userId,
         action: "authz.denied",
-        ...(projectId ? { targetType: "project", targetId: projectId } : {}),
         metadata: {
           permission,
           method: request.method,
@@ -70,10 +63,23 @@ const recordDenied = (
     });
 };
 
-export const requireTenant = async (
+const deny = (
   request: FastifyRequest,
   reply: FastifyReply,
+  tenant: Tenant,
   permission: Permission,
+) => {
+  recordDenied(request, tenant.orgId, tenant.userId, permission);
+  reply.code(403).send({
+    error: "forbidden",
+    message: "Your role in this organization does not allow that.",
+    permission,
+  });
+};
+
+const resolveAllowedTenant = async (
+  request: FastifyRequest,
+  reply: FastifyReply,
 ): Promise<Tenant | null> => {
   const userId = requireUserId(request, reply);
   if (!userId) {
@@ -90,79 +96,49 @@ export const requireTenant = async (
     return null;
   }
 
-  if (!can(tenant, permission)) {
-    recordDenied(request, tenant.orgId, userId, permission);
+  return tenant;
+};
 
-    reply.code(403).send({
-      error: "forbidden",
-      message: "Your role in this organization does not allow that.",
-      permission,
-    });
+export const requireTenant = async (
+  request: FastifyRequest,
+  reply: FastifyReply,
+  permission: Permission,
+): Promise<Tenant | null> => {
+  const tenant = await resolveAllowedTenant(request, reply);
+  if (!tenant) {
+    return null;
+  }
+
+  if (!can(tenant, permission)) {
+    deny(request, reply, tenant, permission);
     return null;
   }
 
   return tenant;
 };
 
-export const requireProject = async (
+export const requireScope = async (
   request: FastifyRequest,
   reply: FastifyReply,
-  permission: ProjectPermission,
-): Promise<ProjectScope | null> => {
-  const userId = requireUserId(request, reply);
-  if (!userId) {
-    return null;
-  }
-
-  const tenant = await resolveTenant(request, userId);
+  permission: Permission,
+): Promise<EnvironmentScope | null> => {
+  const tenant = await resolveAllowedTenant(request, reply);
   if (!tenant) {
-    notFound(reply, "organization");
     return null;
   }
 
-  if (!(await enforceAccessPolicy(request, reply, tenant))) {
-    return null;
-  }
-
-  const scope = await resolveProject(request, tenant);
+  const scope = await resolveEnvironment(request, tenant);
   if (!scope) {
-    notFound(reply, "project");
+    notFound(reply, "environment");
     return null;
   }
 
-  if (scope.permissions.includes(permission)) {
-    return scope;
-  }
-
-  recordDenied(request, scope.orgId, userId, permission, scope.projectId);
-
-  if (scope.archived && isWrite(permission)) {
-    reply.code(409).send({
-      error: "project_archived",
-      message: "This project is archived. Unarchive it to make changes.",
-    });
+  if (!can(scope, permission)) {
+    deny(request, reply, scope, permission);
     return null;
   }
 
-  if (
-    scope.environment === "PRODUCTION" &&
-    scope.restrictProduction &&
-    isWrite(permission)
-  ) {
-    reply.code(403).send({
-      error: "production_restricted",
-      message: "Only project admins can change production in this project.",
-      permission,
-    });
-    return null;
-  }
-
-  reply.code(403).send({
-    error: "forbidden",
-    message: "Your role in this project does not allow that.",
-    permission,
-  });
-  return null;
+  return scope;
 };
 
 type AuditInput = Omit<AuditEntry, "orgId" | "actorUserId" | "ip">;
@@ -170,6 +146,7 @@ type AuditInput = Omit<AuditEntry, "orgId" | "actorUserId" | "ip">;
 interface AuditActor {
   orgId: string;
   userId: string | null;
+  environment?: EnvironmentScope["environment"];
 }
 
 export type MandatoryAuditInput = AuditInput & {
@@ -180,24 +157,25 @@ type AuditFor<T> =
   | MandatoryAuditInput
   | ((result: T) => MandatoryAuditInput | null);
 
-const projectEntry = <E extends AuditInput>(
-  scope: ProjectScope,
+const withEnvironment = <E extends AuditInput>(
+  actor: AuditActor,
   entry: E,
-): E => ({
-  ...entry,
-  projectId: scope.projectId,
-  metadata: {
-    projectId: scope.projectId,
-    environment: scope.environment,
-    ...(entry.metadata &&
-    typeof entry.metadata === "object" &&
-    !Array.isArray(entry.metadata)
-      ? (entry.metadata as Record<string, unknown>)
-      : entry.metadata === undefined
-        ? {}
-        : { value: entry.metadata }),
-  } as AuditEntry["metadata"],
-});
+): E =>
+  actor.environment
+    ? {
+        ...entry,
+        metadata: {
+          environment: actor.environment,
+          ...(entry.metadata &&
+          typeof entry.metadata === "object" &&
+          !Array.isArray(entry.metadata)
+            ? (entry.metadata as Record<string, unknown>)
+            : entry.metadata === undefined
+              ? {}
+              : { value: entry.metadata }),
+        } as AuditEntry["metadata"],
+      }
+    : entry;
 
 export const withAudit = <T>(
   request: FastifyRequest,
@@ -211,7 +189,7 @@ export const withAudit = <T>(
     const resolved = typeof entry === "function" ? entry(result) : entry;
     if (resolved) {
       await writeAudit(tx, {
-        ...resolved,
+        ...withEnvironment(actor, resolved),
         orgId: actor.orgId,
         actorUserId: actor.userId,
         ip: request.ip,
@@ -226,30 +204,6 @@ export const recordAudit = (
   entry: MandatoryAuditInput,
 ): Promise<void> => withAudit(request, actor, async () => undefined, entry);
 
-export const withProjectAudit = <T>(
-  request: FastifyRequest,
-  scope: ProjectScope,
-  mutation: (tx: Prisma.TransactionClient) => Promise<T>,
-  entry: AuditFor<T>,
-  options?: { isolationLevel?: Prisma.TransactionIsolationLevel },
-): Promise<T> =>
-  withAudit(
-    request,
-    scope,
-    mutation,
-    (result) => {
-      const resolved = typeof entry === "function" ? entry(result) : entry;
-      return resolved ? projectEntry(scope, resolved) : null;
-    },
-    options,
-  );
-
-export const auditProject = (
-  request: FastifyRequest,
-  scope: ProjectScope,
-  entry: AuditInput,
-) => audit(request, scope, projectEntry(scope, entry));
-
 export const audit = async (
   request: FastifyRequest,
   actor: AuditActor,
@@ -257,7 +211,7 @@ export const audit = async (
 ): Promise<void> => {
   try {
     await writeAudit(prisma, {
-      ...entry,
+      ...withEnvironment(actor, entry),
       orgId: actor.orgId,
       actorUserId: actor.userId,
       ip: request.ip,

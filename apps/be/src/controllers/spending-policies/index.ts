@@ -1,5 +1,3 @@
-import type { ProjectRole } from "@4mica/db";
-import { effectiveProjectRole } from "@auth/permissions";
 import type { Tenant } from "@auth/tenant";
 import { MAX_OFFSET } from "@controllers/schema-primitives";
 import {
@@ -32,21 +30,6 @@ import {
 const idOf = (request: FastifyRequest): string =>
   (request.params as { id: string }).id;
 
-const visibleTo = (
-  tenant: Tenant,
-  project: {
-    restricted: boolean;
-    members: { role: ProjectRole }[];
-  } | null,
-): boolean =>
-  project !== null &&
-  effectiveProjectRole({
-    orgRole: tenant.role,
-    customProjectRole: tenant.custom?.projectRole ?? null,
-    projectRole: project.members[0]?.role ?? null,
-    restricted: project.restricted,
-  }) !== null;
-
 const respond = async (
   reply: FastifyReply,
   tenant: Tenant,
@@ -75,9 +58,7 @@ const loadPolicy = async (
 
 const nullable = <T>(value: T | null | undefined): T | null => value ?? null;
 
-type Target =
-  | { ok: true; projectId: string | null; agentId: string | null }
-  | { ok: false };
+type Target = { ok: true; agentId: string | null } | { ok: false };
 
 const resolveTarget = async (
   reply: FastifyReply,
@@ -101,19 +82,15 @@ const resolveTarget = async (
       ]);
       return { ok: false };
     }
-    return { ok: true, projectId: null, agentId: null };
+    return { ok: true, agentId: null };
   }
 
-  const agent = await findAgentTarget(
-    tenant.orgId,
-    tenant.userId,
-    data.agentId as string,
-  );
-  if (!agent || !visibleTo(tenant, agent.project)) {
+  const agent = await findAgentTarget(tenant.orgId, data.agentId as string);
+  if (!agent) {
     notFound(reply, "agent");
     return { ok: false };
   }
-  return { ok: true, projectId: agent.projectId, agentId: agent.id };
+  return { ok: true, agentId: agent.id };
 };
 
 export const listSpendingPoliciesHandler: RouteHandler = async (
@@ -188,7 +165,6 @@ export const createSpendingPolicyHandler: RouteHandler = async (
   const values = {
     name: data.name,
     scope: data.scope,
-    projectId: target.projectId,
     agentId: target.agentId,
     network: data.network,
     assetAddress: nullable(data.assetAddress),
@@ -213,7 +189,6 @@ export const createSpendingPolicyHandler: RouteHandler = async (
       ),
     (created) => ({
       action: "spending_policy.created",
-      projectId: created.projectId,
       targetType: "spending_policy",
       targetId: created.id,
       metadata: values,
@@ -264,7 +239,6 @@ export const updateSpendingPolicyHandler: RouteHandler = async (
     (policy) =>
       policy && {
         action: "spending_policy.updated",
-        projectId: policy.projectId,
         targetType: "spending_policy",
         targetId: policy.id,
         metadata: { changes },
@@ -295,7 +269,6 @@ export const deleteSpendingPolicyHandler: RouteHandler = async (
       found
         ? {
             action: "spending_policy.deleted",
-            projectId: row.projectId,
             targetType: "spending_policy",
             targetId: row.id,
             metadata: { name: row.name },

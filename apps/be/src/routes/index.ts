@@ -17,7 +17,6 @@ import { healthRoutes } from "./health";
 import { meRoutes } from "./me";
 import { organizationRoutes } from "./organizations";
 import { paymentRoutes } from "./payments";
-import { projectRoutes } from "./projects";
 import { resourceKeyRoutes } from "./resource-keys";
 import { roleRoutes } from "./roles";
 import { SCIM_PREFIX, scimRoutes } from "./scim";
@@ -42,7 +41,6 @@ export const routes: RouteRegistration[] = [
   { plugin: healthRoutes },
   { plugin: meRoutes },
   { plugin: organizationRoutes },
-  { plugin: projectRoutes },
   { plugin: verificationRoutes },
   { plugin: developerRoutes },
   { plugin: bannerRoutes },
@@ -92,7 +90,6 @@ export {
   meRoutes,
   organizationRoutes,
   paymentRoutes,
-  projectRoutes,
   resourceKeyRoutes,
   roleRoutes,
   scimGroupRoutes,

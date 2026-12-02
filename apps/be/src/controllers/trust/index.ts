@@ -1,13 +1,13 @@
-import type { ProjectPermission } from "@auth/permissions";
-import type { ProjectScope } from "@auth/project";
+import type { EnvironmentScope } from "@auth/environment";
+import type { Permission } from "@auth/permissions";
 import { MAX_OFFSET } from "@controllers/schema-primitives";
 import {
-  auditProject,
+  audit,
   invalidBody,
   notFound,
   parseBody,
-  requireProject,
-  withProjectAudit,
+  requireScope,
+  withAudit,
 } from "@controllers/shared";
 import type { RouteHandler } from "fastify";
 import {
@@ -45,16 +45,16 @@ const what = (kind: ResourceKind) =>
 const withOwnedResource =
   (
     kind: ResourceKind,
-    permission: ProjectPermission,
+    permission: Permission,
     run: (
       id: string,
       request: Parameters<RouteHandler>[0],
       reply: Parameters<RouteHandler>[1],
-      scope: ProjectScope,
+      scope: EnvironmentScope,
     ) => Promise<unknown>,
   ): RouteHandler =>
   async (request, reply) => {
-    const scope = await requireProject(request, reply, permission);
+    const scope = await requireScope(request, reply, permission);
     if (!scope) {
       return reply;
     }
@@ -86,7 +86,7 @@ export const upsertPolicyHandler = (kind: ResourceKind): RouteHandler =>
         return invalidBody(reply, parsed.issues);
       }
 
-      const policy = await withProjectAudit(
+      const policy = await withAudit(
         request,
         scope,
         (tx) => upsertPolicy(kind, id, parsed.data, tx),
@@ -141,7 +141,7 @@ export const replyToReviewHandler = (kind: ResourceKind): RouteHandler =>
       }
 
       const updated = await replyToReview(review.id, parsed.data.reply);
-      await auditProject(request, scope, {
+      await audit(request, scope, {
         action: "review.replied",
         targetType: "review",
         targetId: review.id,
@@ -190,7 +190,7 @@ export const updateReportHandler = (kind: ResourceKind): RouteHandler =>
         parsed.data.status,
         parsed.data.resolutionNote,
       );
-      await auditProject(request, scope, {
+      await audit(request, scope, {
         action: "report.updated",
         targetType: "report",
         targetId: report.id,

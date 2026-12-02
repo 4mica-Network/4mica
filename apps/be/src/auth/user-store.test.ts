@@ -123,7 +123,7 @@ describe("loadUser", () => {
     expect(upsert.mock.calls[0][0].update).not.toHaveProperty("name");
   });
 
-  it("creates a personal organization with a default project in both environments", async () => {
+  it("creates a personal organization with both environments", async () => {
     await loadUser(IDENTITY);
 
     const organization = createArg(0).memberships.create.organization.create;
@@ -131,14 +131,8 @@ describe("loadUser", () => {
     expect(organization).toMatchObject({
       personal: true,
       handle: createArg(0).username,
-      projects: {
-        create: {
-          slug: "default",
-          isDefault: true,
-          environments: {
-            create: [{ kind: "SANDBOX" }, { kind: "PRODUCTION" }],
-          },
-        },
+      environments: {
+        create: [{ kind: "SANDBOX" }, { kind: "PRODUCTION" }],
       },
     });
   });

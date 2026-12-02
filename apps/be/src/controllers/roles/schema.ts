@@ -2,8 +2,6 @@ import { OWNER_ONLY_PERMISSIONS, PERMISSIONS } from "@auth/permissions";
 import { singleLine } from "@controllers/schema-primitives";
 import * as v from "valibot";
 
-export const PROJECT_ROLES = ["ADMIN", "DEVELOPER", "VIEWER"] as const;
-
 export const GOVERNED_PERMISSIONS = [
   "members.manage",
   "finance.manage",
@@ -39,13 +37,10 @@ const permissions = v.pipe(
   v.transform((values) => [...new Set(values)].sort()),
 );
 
-const projectRole = v.picklist(PROJECT_ROLES);
-
 export const CreateRoleSchema = v.object({
   name,
   description: v.optional(description, null),
   permissions,
-  projectRole: v.optional(projectRole, "VIEWER"),
 });
 
 export const UpdateRoleSchema = v.pipe(
@@ -53,7 +48,6 @@ export const UpdateRoleSchema = v.pipe(
     name: v.optional(name),
     description: v.optional(description),
     permissions: v.optional(permissions),
-    projectRole: v.optional(projectRole),
   }),
   v.check(
     (value) => Object.values(value).some((entry) => entry !== undefined),

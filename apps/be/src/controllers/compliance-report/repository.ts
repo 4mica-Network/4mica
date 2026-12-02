@@ -6,7 +6,6 @@ export const complianceSnapshot = async (orgId: string, now: Date) => {
     organization,
     memberships,
     customRoles,
-    projects,
     apiKeys,
     cliSessions,
     scimTokens,
@@ -36,23 +35,7 @@ export const complianceSnapshot = async (orgId: string, now: Date) => {
         id: true,
         name: true,
         permissions: true,
-        projectRole: true,
         _count: { select: { memberships: true } },
-      },
-    }),
-    prisma.project.findMany({
-      where: {
-        organizationId: orgId,
-        deletedAt: null,
-        OR: [{ restricted: true }, { restrictProduction: true }],
-      },
-      orderBy: { name: "asc" },
-      select: {
-        id: true,
-        name: true,
-        slug: true,
-        restricted: true,
-        restrictProduction: true,
       },
     }),
     prisma.apiKey.findMany({
@@ -60,7 +43,6 @@ export const complianceSnapshot = async (orgId: string, now: Date) => {
         organizationId: orgId,
         revokedAt: null,
         OR: [{ expiresAt: null }, { expiresAt: { gt: now } }],
-        project: { deletedAt: null },
       },
       orderBy: { createdAt: "asc" },
       select: {
@@ -112,7 +94,6 @@ export const complianceSnapshot = async (orgId: string, now: Date) => {
     organization,
     memberships,
     customRoles,
-    projects,
     apiKeys,
     cliSessions,
     scimTokens,

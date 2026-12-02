@@ -16,8 +16,6 @@ import {
   actAs,
   ORG_ID,
   OTHER_ORG_ID,
-  OTHER_PROJECT_ID,
-  PROJECT_ID,
   SANDBOX_ENV_ID,
 } from "@/test-support/tenancy";
 
@@ -41,7 +39,7 @@ const {
   tenancy: {
     membership: { findFirst: vi.fn(), create: vi.fn() },
     auditLog: { create: vi.fn() },
-    project: { findFirst: vi.fn() },
+    environment: { findUnique: vi.fn() },
   },
   getSupportedTokens: vi.fn(),
   redeemPaymentBenefits: vi.fn(),
@@ -153,10 +151,8 @@ const KEY_AUTH = { authorization: `Bearer ${API_KEY}` };
 const storedKey = (over: Record<string, unknown> = {}) => ({
   id: "key_1",
   organizationId: OWNER_ID,
-  projectId: PROJECT_ID,
   environmentId: SANDBOX_ENV_ID,
   environment: { kind: "SANDBOX" },
-  project: { deletedAt: null, archivedAt: null },
   serviceAccountId: null,
   serviceAccount: null,
   scopes: ["PAYMENTS_WRITE", "CUSTOMERS_READ", "RESOURCE_READ"],
@@ -403,45 +399,6 @@ describe("payment routes", () => {
         expect(res.statusCode, url).toBe(404);
       }
       expect(wallet.findMany).not.toHaveBeenCalled();
-
-      await instance.close();
-    });
-
-    it("narrows the list to one project's payments", async () => {
-      const instance = await app();
-
-      const res = await instance.inject({
-        method: "GET",
-        url: `/me/payments?projectId=${PROJECT_ID}`,
-        headers: AUTH,
-      });
-
-      expect(res.statusCode).toBe(200);
-      expect(payment.findMany.mock.calls[0][0].where.projectId).toBe(
-        PROJECT_ID,
-      );
-
-      await instance.close();
-    });
-
-    it("404s a project filter the caller cannot see", async () => {
-      const instance = await app();
-
-      const foreign = await instance.inject({
-        method: "GET",
-        url: `/me/payments?projectId=${OTHER_PROJECT_ID}`,
-        headers: AUTH,
-      });
-      expect(foreign.statusCode).toBe(404);
-
-      actAs(tenancy, "DEVELOPER", ORG_ID, { restricted: true });
-      const restricted = await instance.inject({
-        method: "GET",
-        url: `/me/payments?projectId=${PROJECT_ID}`,
-        headers: AUTH,
-      });
-      expect(restricted.statusCode).toBe(404);
-      expect(payment.findMany).not.toHaveBeenCalled();
 
       await instance.close();
     });
@@ -1329,7 +1286,6 @@ describe("payment routes", () => {
 
       expect(apiListing.findFirst.mock.calls[0][0].where).toMatchObject({
         organizationId: OWNER_ID,
-        projectId: PROJECT_ID,
         environmentId: SANDBOX_ENV_ID,
         slug: "credit-limits",
         deletedAt: null,
@@ -1416,7 +1372,7 @@ describe("payment routes", () => {
       await instance.close();
     });
 
-    it("tags the payment with the key's project", async () => {
+    it("records the payment under the key's organization", async () => {
       const instance = await app();
 
       const res = await instance.inject({
@@ -1429,7 +1385,6 @@ describe("payment routes", () => {
       expect(res.statusCode).toBe(201);
       expect(payment.create.mock.calls[0][0].data).toMatchObject({
         organizationId: OWNER_ID,
-        projectId: PROJECT_ID,
       });
 
       await instance.close();

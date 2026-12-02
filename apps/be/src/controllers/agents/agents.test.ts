@@ -6,9 +6,7 @@ import {
   actAs,
   ORG_ID,
   OTHER_ORG_ID,
-  OTHER_PROJECT_ID,
   PRODUCTION_ENV_ID,
-  PROJECT_ID,
   SANDBOX_ENV_ID,
 } from "@/test-support/tenancy";
 
@@ -24,7 +22,7 @@ const {
   tenancy: {
     membership: { findFirst: vi.fn(), create: vi.fn() },
     auditLog: { create: vi.fn() },
-    project: { findFirst: vi.fn() },
+    environment: { findUnique: vi.fn() },
   },
   authenticateRequest: vi.fn(),
   getUser: vi.fn(),
@@ -732,7 +730,6 @@ describe("agent routes", () => {
     await instance.inject({ method: "GET", url: "/me/agents", headers: AUTH });
     expect(agent.findMany.mock.calls[0][0].where).toMatchObject({
       organizationId: ORG_ID,
-      projectId: PROJECT_ID,
       environmentId: SANDBOX_ENV_ID,
       deletedAt: null,
     });
@@ -745,7 +742,6 @@ describe("agent routes", () => {
     expect(agent.findFirst.mock.calls[0][0].where).toMatchObject({
       id: AGENT_ID,
       organizationId: ORG_ID,
-      projectId: PROJECT_ID,
       environmentId: SANDBOX_ENV_ID,
       deletedAt: null,
     });
@@ -815,7 +811,6 @@ describe("agent routes", () => {
     expect(res.statusCode).toBe(201);
     expect(agent.create.mock.calls[0][0].data).toMatchObject({
       organizationId: ORG_ID,
-      projectId: PROJECT_ID,
       environmentId: SANDBOX_ENV_ID,
       createdById: USER_ID,
     });
@@ -829,7 +824,7 @@ describe("agent routes", () => {
     await instance.close();
   });
 
-  describe("projects and environments", () => {
+  describe("environments", () => {
     const listAgents = async (headers: Record<string, string> = {}) => {
       const instance = await app();
       const res = await instance.inject({
@@ -862,43 +857,15 @@ describe("agent routes", () => {
 
       expect(res.statusCode).toBe(200);
       expect(agent.findMany.mock.calls[0][0].where).toMatchObject({
-        projectId: PROJECT_ID,
         environmentId: PRODUCTION_ENV_ID,
       });
     });
 
-    it("404s on an unknown environment or project without reading agents", async () => {
+    it("404s on an unknown environment without reading agents", async () => {
       expect(
         (await listAgents({ "x-environment": "staging" })).statusCode,
       ).toBe(404);
-      expect(
-        (await listAgents({ "x-project-id": OTHER_PROJECT_ID })).statusCode,
-      ).toBe(404);
-      expect((await listAgents({ "x-project-id": "nope" })).statusCode).toBe(
-        404,
-      );
       expect(agent.findMany).not.toHaveBeenCalled();
-    });
-
-    it("hides a restricted project from a developer who is not on it", async () => {
-      actAs(tenancy, "DEVELOPER", ORG_ID, { restricted: true });
-
-      expect((await listAgents()).statusCode).toBe(404);
-      expect(agent.findMany).not.toHaveBeenCalled();
-    });
-
-    it("opens a restricted project to its members", async () => {
-      actAs(tenancy, "VIEWER", ORG_ID, {
-        restricted: true,
-        memberRole: "DEVELOPER",
-      });
-
-      const res = await createAgent({
-        name: "Atlas",
-        network: "BASE_SEPOLIA",
-      });
-
-      expect(res.statusCode).toBe(201);
     });
 
     it("lets a viewer read but not create", async () => {
@@ -912,33 +879,6 @@ describe("agent routes", () => {
         permission: "resources.write",
       });
       expect(agent.create).not.toHaveBeenCalled();
-    });
-
-    it("keeps production to project admins when the project says so", async () => {
-      actAs(tenancy, "DEVELOPER", ORG_ID, { restrictProduction: true });
-
-      const res = await createAgent(
-        { name: "Atlas", network: "BASE" },
-        { "x-environment": "production" },
-      );
-      expect(res.statusCode).toBe(403);
-      expect(res.json().error).toBe("production_restricted");
-
-      const sandbox = await createAgent({
-        name: "Atlas",
-        network: "BASE_SEPOLIA",
-      });
-      expect(sandbox.statusCode).toBe(201);
-    });
-
-    it("refuses changes to an archived project", async () => {
-      actAs(tenancy, "OWNER", ORG_ID, { archived: true });
-
-      const res = await createAgent({ name: "Atlas", network: "BASE_SEPOLIA" });
-
-      expect(res.statusCode).toBe(409);
-      expect(res.json().error).toBe("project_archived");
-      expect((await listAgents()).statusCode).toBe(200);
     });
 
     it("refuses a mainnet agent in sandbox and a testnet agent in production", async () => {
@@ -956,12 +896,12 @@ describe("agent routes", () => {
       expect(agent.create).not.toHaveBeenCalled();
     });
 
-    it("tags the audit entry with the project and environment", async () => {
+    it("tags the audit entry with the environment", async () => {
       await createAgent({ name: "Atlas", network: "BASE_SEPOLIA" });
 
       expect(
         tenancy.auditLog.create.mock.calls[0][0].data.metadata,
-      ).toMatchObject({ projectId: PROJECT_ID, environment: "SANDBOX" });
+      ).toMatchObject({ environment: "SANDBOX" });
     });
   });
 

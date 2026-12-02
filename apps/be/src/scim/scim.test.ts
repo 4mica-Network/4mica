@@ -1,6 +1,6 @@
 import { clearUserCache } from "@auth/user-store";
-import { projectRoutes } from "@routes/projects";
 import { SCIM_PREFIX, scimRoutes } from "@routes/scim";
+import { walletRoutes } from "@routes/wallets";
 import { clearClerkUserCache, getClerkUser } from "@services/clerk-users";
 import { hashSecret } from "@utils/secrets";
 import {
@@ -62,7 +62,7 @@ let clerkSeq = 0;
 beforeAll(async () => {
   app = await initApp([
     { plugin: scimRoutes, prefix: SCIM_PREFIX },
-    { plugin: projectRoutes },
+    { plugin: walletRoutes },
   ]);
 });
 
@@ -929,16 +929,6 @@ describe("deprovisioning", () => {
       userId: ada.id,
       role: "DEVELOPER",
     });
-    const [projectA, projectB] = db.seed(
-      "project",
-      { organizationId: orgA.id, name: "A" },
-      { organizationId: orgB.id, name: "B" },
-    ) as [Row, Row];
-    db.seed(
-      "projectMembership",
-      { projectId: projectA.id, userId: ada.id },
-      { projectId: projectB.id, userId: ada.id },
-    );
     db.seed(
       "cliSession",
       { userId: ada.id, organizationId: orgA.id, name: "bound to A" },
@@ -950,7 +940,7 @@ describe("deprovisioning", () => {
       displayName: "Engineering",
     }) as [Row];
     db.seed("scimGroupMember", { groupId: groupA.id, userId: ada.id });
-    return { ada, projectA, projectB };
+    return { ada };
   };
 
   const sessions = () =>
@@ -958,22 +948,19 @@ describe("deprovisioning", () => {
       db.rows("cliSession").map((row) => [row.name, row.revokedAt !== null]),
     );
 
-  it("removes the membership, project access, org-bound CLI sessions and managed Clerk sessions", async () => {
+  it("removes the membership, org-bound CLI sessions and managed Clerk sessions", async () => {
     db.seed("organizationDomain", {
       organizationId: orgA.id,
       domain: "acme.com",
       verifiedAt: new Date(),
     });
-    const { ada, projectB } = seedFootprint();
+    const { ada } = seedFootprint();
 
     const res = await scim("DELETE", `/Users/${ada.id}`);
 
     expect(res.statusCode).toBe(204);
     expect(membershipOf(orgA.id, ada.id)).toBeUndefined();
     expect(membershipOf(orgB.id, ada.id)).toBeDefined();
-    expect(db.rows("projectMembership")).toEqual([
-      expect.objectContaining({ projectId: projectB.id }),
-    ]);
     expect(sessions()).toEqual({
       "bound to A": true,
       "bound to B": false,
@@ -1027,28 +1014,28 @@ describe("deprovisioning", () => {
       name: "laptop",
       kind: "DEVICE",
       hashedToken: hashSecret(token),
-      scopes: ["account:read"],
+      scopes: ["account:read", "wallets:read"],
       mfaVerified: false,
       lastUsedAt: null,
       expiresAt: new Date(Date.now() + 86_400_000),
       createdAt: new Date(),
     });
-    const projectsIn = (orgId: unknown) =>
+    const walletsIn = (orgId: unknown) =>
       app.inject({
         method: "GET",
-        url: "/me/projects",
+        url: "/me/wallets",
         headers: {
           authorization: `Bearer ${token}`,
           "x-org-id": String(orgId),
         },
       });
 
-    expect((await projectsIn(orgA.id)).statusCode).toBe(200);
+    expect((await walletsIn(orgA.id)).statusCode).toBe(200);
 
     await scim("DELETE", `/Users/${ada.id}`);
 
-    expect((await projectsIn(orgA.id)).statusCode).toBe(404);
-    expect((await projectsIn(orgB.id)).statusCode).toBe(200);
+    expect((await walletsIn(orgA.id)).statusCode).toBe(404);
+    expect((await walletsIn(orgB.id)).statusCode).toBe(200);
   });
 
   it("keeps group memberships on deactivation so reactivation restores the role", async () => {

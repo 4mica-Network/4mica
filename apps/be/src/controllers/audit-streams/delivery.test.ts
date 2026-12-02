@@ -39,7 +39,6 @@ const NOW = new Date("2026-11-27T12:00:00Z");
 const event = toAuditEvent({
   id: "019fce62-0000-7000-8000-000000000e01",
   organizationId: STREAM.organizationId,
-  projectId: null,
   actorUserId: null,
   actorApiKeyId: null,
   action: "member.joined",

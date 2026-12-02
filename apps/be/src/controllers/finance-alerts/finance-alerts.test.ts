@@ -16,8 +16,6 @@ import {
   membershipRow,
   ORG_ID,
   OTHER_ORG_ID,
-  OTHER_PROJECT_ID,
-  PROJECT_ID,
 } from "@/test-support/tenancy";
 import { notifyFinance } from "./notify";
 import { raiseAlerts } from "./repository";
@@ -205,7 +203,6 @@ describe("notifyFinance", () => {
         customRole: {
           id: "role-1",
           permissions: ["finance.manage"],
-          projectRole: "VIEWER",
           deletedAt: null,
         },
         user: {
@@ -220,7 +217,6 @@ describe("notifyFinance", () => {
         customRole: {
           id: "role-2",
           permissions: ["payments.read"],
-          projectRole: "VIEWER",
           deletedAt: null,
         },
         user: {
@@ -257,55 +253,6 @@ describe("notifyFinance", () => {
 });
 
 describe("alert routes", () => {
-  it("hides alerts of restricted projects the caller cannot see, in the query and its pages", async () => {
-    h.db.project.findMany.mockResolvedValue([
-      { id: PROJECT_ID, restricted: false, members: [] },
-      { id: OTHER_PROJECT_ID, restricted: true, members: [] },
-    ]);
-    h.db.financialAlert.seed(
-      ...["a", "b", "c", "d"].map((title, index) => ({
-        id: `019fce62-0000-7000-8000-000000000b0${index}`,
-        organizationId: ORG_ID,
-        projectId: [null, PROJECT_ID, OTHER_PROJECT_ID, OTHER_PROJECT_ID][
-          index
-        ],
-        kind: "BUDGET_THRESHOLD",
-        title,
-        detail: {},
-      })),
-    );
-    const titles = async (query = "") => {
-      const res = await app.inject({
-        method: "GET",
-        url: `/me/finance/alerts${query}`,
-        headers: AUTH,
-      });
-      expect(res.statusCode).toBe(200);
-      return res.json() as {
-        items: { title: string }[];
-        nextCursor: string | null;
-      };
-    };
-
-    expect((await titles()).items.map((a) => a.title).sort()).toEqual([
-      "a",
-      "b",
-    ]);
-    const page = await titles("?limit=2");
-    expect(page.items).toHaveLength(2);
-    expect(page.nextCursor).toBeNull();
-
-    h.db.project.findMany.mockResolvedValue([
-      { id: PROJECT_ID, restricted: false, members: [] },
-      { id: OTHER_PROJECT_ID, restricted: true, members: [{ role: "VIEWER" }] },
-    ]);
-    expect((await titles()).items).toHaveLength(4);
-
-    actAs(h.db.tenancy, "OWNER");
-    expect((await titles()).items).toHaveLength(4);
-    expect(h.db.project.findMany).not.toHaveBeenCalled();
-  });
-
   it("lists the org's alerts newest first with filters", async () => {
     h.db.financialAlert.seed(
       {
@@ -393,7 +340,7 @@ describe("alert routes", () => {
     expect(h.db.financialAlert.rows[1]?.acknowledgedAt).toBeNull();
   });
 
-  describe("acknowledging in restricted projects", () => {
+  describe("acknowledging", () => {
     const ack = (id: unknown) =>
       app.inject({
         method: "POST",
@@ -401,23 +348,14 @@ describe("alert routes", () => {
         headers: AUTH,
       });
 
-    const restricted = (memberRole: "VIEWER" | null = null) => {
-      h.db.tenancy.project.findMany?.mockResolvedValue([
-        { id: PROJECT_ID, restricted: false, members: [] },
-        {
-          id: OTHER_PROJECT_ID,
-          restricted: true,
-          members: memberRole ? [{ role: memberRole }] : [],
-        },
-      ]);
-      const [hidden] = h.db.financialAlert.seed({
+    const seedAlert = () => {
+      const [alert] = h.db.financialAlert.seed({
         organizationId: ORG_ID,
-        projectId: OTHER_PROJECT_ID,
-        kind: "POLICY_DENIAL",
-        title: "restricted title",
-        detail: { lines: ["restricted detail"] },
+        kind: "BUDGET_THRESHOLD",
+        title: "Budget title",
+        detail: { lines: ["Budget detail"] },
       });
-      return hidden;
+      return alert;
     };
 
     const acknowledgedAudits = () =>
@@ -427,45 +365,31 @@ describe("alert routes", () => {
           "finance_alert.acknowledged",
       );
 
-    it("404s a finance member outside the project without acknowledging or disclosing", async () => {
+    it("404s a custom role that lost finance.manage without acknowledging", async () => {
       actAs(h.db.tenancy, "FINANCE");
-      const hidden = restricted();
-
-      const res = await ack(hidden?.id);
-
-      expect(res.statusCode).toBe(404);
-      expect(res.body).not.toContain("restricted");
-      expect(h.db.financialAlert.rows[0]?.acknowledgedAt).toBeNull();
-      expect(h.db.financialAlert.rows[0]?.acknowledgedById ?? null).toBeNull();
-      expect(acknowledgedAudits()).toEqual([]);
-    });
-
-    it("404s a custom role with finance.manage outside the project", async () => {
-      actAs(h.db.tenancy, "FINANCE");
+      const alert = seedAlert();
       h.db.tenancy.membership.findFirst.mockResolvedValue({
         ...membershipRow("DEVELOPER"),
         customRole: {
           id: "019fce62-0000-7000-8000-0000000000c1",
-          permissions: ["finance.read", "finance.manage"],
-          projectRole: "VIEWER",
+          permissions: ["finance.read"],
           deletedAt: null,
         },
       });
-      const hidden = restricted();
 
-      const res = await ack(hidden?.id);
+      const res = await ack(alert?.id);
 
-      expect(res.statusCode).toBe(404);
+      expect(res.statusCode).toBe(403);
       expect(h.db.financialAlert.rows[0]?.acknowledgedAt).toBeNull();
       expect(acknowledgedAudits()).toEqual([]);
     });
 
-    it("acknowledges for a project member and audits only the first acknowledgement", async () => {
+    it("acknowledges for a finance member and audits only the first acknowledgement", async () => {
       actAs(h.db.tenancy, "FINANCE");
-      const visible = restricted("VIEWER");
+      const alert = seedAlert();
 
-      const first = await ack(visible?.id);
-      const second = await ack(visible?.id);
+      const first = await ack(alert?.id);
+      const second = await ack(alert?.id);
 
       expect(first.statusCode).toBe(200);
       expect(second.statusCode).toBe(200);
@@ -474,8 +398,7 @@ describe("alert routes", () => {
       expect(acknowledgedAudits()[0]?.[0]).toMatchObject({
         data: {
           action: "finance_alert.acknowledged",
-          targetId: visible?.id,
-          projectId: OTHER_PROJECT_ID,
+          targetId: alert?.id,
         },
       });
     });

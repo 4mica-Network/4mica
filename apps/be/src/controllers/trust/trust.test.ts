@@ -6,9 +6,7 @@ import {
   actAs,
   ORG_ID,
   OTHER_ORG_ID,
-  OTHER_PROJECT_ID,
   PRODUCTION_ENV_ID,
-  PROJECT_ID,
   SANDBOX_ENV_ID,
 } from "@/test-support/tenancy";
 
@@ -28,7 +26,7 @@ const {
   tenancy: {
     membership: { findFirst: vi.fn(), create: vi.fn() },
     auditLog: { create: vi.fn() },
-    project: { findFirst: vi.fn() },
+    environment: { findUnique: vi.fn() },
   },
   authenticateRequest: vi.fn(),
   getUser: vi.fn(),
@@ -166,7 +164,6 @@ describe("ownership", () => {
         where: {
           id: LISTING_ID,
           organizationId: ORG_ID,
-          projectId: PROJECT_ID,
           environmentId: SANDBOX_ENV_ID,
           deletedAt: null,
         },
@@ -200,19 +197,18 @@ describe("ownership", () => {
     });
 
     expect(apiListing.findFirst.mock.calls[0][0].where).toMatchObject({
-      projectId: PROJECT_ID,
       environmentId: PRODUCTION_ENV_ID,
     });
     await instance.close();
   });
 
-  it("404s and probes nothing for a project the caller cannot see", async () => {
+  it("404s and probes nothing for an unknown environment", async () => {
     const instance = await app();
 
     const response = await instance.inject({
       method: "GET",
       url: `/me/api-listings/${LISTING_ID}/policy`,
-      headers: { ...AUTH, "x-project-id": OTHER_PROJECT_ID },
+      headers: { ...AUTH, "x-environment": "staging" },
     });
 
     expect(response.statusCode).toBe(404);
@@ -626,7 +622,6 @@ describe("agents share the same surface", () => {
         where: {
           id: "agent-1",
           organizationId: ORG_ID,
-          projectId: PROJECT_ID,
           environmentId: SANDBOX_ENV_ID,
           deletedAt: null,
         },

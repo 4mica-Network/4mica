@@ -298,15 +298,8 @@ export const buildReport = (
         id: role.id,
         name: role.name,
         permissions: role.permissions,
-        projectRole: role.projectRole,
         members: role._count.memberships,
       })),
-      restrictedProjects: snapshot.projects
-        .filter((project) => project.restricted)
-        .map(({ id, name, slug }) => ({ id, name, slug })),
-      productionRestrictedProjects: snapshot.projects
-        .filter((project) => project.restrictProduction)
-        .map(({ id, name, slug }) => ({ id, name, slug })),
     },
     credentials: {
       apiKeys,

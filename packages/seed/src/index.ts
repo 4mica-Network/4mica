@@ -480,14 +480,6 @@ const DEV_INVITATION = {
   token: "4mica-labs-dev-invitation",
 } as const;
 
-const RESEARCH_PROJECT = {
-  slug: "research",
-  name: "Research",
-  description: "Experiments the wider team should not see yet.",
-  restricted: true,
-  viewer: 0,
-} as const;
-
 const SERVICE_ACCOUNT = {
   name: "Payments reporter",
   description: "Reports settled payments from the billing worker.",
@@ -504,72 +496,32 @@ const SERVICE_ACCOUNT_SECRET = `${SERVICE_ACCOUNT_KEY.namespace}_${SERVICE_ACCOU
 
 type EnvironmentKind = "SANDBOX" | "PRODUCTION";
 
-interface SeededProject {
-  id: string;
-  environments: Record<EnvironmentKind, string>;
-}
+type SeededEnvironments = Record<EnvironmentKind, string>;
 
 const environmentFor = (network: string | null): EnvironmentKind =>
   network === "BASE" ? "PRODUCTION" : "SANDBOX";
 
-const scopeFor = (project: SeededProject, network: string | null) => ({
-  projectId: project.id,
-  environmentId: project.environments[environmentFor(network)],
+const scopeFor = (
+  environments: SeededEnvironments,
+  network: string | null,
+) => ({
+  environmentId: environments[environmentFor(network)],
 });
 
-const ensureProject = async (
+const ensureEnvironments = async (
   organizationId: string,
-  fields: {
-    slug: string;
-    name: string;
-    description?: string | null;
-    isDefault: boolean;
-    restricted?: boolean;
-  },
-): Promise<SeededProject> => {
-  const data = {
-    name: fields.name,
-    ...(fields.description !== undefined
-      ? { description: fields.description }
-      : {}),
-    isDefault: fields.isDefault,
-    restricted: fields.restricted ?? false,
-    archivedAt: null,
-    deletedAt: null,
-  };
-
-  const project = await prisma.project.upsert({
-    where: { organizationId_slug: { organizationId, slug: fields.slug } },
-    update: data,
-    create: { organizationId, slug: fields.slug, ...data },
-    select: { id: true },
-  });
-
-  const environments = {} as Record<EnvironmentKind, string>;
+): Promise<SeededEnvironments> => {
+  const environments = {} as SeededEnvironments;
   for (const kind of ["SANDBOX", "PRODUCTION"] as const) {
     const row = await prisma.environment.upsert({
-      where: { projectId_kind: { projectId: project.id, kind } },
+      where: { organizationId_kind: { organizationId, kind } },
       update: {},
-      create: { projectId: project.id, kind },
+      create: { organizationId, kind },
       select: { id: true },
     });
     environments[kind] = row.id;
   }
-
-  return { id: project.id, environments };
-};
-
-const ensureDefaultProject = async (organizationId: string) => {
-  const existing = await prisma.project.findFirst({
-    where: { organizationId, isDefault: true, deletedAt: null },
-    select: { slug: true, name: true },
-  });
-
-  return ensureProject(organizationId, {
-    slug: existing?.slug ?? "default",
-    name: existing?.name ?? "Default",
-    isDefault: true,
-  });
+  return environments;
 };
 
 const sha256Hex = (value: string): string =>
@@ -582,7 +534,7 @@ const ensurePersonalOrganization = async (user: {
   username: string;
   name: string;
   avatarUrl: string | null;
-}): Promise<{ id: string; project: SeededProject }> => {
+}): Promise<{ id: string; environments: SeededEnvironments }> => {
   const fields = {
     handle: user.username,
     name: user.name,
@@ -625,7 +577,7 @@ const ensurePersonalOrganization = async (user: {
     data: { defaultOrganizationId: org.id },
   });
 
-  return { id: org.id, project: await ensureDefaultProject(org.id) };
+  return { id: org.id, environments: await ensureEnvironments(org.id) };
 };
 
 const seed = async (): Promise<void> => {
@@ -733,7 +685,7 @@ const seed = async (): Promise<void> => {
   for (const agent of AGENTS) {
     const fields = {
       organizationId: org.id,
-      ...scopeFor(org.project, agent.network),
+      ...scopeFor(org.environments, agent.network),
       slug: agent.slug,
       name: agent.name,
       headline: agent.headline,
@@ -795,7 +747,7 @@ const seed = async (): Promise<void> => {
       visibility: listing.visibility,
       publishedAt: new Date(),
       network: listing.network,
-      ...scopeFor(org.project, listing.network),
+      ...scopeFor(org.environments, listing.network),
       walletId: requireWalletId(
         listing.payToAddress,
         listing.network,
@@ -855,12 +807,12 @@ const seed = async (): Promise<void> => {
 
   const listingRow = await prisma.apiListing.findFirst({
     where: { organizationId: org.id, slug: API_LISTINGS[0].slug },
-    select: { id: true, projectId: true },
+    select: { id: true },
   });
 
   const agentRow = await prisma.agent.findFirst({
     where: { organizationId: org.id, slug: AGENTS[0].slug },
-    select: { id: true, projectId: true },
+    select: { id: true },
   });
 
   await prisma.payment.deleteMany({
@@ -882,9 +834,6 @@ const seed = async (): Promise<void> => {
     await prisma.payment.create({
       data: {
         organizationId: org.id,
-        projectId: incoming
-          ? (listingRow?.projectId ?? null)
-          : (agentRow?.projectId ?? null),
         listingId: incoming ? (listingRow?.id ?? null) : null,
         payerAddress: incoming ? CUSTOMER_ADDRESS : ATLAS_PAYER,
         recipientAddress: incoming ? TREASURY : CUSTOMER_ADDRESS,
@@ -1074,7 +1023,6 @@ const seed = async (): Promise<void> => {
       dailyLimit: entry.dailyLimit,
       monthlyLimit: entry.monthlyLimit,
       limitCurrency: entry.limitCurrency,
-      projectId: org.project.id,
       deletedAt: null,
     };
 
@@ -1138,27 +1086,7 @@ const seed = async (): Promise<void> => {
     });
   }
 
-  const teamProject = await ensureDefaultProject(team.id);
-  const research = await ensureProject(team.id, {
-    slug: RESEARCH_PROJECT.slug,
-    name: RESEARCH_PROJECT.name,
-    description: RESEARCH_PROJECT.description,
-    isDefault: false,
-    restricted: RESEARCH_PROJECT.restricted,
-  });
-
-  const researchViewerId = reviewers[RESEARCH_PROJECT.viewer].id;
-  await prisma.projectMembership.upsert({
-    where: {
-      projectId_userId: { projectId: research.id, userId: researchViewerId },
-    },
-    update: { role: "VIEWER" },
-    create: {
-      projectId: research.id,
-      userId: researchViewerId,
-      role: "VIEWER",
-    },
-  });
+  const teamEnvironments = await ensureEnvironments(team.id);
 
   await prisma.apiListing.deleteMany({
     where: {
@@ -1215,7 +1143,7 @@ const seed = async (): Promise<void> => {
       visibility: listing.visibility,
       publishedAt: new Date(),
       network: listing.network,
-      ...scopeFor(teamProject, listing.network),
+      ...scopeFor(teamEnvironments, listing.network),
       walletId: teamWallet.id,
       payToAddress: listing.payToAddress,
       assetAddress: listing.assetAddress,
@@ -1258,14 +1186,13 @@ const seed = async (): Promise<void> => {
 
   const serviceAccountFields = {
     organizationId: org.id,
-    projectId: org.project.id,
     description: SERVICE_ACCOUNT.description,
     suspendedAt: null,
     deletedAt: null,
   };
 
   const existingServiceAccount = await prisma.serviceAccount.findFirst({
-    where: { projectId: org.project.id, name: SERVICE_ACCOUNT.name },
+    where: { organizationId: org.id, name: SERVICE_ACCOUNT.name },
     select: { id: true },
   });
 
@@ -1286,8 +1213,7 @@ const seed = async (): Promise<void> => {
 
   const serviceAccountKeyFields = {
     organizationId: org.id,
-    projectId: org.project.id,
-    environmentId: org.project.environments.SANDBOX,
+    environmentId: org.environments.SANDBOX,
     serviceAccountId: serviceAccount.id,
     scopes: [...SERVICE_ACCOUNT_KEY.scopes],
     name: SERVICE_ACCOUNT_KEY.name,
@@ -1373,7 +1299,6 @@ const seed = async (): Promise<void> => {
     update: {
       description: TEAM_ENTERPRISE.customRole.description,
       permissions: [...TEAM_ENTERPRISE.customRole.permissions],
-      projectRole: "VIEWER",
       deletedAt: null,
     },
     create: {
@@ -1381,7 +1306,6 @@ const seed = async (): Promise<void> => {
       name: TEAM_ENTERPRISE.customRole.name,
       description: TEAM_ENTERPRISE.customRole.description,
       permissions: [...TEAM_ENTERPRISE.customRole.permissions],
-      projectRole: "VIEWER",
       createdById: owner.id,
     },
   });
@@ -1443,7 +1367,6 @@ const seed = async (): Promise<void> => {
   const budgetPercent = BUDGET_POLICY.alertThresholds[0];
   const budgetAlertKey = `budget:${budget.id}:monthly:${period}:${budgetPercent}`;
   const budgetAlertFields = {
-    projectId: null,
     kind: "BUDGET_THRESHOLD" as const,
     policyId: budget.id,
     title: `${BUDGET_POLICY.name} reached ${budgetPercent}% this month`,
@@ -1489,7 +1412,7 @@ const seed = async (): Promise<void> => {
     `${count} ${noun}${count === 1 ? "" : "s"}`;
 
   console.info(
-    `[@4mica/seed] upserted profile @${PROFILE.username}, team @${TEAM.handle} (${plural(TEAM_LISTINGS.length, "api listing")}, invitation token "${DEV_INVITATION.token}", restricted project "${RESEARCH_PROJECT.slug}"), service account "${SERVICE_ACCOUNT.name}" (sandbox key "${SERVICE_ACCOUNT_SECRET}"), finance member @${FINANCE_MEMBER.username} in @${TEAM.handle}, spending policies "${GUARDRAIL_POLICY.name}" and "${BUDGET_POLICY.name}" with a budget alert, ${plural(AGENTS.length, "agent")}, ${plural(WALLETS.length, "wallet")}, ${plural(API_LISTINGS.length, "api listing")} ${plural(BANNERS.length, "banner")}, ${plural(PAYMENTS.length, "payment")} and ${plural(CUSTOMERS.length, "customer")} (${agents} agent rows, ${wallets} wallet rows, ${listings} listing rows, ${banners} banner rows, ${payments} payment rows, ${customers} customer rows total).`,
+    `[@4mica/seed] upserted profile @${PROFILE.username}, team @${TEAM.handle} (${plural(TEAM_LISTINGS.length, "api listing")}, invitation token "${DEV_INVITATION.token}"), service account "${SERVICE_ACCOUNT.name}" (sandbox key "${SERVICE_ACCOUNT_SECRET}"), finance member @${FINANCE_MEMBER.username} in @${TEAM.handle}, spending policies "${GUARDRAIL_POLICY.name}" and "${BUDGET_POLICY.name}" with a budget alert, ${plural(AGENTS.length, "agent")}, ${plural(WALLETS.length, "wallet")}, ${plural(API_LISTINGS.length, "api listing")} ${plural(BANNERS.length, "banner")}, ${plural(PAYMENTS.length, "payment")} and ${plural(CUSTOMERS.length, "customer")} (${agents} agent rows, ${wallets} wallet rows, ${listings} listing rows, ${banners} banner rows, ${payments} payment rows, ${customers} customer rows total).`,
   );
 };
 

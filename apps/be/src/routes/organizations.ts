@@ -169,7 +169,6 @@ const auditLogFilters = {
   actorApiKeyId: { type: "string", maxLength: 64 },
   targetType: { type: "string", maxLength: 64 },
   targetId: { type: "string", maxLength: 64 },
-  projectId: { type: "string", maxLength: 64 },
   q: { type: "string", maxLength: 100 },
 } as const;
 
@@ -183,7 +182,6 @@ const auditLogListSchema = {
         properties: {
           id: str,
           action: str,
-          projectId: nullableStr,
           targetType: nullableStr,
           targetId: nullableStr,
           metadata: {},

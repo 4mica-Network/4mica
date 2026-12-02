@@ -154,7 +154,7 @@ export const createAgent = async (
   userId: string,
   data: Omit<
     Prisma.AgentUncheckedCreateInput,
-    "organizationId" | "projectId" | "environmentId" | "createdById"
+    "organizationId" | "environmentId" | "createdById"
   >,
 ): Promise<AgentRow> => {
   const row = await prisma.agent.create({

@@ -104,7 +104,6 @@ const AuditLogFilterEntries = {
   actorApiKeyId: auditId,
   targetType: auditText(64),
   targetId: auditText(64),
-  projectId: auditId,
   q: auditText(100),
 };
 

@@ -27,7 +27,6 @@ const { authenticateRequest, getUserList, $transaction, db } = vi.hoisted(
         organization: model(),
         membership: model(),
         customRole: model(),
-        project: model(),
         apiKey: model(),
         cliSession: model(),
         scimToken: model(),
@@ -90,7 +89,6 @@ const snapshot = (over: Partial<ComplianceSnapshot> = {}): ComplianceSnapshot =>
     organization: { id: ORG_ID, name: "Acme", handle: "acme", personal: false },
     memberships: [member("c1", "OWNER"), member("c2", "OWNER")],
     customRoles: [],
-    projects: [],
     apiKeys: [key()],
     cliSessions: 2,
     scimTokens: 1,
@@ -294,7 +292,6 @@ describe("compliance report routes", () => {
       member("c2", "ADMIN"),
     ]);
     db.customRole.findMany.mockResolvedValue([]);
-    db.project.findMany.mockResolvedValue([]);
     db.apiKey.findMany.mockResolvedValue([key({ name: "=cmd|calc" })]);
     db.cliSession.count.mockResolvedValue(0);
     db.scimToken.count.mockResolvedValue(0);

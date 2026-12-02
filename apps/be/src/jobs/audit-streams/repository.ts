@@ -54,7 +54,6 @@ export const pendingEvents = (stream: DueStream): Promise<AuditEventRow[]> =>
     select: {
       id: true,
       organizationId: true,
-      projectId: true,
       actorUserId: true,
       actorApiKeyId: true,
       action: true,

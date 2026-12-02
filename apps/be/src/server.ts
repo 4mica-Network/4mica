@@ -158,10 +158,6 @@ export const initApp = async (
             description: "Organizations, members, invitations and audit log",
           },
           {
-            name: "projects",
-            description: "Projects, their environments and members",
-          },
-          {
             name: "compliance",
             description: "KYB details, beneficial owners and review",
           },
@@ -169,7 +165,7 @@ export const initApp = async (
           { name: "developer", description: "API keys and webhooks" },
           {
             name: "service-accounts",
-            description: "Non-human identities a project mints keys for",
+            description: "Non-human identities that hold API keys",
           },
           {
             name: "banners",

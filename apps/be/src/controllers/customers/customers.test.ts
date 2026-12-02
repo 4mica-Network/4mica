@@ -7,8 +7,6 @@ import {
   actAs,
   ORG_ID,
   OTHER_ORG_ID,
-  OTHER_PROJECT_ID,
-  PROJECT_ID,
   SANDBOX_ENV_ID,
 } from "@/test-support/tenancy";
 
@@ -31,7 +29,7 @@ const {
   tenancy: {
     membership: { findFirst: vi.fn(), create: vi.fn() },
     auditLog: { create: vi.fn() },
-    project: { findFirst: vi.fn() },
+    environment: { findUnique: vi.fn() },
   },
   authenticateRequest: vi.fn(),
   getUser: vi.fn(),
@@ -189,10 +187,8 @@ const KEY_AUTH = { authorization: `Bearer ${API_KEY}` };
 const storedKey = (over: Record<string, unknown> = {}) => ({
   id: "key_1",
   organizationId: ORG_ID,
-  projectId: PROJECT_ID,
   environmentId: SANDBOX_ENV_ID,
   environment: { kind: "SANDBOX" },
-  project: { deletedAt: null, archivedAt: null },
   serviceAccountId: null,
   serviceAccount: null,
   scopes: ["PAYMENTS_WRITE", "CUSTOMERS_READ", "RESOURCE_READ"],
@@ -739,31 +735,7 @@ describe("customer routes", () => {
       await instance.close();
     });
 
-    it("404s a project the caller cannot see without reading customers", async () => {
-      const instance = await app();
-
-      for (const [method, url] of [
-        ["GET", "/me/customers"],
-        ["GET", `/me/customers/${CUSTOMER_ID}`],
-        ["POST", `/me/customers/${CUSTOMER_ID}/credit`],
-      ] as const) {
-        const response = await instance.inject({
-          method,
-          url,
-          headers: { ...AUTH, "x-project-id": OTHER_PROJECT_ID },
-          payload: { kind: "PROMOTIONAL", amount: "5" },
-        });
-        expect(response.statusCode, `${method} ${url}`).toBe(404);
-      }
-
-      expect(queryRaw).not.toHaveBeenCalled();
-      expect(customer.findFirst).not.toHaveBeenCalled();
-      expect(customerCreditEntry.create).not.toHaveBeenCalled();
-
-      await instance.close();
-    });
-
-    it("scopes customers to the active project, not the environment", async () => {
+    it("scopes customers to the organization, not the environment", async () => {
       const instance = await app();
 
       await instance.inject({
@@ -775,7 +747,6 @@ describe("customer routes", () => {
       expect(where).toMatchObject({
         id: CUSTOMER_ID,
         organizationId: ORG_ID,
-        projectId: PROJECT_ID,
       });
       expect(where).not.toHaveProperty("environmentId");
 
@@ -785,13 +756,13 @@ describe("customer routes", () => {
         headers: AUTH,
       });
       expect(JSON.stringify(rawCall("rank_total"))).toContain(
-        "c.project_id = ",
+        "c.organization_id = ",
       );
 
       await instance.close();
     });
 
-    it("writes the project and creator on a new customer", async () => {
+    it("writes the organization and creator on a new customer", async () => {
       const instance = await app();
 
       await instance.inject({
@@ -803,12 +774,11 @@ describe("customer routes", () => {
 
       expect(customer.create.mock.calls[0][0].data).toMatchObject({
         organizationId: ORG_ID,
-        projectId: PROJECT_ID,
         createdById: USER_ID,
       });
       expect(
         tenancy.auditLog.create.mock.calls[0][0].data.metadata,
-      ).toMatchObject({ projectId: PROJECT_ID, environment: "SANDBOX" });
+      ).toMatchObject({ environment: "SANDBOX" });
 
       await instance.close();
     });
@@ -857,7 +827,7 @@ describe("customer routes", () => {
       await instance.close();
     });
 
-    it("checks a coupon's or identity's customer is in the active project", async () => {
+    it("checks a coupon's or identity's customer is in the organization", async () => {
       customer.findFirst.mockResolvedValue(null);
       const instance = await app();
 
@@ -885,7 +855,7 @@ describe("customer routes", () => {
       }
 
       expect(customer.findFirst.mock.calls[0][0].where).toMatchObject({
-        projectId: PROJECT_ID,
+        organizationId: ORG_ID,
       });
       expect(customerCoupon.updateMany).not.toHaveBeenCalled();
       expect(customerCoupon.deleteMany).not.toHaveBeenCalled();
@@ -2518,7 +2488,7 @@ describe("customer routes", () => {
       await instance.close();
     });
 
-    it("only resolves customers of the key's project", async () => {
+    it("only resolves live customers of the key's organization", async () => {
       customerPaymentIdentity.findFirst.mockResolvedValue(null);
 
       const instance = await app();
@@ -2526,7 +2496,7 @@ describe("customer routes", () => {
 
       expect(
         customerPaymentIdentity.findFirst.mock.calls[0][0].where.customer,
-      ).toEqual({ deletedAt: null, projectId: PROJECT_ID });
+      ).toEqual({ deletedAt: null });
 
       await instance.close();
     });

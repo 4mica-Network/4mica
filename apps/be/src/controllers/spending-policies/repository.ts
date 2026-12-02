@@ -12,7 +12,6 @@ export const POLICY_SELECT = {
   id: true,
   name: true,
   scope: true,
-  projectId: true,
   agentId: true,
   network: true,
   assetAddress: true,
@@ -157,17 +156,8 @@ export const deletePolicy = async (
   return count > 0;
 };
 
-const visibility = (userId: string) => ({
-  restricted: true,
-  members: { where: { userId }, select: { role: true } },
-});
-
-export const findAgentTarget = (orgId: string, userId: string, id: string) =>
+export const findAgentTarget = (orgId: string, id: string) =>
   prisma.agent.findFirst({
     where: { id, organizationId: orgId, deletedAt: null },
-    select: {
-      id: true,
-      projectId: true,
-      project: { select: visibility(userId) },
-    },
+    select: { id: true },
   });

@@ -44,7 +44,6 @@ enum HttpMethod {
 
 model Agent {
   id             String           @id @default(uuid(7))
-  projectId      String?          @map("project_id")
   environmentId  String?          @map("environment_id")
   organizationId String?          @map("organization_id")
   createdById    String?          @map("created_by_id")
@@ -78,7 +77,6 @@ model Agent {
   deletedAt   DateTime? @map("deleted_at")
 
   organization Organization? @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  project      Project?      @relation(fields: [projectId], references: [id], onDelete: Restrict)
   environment  Environment?  @relation(fields: [environmentId], references: [id], onDelete: Restrict)
 
   createdBy        User?            @relation("AgentCreator", fields: [createdById], references: [id], onDelete: SetNull)
@@ -96,7 +94,7 @@ model Agent {
   @@unique([organizationId, slug])
   @@index([status])
   @@index([organizationId, visibility])
-  @@index([projectId, environmentId])
+  @@index([organizationId, environmentId])
   @@map("agents")
 }
 
@@ -209,12 +207,6 @@ enum FinancialAlertKind {
   BUDGET_THRESHOLD
 }
 
-enum ProjectRole {
-  ADMIN
-  DEVELOPER
-  VIEWER
-}
-
 enum EnvironmentKind {
   SANDBOX
   PRODUCTION
@@ -254,7 +246,7 @@ model Organization {
   beneficialOwners      BeneficialOwner[]
   wallets               Wallet[]
   supportRequests       SupportRequest[]
-  projects              Project[]
+  environments          Environment[]
   serviceAccounts       ServiceAccount[]
   spendingPolicies      SpendingPolicy[]
   spendUsageCounters    SpendUsageCounter[]
@@ -273,75 +265,25 @@ model Organization {
   @@map("organizations")
 }
 
-model Project {
-  id                 String    @id @default(uuid(7))
-  organizationId     String    @map("organization_id")
-  slug               String    @db.VarChar(64)
-  name               String    @db.VarChar(120)
-  description        String?   @db.VarChar(280)
-  isDefault          Boolean   @default(false) @map("is_default")
-  restricted         Boolean   @default(false)
-  restrictProduction Boolean   @default(false) @map("restrict_production")
-  archivedAt         DateTime? @map("archived_at")
-  deletedAt          DateTime? @map("deleted_at")
-  createdById        String?   @map("created_by_id")
-  createdAt          DateTime  @default(now()) @map("created_at")
-  updatedAt          DateTime  @updatedAt @map("updated_at")
-
-  organization     Organization        @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  createdBy        User?               @relation("ProjectCreator", fields: [createdById], references: [id], onDelete: SetNull)
-  environments     Environment[]
-  members          ProjectMembership[]
-  serviceAccounts  ServiceAccount[]
-  agents           Agent[]
-  apiListings      ApiListing[]
-  apiKeys          ApiKey[]
-  webhooks         Webhook[]
-  customers        Customer[]
-  payments         Payment[]
-  spendingPolicies SpendingPolicy[]
-
-  @@unique([organizationId, slug])
-  @@index([organizationId])
-  @@map("projects")
-}
-
 model Environment {
-  id        String          @id @default(uuid(7))
-  projectId String          @map("project_id")
-  kind      EnvironmentKind
-  createdAt DateTime        @default(now()) @map("created_at")
+  id             String          @id @default(uuid(7))
+  organizationId String          @map("organization_id")
+  kind           EnvironmentKind
+  createdAt      DateTime        @default(now()) @map("created_at")
 
-  project     Project      @relation(fields: [projectId], references: [id], onDelete: Cascade)
-  agents      Agent[]
-  apiListings ApiListing[]
-  apiKeys     ApiKey[]
-  webhooks    Webhook[]
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  agents       Agent[]
+  apiListings  ApiListing[]
+  apiKeys      ApiKey[]
+  webhooks     Webhook[]
 
-  @@unique([projectId, kind])
+  @@unique([organizationId, kind])
   @@map("environments")
-}
-
-model ProjectMembership {
-  id        String      @id @default(uuid(7))
-  projectId String      @map("project_id")
-  userId    String      @map("user_id")
-  role      ProjectRole @default(DEVELOPER)
-  createdAt DateTime    @default(now()) @map("created_at")
-  updatedAt DateTime    @updatedAt @map("updated_at")
-
-  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
-  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
-
-  @@unique([projectId, userId])
-  @@index([userId])
-  @@map("project_memberships")
 }
 
 model ServiceAccount {
   id             String    @id @default(uuid(7))
   organizationId String    @map("organization_id")
-  projectId      String    @map("project_id")
   name           String    @db.VarChar(120)
   description    String?   @db.VarChar(280)
   suspendedAt    DateTime? @map("suspended_at")
@@ -351,11 +293,10 @@ model ServiceAccount {
   updatedAt      DateTime  @updatedAt @map("updated_at")
 
   organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  project      Project      @relation(fields: [projectId], references: [id], onDelete: Cascade)
   createdBy    User?        @relation("ServiceAccountCreator", fields: [createdById], references: [id], onDelete: SetNull)
   apiKeys      ApiKey[]
 
-  @@index([projectId, createdAt(sort: Desc)])
+  @@index([organizationId, createdAt(sort: Desc)])
   @@map("service_accounts")
 }
 
@@ -364,7 +305,6 @@ model SpendingPolicy {
   organizationId  String              @map("organization_id")
   name            String              @db.VarChar(120)
   scope           SpendingPolicyScope
-  projectId       String?             @map("project_id")
   agentId         String?             @map("agent_id")
   network         PaymentNetwork?
   assetAddress    String?             @map("asset_address") @db.VarChar(42)
@@ -378,13 +318,11 @@ model SpendingPolicy {
   deletedAt       DateTime?           @map("deleted_at")
 
   organization Organization     @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  project      Project?         @relation(fields: [projectId], references: [id], onDelete: Cascade)
   agent        Agent?           @relation(fields: [agentId], references: [id], onDelete: Cascade)
   createdBy    User?            @relation("SpendingPolicyCreator", fields: [createdById], references: [id], onDelete: SetNull)
   alerts       FinancialAlert[]
 
   @@index([organizationId, scope])
-  @@index([projectId])
   @@index([agentId])
   @@map("spending_policies")
 }
@@ -448,7 +386,6 @@ model GovernanceSettings {
 model FinancialAlert {
   id               String             @id @default(uuid(7))
   organizationId   String             @map("organization_id")
-  projectId        String?            @map("project_id")
   kind             FinancialAlertKind
   policyId         String?            @map("policy_id")
   title            String             @db.VarChar(160)
@@ -529,16 +466,15 @@ model SecuritySettings {
 }
 
 model CustomRole {
-  id             String      @id @default(uuid(7))
-  organizationId String      @map("organization_id")
-  name           String      @db.VarChar(64)
-  description    String?     @db.VarChar(280)
+  id             String    @id @default(uuid(7))
+  organizationId String    @map("organization_id")
+  name           String    @db.VarChar(64)
+  description    String?   @db.VarChar(280)
   permissions    String[]
-  projectRole    ProjectRole @default(VIEWER) @map("project_role")
-  createdById    String?     @map("created_by_id")
-  createdAt      DateTime    @default(now()) @map("created_at")
-  updatedAt      DateTime    @updatedAt @map("updated_at")
-  deletedAt      DateTime?   @map("deleted_at")
+  createdById    String?   @map("created_by_id")
+  createdAt      DateTime  @default(now()) @map("created_at")
+  updatedAt      DateTime  @updatedAt @map("updated_at")
+  deletedAt      DateTime? @map("deleted_at")
 
   organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   createdBy    User?        @relation("CustomRoleCreator", fields: [createdById], references: [id], onDelete: SetNull)
@@ -675,7 +611,6 @@ model Invitation {
 model AuditLog {
   id             String   @id @default(uuid(7))
   organizationId String   @map("organization_id")
-  projectId      String?  @map("project_id")
   actorUserId    String?  @map("actor_user_id")
   actorApiKeyId  String?  @map("actor_api_key_id")
   action         String   @db.VarChar(64)
@@ -690,7 +625,6 @@ model AuditLog {
 
   @@index([organizationId, createdAt(sort: Desc)])
   @@index([organizationId, action, createdAt(sort: Desc)])
-  @@index([organizationId, projectId, createdAt(sort: Desc)])
   @@map("audit_logs")
 }
 
@@ -778,9 +712,7 @@ model User {
   createdWallets                 Wallet[]                 @relation("WalletCreator")
   createdCustomers               Customer[]               @relation("CustomerCreator")
   createdSupportRequests         SupportRequest[]         @relation("SupportRequestCreator")
-  createdProjects                Project[]                @relation("ProjectCreator")
   createdServiceAccounts         ServiceAccount[]         @relation("ServiceAccountCreator")
-  projectMemberships             ProjectMembership[]
   createdSpendingPolicies        SpendingPolicy[]         @relation("SpendingPolicyCreator")
   createdDomains                 OrganizationDomain[]     @relation("OrganizationDomainCreator")
   createdSsoConnections          SsoConnection[]          @relation("SsoConnectionCreator")
@@ -871,7 +803,6 @@ model OnboardingEmailSend {
 
 model ApiKey {
   id               String        @id @default(uuid(7))
-  projectId        String        @map("project_id")
   environmentId    String        @map("environment_id")
   serviceAccountId String?       @map("service_account_id")
   ipAllowlist      String[]      @default([]) @map("ip_allowlist")
@@ -891,7 +822,6 @@ model ApiKey {
   updatedAt        DateTime      @updatedAt @map("updated_at")
 
   organization   Organization    @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  project        Project         @relation(fields: [projectId], references: [id], onDelete: Restrict)
   environment    Environment     @relation(fields: [environmentId], references: [id], onDelete: Restrict)
   serviceAccount ServiceAccount? @relation(fields: [serviceAccountId], references: [id], onDelete: Cascade)
 
@@ -903,14 +833,13 @@ model ApiKey {
   @@index([organizationId])
   @@index([listingId])
   @@index([agentId])
-  @@index([projectId, environmentId])
+  @@index([organizationId, environmentId])
   @@index([serviceAccountId])
   @@map("api_keys")
 }
 
 model ApiListing {
   id             String           @id @default(uuid(7))
-  projectId      String           @map("project_id")
   environmentId  String           @map("environment_id")
   organizationId String           @map("organization_id")
   createdById    String?          @map("created_by_id")
@@ -949,7 +878,6 @@ model ApiListing {
   deletedAt DateTime? @map("deleted_at")
 
   organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  project      Project      @relation(fields: [projectId], references: [id], onDelete: Restrict)
   environment  Environment  @relation(fields: [environmentId], references: [id], onDelete: Restrict)
 
   createdBy User?           @relation("ApiListingCreator", fields: [createdById], references: [id], onDelete: SetNull)
@@ -963,7 +891,7 @@ model ApiListing {
 
   @@unique([organizationId, slug])
   @@index([organizationId, visibility])
-  @@index([projectId, environmentId])
+  @@index([organizationId, environmentId])
   @@map("api_listings")
 }
 
@@ -997,7 +925,6 @@ enum ReconciliationState {
  */
 model Payment {
   id             String  @id @default(uuid(7))
-  projectId      String? @map("project_id")
   apiKeyId       String? @map("api_key_id")
   organizationId String  @map("organization_id")
 
@@ -1040,7 +967,6 @@ model Payment {
   reconciledAt        DateTime?           @map("reconciled_at")
 
   organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  project      Project?     @relation(fields: [projectId], references: [id], onDelete: SetNull)
   apiKey       ApiKey?      @relation(fields: [apiKeyId], references: [id], onDelete: SetNull)
   listing      ApiListing?  @relation(fields: [listingId], references: [id], onDelete: SetNull)
   agent        Agent?       @relation(fields: [agentId], references: [id], onDelete: SetNull)
@@ -1050,7 +976,6 @@ model Payment {
   @@index([payerAddress, createdAt(sort: Desc)])
   @@index([payerAddress, reqId])
   @@index([recipientAddress, createdAt(sort: Desc)])
-  @@index([projectId, createdAt(sort: Desc)])
   @@index([apiKeyId, createdAt(sort: Desc)])
   @@index([reconciliationState, reconcileAfter])
   @@map("payments")
@@ -1107,7 +1032,6 @@ enum CustomerIdentitySource {
 
 model Customer {
   id                String          @id @default(uuid(7))
-  projectId         String          @map("project_id")
   organizationId    String          @map("organization_id")
   createdById       String?         @map("created_by_id")
   name              String          @db.VarChar(120)
@@ -1138,7 +1062,6 @@ model Customer {
   updatedAt     DateTime                  @updatedAt @map("updated_at")
   deletedAt     DateTime?                 @map("deleted_at")
   organization  Organization              @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  project       Project                   @relation(fields: [projectId], references: [id], onDelete: Restrict)
   createdBy     User?                     @relation("CustomerCreator", fields: [createdById], references: [id], onDelete: SetNull)
   identities    CustomerPaymentIdentity[]
   coupons       CustomerCoupon[]
@@ -1146,7 +1069,6 @@ model Customer {
 
   @@index([organizationId, createdAt(sort: Desc)])
   @@index([organizationId, status])
-  @@index([projectId, createdAt(sort: Desc)])
   @@map("customers")
 }
 
@@ -1224,7 +1146,6 @@ model CustomerPaymentIdentity {
 
 model Webhook {
   id                 String        @id @default(uuid(7))
-  projectId          String        @map("project_id")
   environmentId      String        @map("environment_id")
   organizationId     String        @map("organization_id")
   createdById        String?       @map("created_by_id")
@@ -1240,12 +1161,11 @@ model Webhook {
   createdAt          DateTime      @default(now()) @map("created_at")
   updatedAt          DateTime      @updatedAt @map("updated_at")
   organization       Organization  @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  project            Project       @relation(fields: [projectId], references: [id], onDelete: Restrict)
   environment        Environment   @relation(fields: [environmentId], references: [id], onDelete: Restrict)
   createdBy          User?         @relation("WebhookCreator", fields: [createdById], references: [id], onDelete: SetNull)
 
   @@index([organizationId])
-  @@index([projectId, environmentId])
+  @@index([organizationId, environmentId])
   @@map("webhooks")
 }
 

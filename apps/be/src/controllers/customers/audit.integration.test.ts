@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import type { ProjectScope } from "@auth/project";
+import type { EnvironmentScope } from "@auth/environment";
 import type { FastifyRequest } from "fastify";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
@@ -12,7 +12,7 @@ type Tracking = typeof import("@controllers/audit/external-operations");
 
 describe.skipIf(!url)("audited customer changes on real Postgres", () => {
   let db: Db["prisma"];
-  let withProjectAudit: Shared["withProjectAudit"];
+  let withAudit: Shared["withAudit"];
   let repo: Repository;
   let trackExternalOperation: Tracking["trackExternalOperation"];
   const orgs: string[] = [];
@@ -22,7 +22,7 @@ describe.skipIf(!url)("audited customer changes on real Postgres", () => {
   beforeAll(async () => {
     process.env.DATABASE_URL = url;
     db = (await import("@4mica/db")).prisma;
-    withProjectAudit = (await import("@controllers/shared")).withProjectAudit;
+    withAudit = (await import("@controllers/shared")).withAudit;
     repo = await import("./repository");
     trackExternalOperation = (
       await import("@controllers/audit/external-operations")
@@ -52,13 +52,9 @@ describe.skipIf(!url)("audited customer changes on real Postgres", () => {
     users.push(user.id);
     const org = await db.organization.create({ data: { name: "audit" } });
     orgs.push(org.id);
-    const project = await db.project.create({
-      data: { organizationId: org.id, slug: "default", name: "Default" },
-    });
     const customer = await db.customer.create({
       data: {
         organizationId: org.id,
-        projectId: project.id,
         name: "Acme",
         dailyLimit: "100",
         minPaymentAmount: "40",
@@ -75,9 +71,8 @@ describe.skipIf(!url)("audited customer changes on real Postgres", () => {
     const scope = {
       orgId: org.id,
       userId: user.id,
-      projectId: project.id,
       environment: "SANDBOX",
-    } as ProjectScope;
+    } as EnvironmentScope;
     return { scope, customer };
   };
 
@@ -89,7 +84,7 @@ describe.skipIf(!url)("audited customer changes on real Postgres", () => {
   it("commits a limit change with its before and after values", async () => {
     const { scope, customer } = await seed();
 
-    await withProjectAudit(
+    await withAudit(
       request,
       scope,
       (tx) =>
@@ -115,7 +110,6 @@ describe.skipIf(!url)("audited customer changes on real Postgres", () => {
     const [row] = await auditRows(scope.orgId);
     expect(row?.action).toBe("customer.limits_updated");
     expect(row?.metadata).toEqual({
-      projectId: scope.projectId,
       environment: "SANDBOX",
       before: { dailyLimit: "100", minPaymentAmount: "40" },
       after: { dailyLimit: "250", minPaymentAmount: null },
@@ -126,7 +120,7 @@ describe.skipIf(!url)("audited customer changes on real Postgres", () => {
     const { scope, customer } = await seed();
 
     await expect(
-      withProjectAudit(
+      withAudit(
         request,
         scope,
         (tx) =>
@@ -150,7 +144,7 @@ describe.skipIf(!url)("audited customer changes on real Postgres", () => {
     const { scope, customer } = await seed();
 
     await expect(
-      withProjectAudit(
+      withAudit(
         request,
         scope,
         (tx) => repo.softDeleteCustomer(scope, customer.id, tx),
@@ -174,7 +168,7 @@ describe.skipIf(!url)("audited customer changes on real Postgres", () => {
 
     await Promise.all(
       ["300", "400", "500"].map((dailyLimit) =>
-        withProjectAudit(
+        withAudit(
           request,
           scope,
           (tx) =>

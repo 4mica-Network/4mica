@@ -9,9 +9,7 @@ import {
   actAs,
   ORG_ID,
   OTHER_ORG_ID,
-  OTHER_PROJECT_ID,
   PRODUCTION_ENV_ID,
-  PROJECT_ID,
   SANDBOX_ENV_ID,
 } from "@/test-support/tenancy";
 
@@ -30,7 +28,7 @@ const {
   tenancy: {
     membership: { findFirst: vi.fn(), create: vi.fn() },
     auditLog: { create: vi.fn() },
-    project: { findFirst: vi.fn() },
+    environment: { findUnique: vi.fn() },
   },
   authenticateRequest: vi.fn(),
   getUser: vi.fn(),
@@ -127,7 +125,6 @@ const STORED_KEY = {
 const storedKey = (over: Record<string, unknown> = {}) => ({
   id: KEY_ID,
   organizationId: ORG_ID,
-  projectId: PROJECT_ID,
   environmentId: SANDBOX_ENV_ID,
   serviceAccountId: null,
   scopes: ["PAYMENTS_WRITE", "CUSTOMERS_READ", "RESOURCE_READ"],
@@ -136,7 +133,6 @@ const storedKey = (over: Record<string, unknown> = {}) => ({
   revokedAt: null,
   expiresAt: null,
   organization: { deletedAt: null },
-  project: { deletedAt: null, archivedAt: null },
   environment: { kind: "SANDBOX" },
   serviceAccount: null,
   listing: null,
@@ -274,13 +270,11 @@ describe("resource key routes", () => {
       expect(apiKey.findMany.mock.calls[0][0].where).toEqual({
         listingId: LISTING_ID,
         organizationId: ORG_ID,
-        projectId: PROJECT_ID,
         environmentId: SANDBOX_ENV_ID,
       });
       expect(apiListing.findFirst.mock.calls[0][0].where).toEqual({
         id: LISTING_ID,
         organizationId: ORG_ID,
-        projectId: PROJECT_ID,
         environmentId: SANDBOX_ENV_ID,
         deletedAt: null,
       });
@@ -330,7 +324,6 @@ describe("resource key routes", () => {
 
       const data = apiKey.create.mock.calls[0][0].data;
       expect(data.organizationId).toBe(ORG_ID);
-      expect(data.projectId).toBe(PROJECT_ID);
       expect(data.environmentId).toBe(SANDBOX_ENV_ID);
       expect(data.scopes).toEqual([
         "PAYMENTS_WRITE",
@@ -429,7 +422,6 @@ describe("resource key routes", () => {
           id: KEY_ID,
           agentId: AGENT_ID,
           organizationId: ORG_ID,
-          projectId: PROJECT_ID,
           environmentId: SANDBOX_ENV_ID,
         },
         data: { ipAllowlist: ["198.51.100.0/24"] },
@@ -455,7 +447,6 @@ describe("resource key routes", () => {
         id: KEY_ID,
         agentId: AGENT_ID,
         organizationId: ORG_ID,
-        projectId: PROJECT_ID,
         environmentId: SANDBOX_ENV_ID,
         revokedAt: null,
       });
@@ -501,7 +492,6 @@ describe("resource key routes", () => {
         id: KEY_ID,
         listingId: LISTING_ID,
         organizationId: ORG_ID,
-        projectId: PROJECT_ID,
         environmentId: SANDBOX_ENV_ID,
       });
       await instance.close();
@@ -594,7 +584,6 @@ describe("resource key routes", () => {
       expect(apiListing.findFirst.mock.calls[0][0].where).toEqual({
         id: LISTING_ID,
         organizationId: ORG_ID,
-        projectId: PROJECT_ID,
         environmentId: SANDBOX_ENV_ID,
         deletedAt: null,
       });
@@ -682,7 +671,7 @@ describe("resource key routes", () => {
       await instance.close();
     });
   });
-  describe("projects, environments and scopes", () => {
+  describe("environments and scopes", () => {
     it("mints a live key for a production resource with the scopes asked for", async () => {
       const instance = await app();
 
@@ -696,24 +685,22 @@ describe("resource key routes", () => {
       expect(res.statusCode).toBe(201);
       expect(res.json().plaintext).toMatch(/^4mica_sk_live_/);
       expect(apiListing.findFirst.mock.calls[0][0].where).toMatchObject({
-        projectId: PROJECT_ID,
         environmentId: PRODUCTION_ENV_ID,
       });
       expect(apiKey.create.mock.calls[0][0].data).toMatchObject({
-        projectId: PROJECT_ID,
         environmentId: PRODUCTION_ENV_ID,
         scopes: ["RESOURCE_READ"],
       });
       await instance.close();
     });
 
-    it("404s on a project the caller cannot see", async () => {
+    it("404s on an unknown environment", async () => {
       const instance = await app();
 
       const res = await instance.inject({
         method: "GET",
         url: `/me/api-listings/${LISTING_ID}/keys`,
-        headers: { ...AUTH, "x-project-id": OTHER_PROJECT_ID },
+        headers: { ...AUTH, "x-environment": "staging" },
       });
 
       expect(res.statusCode).toBe(404);
@@ -744,7 +731,7 @@ describe("resource key routes", () => {
           ...(method === "POST" ? { payload: { name: "x" } } : {}),
         });
         expect(res.statusCode, `${method} ${url}`).toBe(403);
-        expect(res.json().permission).toBe("keys.manage");
+        expect(res.json().permission).toBe("resources.write");
       }
       expect(apiKey.create).not.toHaveBeenCalled();
       expect(apiKey.updateMany).not.toHaveBeenCalled();
@@ -777,7 +764,7 @@ describe("resource key routes", () => {
       await instance.close();
     });
 
-    it("reads the resource in the key's project and environment", async () => {
+    it("reads the resource in the key's environment", async () => {
       apiKey.findUnique.mockResolvedValue(
         storedKey({
           listingId: LISTING_ID,
@@ -798,7 +785,6 @@ describe("resource key routes", () => {
       expect(apiListing.findFirst.mock.calls[0][0].where).toEqual({
         id: LISTING_ID,
         organizationId: ORG_ID,
-        projectId: PROJECT_ID,
         environmentId: PRODUCTION_ENV_ID,
         deletedAt: null,
       });
