@@ -14,6 +14,7 @@ import {
   selectOrganizationIssues,
 } from "@stores/organization/selector";
 import {
+  ORGANIZATION_ROLE,
   type OrganizationSummary,
   PERMISSION,
 } from "@stores/organization/type";
@@ -225,6 +226,68 @@ function TransferRow({ organization }: { organization: OrganizationSummary }) {
   );
 }
 
+function LeaveRow({ organization }: { organization: OrganizationSummary }) {
+  const { t } = useTranslation();
+  const dispatch = useAppDispatch();
+  const members = useAppSelector(selectMembers);
+  const isLeaving = useAppSelector(
+    selectIsOrganizationPending(organizationPendingKeys.leave),
+  );
+
+  useEffect(() => {
+    dispatch(fetchMembers());
+  }, [dispatch]);
+
+  const alone = organization.memberCount <= 1;
+  const owners = members.filter(
+    (member) => member.role === ORGANIZATION_ROLE.OWNER,
+  ).length;
+  const lastOwner =
+    !alone &&
+    organization.role === ORGANIZATION_ROLE.OWNER &&
+    members.length > 0 &&
+    owners <= 1;
+  const description = lastOwner
+    ? t("settings.organization.leave.lastOwner")
+    : alone
+      ? t("settings.organization.leave.alone", { name: organization.name })
+      : t("settings.organization.leave.description", {
+          name: organization.name,
+        });
+
+  return (
+    <ActionRow
+      title={t("settings.organization.leave.title")}
+      description={description}
+    >
+      <ConfirmAction
+        title={t("settings.organization.leave.confirm", {
+          name: organization.name,
+        })}
+        description={description}
+        confirmLabel={
+          alone
+            ? t("settings.organization.leave.deleteAction")
+            : t("settings.organization.leave.action")
+        }
+        onConfirm={() => dispatch(leaveOrganization())}
+      >
+        <Button
+          type="button"
+          intent="invert"
+          size="sm"
+          className="btn-no-lift"
+          loading={isLeaving}
+          disabled={lastOwner}
+          data-testid="organization-leave"
+        >
+          {t("settings.organization.leave.action")}
+        </Button>
+      </ConfirmAction>
+    </ActionRow>
+  );
+}
+
 function DeleteRow({ organization }: { organization: OrganizationSummary }) {
   const { t } = useTranslation();
   const dispatch = useAppDispatch();
@@ -312,11 +375,7 @@ function DeleteRow({ organization }: { organization: OrganizationSummary }) {
 
 export function OrganizationSection() {
   const { t } = useTranslation();
-  const dispatch = useAppDispatch();
   const organization = useAppSelector(selectActiveOrganization);
-  const isLeaving = useAppSelector(
-    selectIsOrganizationPending(organizationPendingKeys.leave),
-  );
 
   if (!organization) {
     return null;
@@ -338,33 +397,7 @@ export function OrganizationSection() {
           <TransferRow organization={organization} />
         )}
 
-      {!organization.personal && (
-        <ActionRow
-          title={t("settings.organization.leave.title")}
-          description={t("settings.organization.leave.description", {
-            name: organization.name,
-          })}
-        >
-          <ConfirmAction
-            title={t("settings.organization.leave.confirm", {
-              name: organization.name,
-            })}
-            confirmLabel={t("settings.organization.leave.action")}
-            onConfirm={() => dispatch(leaveOrganization())}
-          >
-            <Button
-              type="button"
-              intent="invert"
-              size="sm"
-              className="btn-no-lift"
-              loading={isLeaving}
-              data-testid="organization-leave"
-            >
-              {t("settings.organization.leave.action")}
-            </Button>
-          </ConfirmAction>
-        </ActionRow>
-      )}
+      {!organization.personal && <LeaveRow organization={organization} />}
 
       {!organization.personal &&
         allows(organization, PERMISSION.ORG_DELETE) && (

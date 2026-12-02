@@ -4,6 +4,7 @@ import type {
   Permission,
 } from "@stores/organization/type";
 import { INITIAL_STATE as TEAM_INITIAL_STATE } from "@stores/team/reducer";
+import type { Member } from "@stores/team/type";
 import { INITIAL_STATE as USER_INITIAL_STATE } from "@stores/user/reducer";
 import type { User } from "@stores/user/type";
 import { fireEvent, render, screen } from "@testing-library/react";
@@ -21,6 +22,7 @@ const renderSection = (
   role: OrganizationSummary["role"],
   permissions: Permission[],
   over: Partial<OrganizationSummary> = {},
+  members: Member[] = [],
 ) => {
   dispatched = [];
   const organization: OrganizationSummary = {
@@ -44,7 +46,7 @@ const renderSection = (
       activeId: organization.id,
       status: "loaded" as const,
     },
-    team: TEAM_INITIAL_STATE,
+    team: { ...TEAM_INITIAL_STATE, members },
   };
   const store = createStore((current = state, action) => {
     dispatched.push(action as { type: string });
@@ -101,5 +103,60 @@ describe("organization details", () => {
     renderSection("OWNER", ["org.update", "org.profile"], { personal: true });
 
     expect(screen.queryByLabelText("Bio")).toBeNull();
+  });
+});
+
+const member = (userId: string, role: Member["role"]): Member => ({
+  userId,
+  name: userId,
+  username: null,
+  email: null,
+  avatarUrl: null,
+  role,
+  joinedAt: "2026-11-01T00:00:00.000Z",
+});
+
+describe("leaving the organization", () => {
+  it("keeps the only owner from leaving while others remain", () => {
+    renderSection("OWNER", ["org.update"], { memberCount: 2 }, [
+      member("me", "OWNER"),
+      member("grace", "ADMIN"),
+    ]);
+
+    expect(screen.getByTestId("organization-leave")).toBeDisabled();
+    expect(
+      screen.getByText(
+        "You're the only owner. Make someone else an owner before you leave.",
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it("lets an owner leave when another owner remains", () => {
+    renderSection("OWNER", ["org.update"], { memberCount: 2 }, [
+      member("me", "OWNER"),
+      member("grace", "OWNER"),
+    ]);
+
+    expect(screen.getByTestId("organization-leave")).toBeEnabled();
+  });
+
+  it("lets any other member leave", () => {
+    renderSection("DEVELOPER", [], { memberCount: 2 }, [
+      member("ada", "OWNER"),
+      member("me", "DEVELOPER"),
+    ]);
+
+    expect(screen.getByTestId("organization-leave")).toBeEnabled();
+  });
+
+  it("warns the only member that leaving deletes the organization", () => {
+    renderSection("OWNER", ["org.update"], { memberCount: 1 }, [
+      member("me", "OWNER"),
+    ]);
+
+    expect(screen.getByTestId("organization-leave")).toBeEnabled();
+    expect(
+      screen.getByText("You're the only member, so leaving deletes Acme."),
+    ).toBeInTheDocument();
   });
 });
