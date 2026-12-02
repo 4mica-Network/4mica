@@ -362,7 +362,6 @@
   "page.settings.sso.title": "Domains & SSO",
   "page.settings.sso.description": "Bestätigen Sie Ihre E-Mail-Domains und richten Sie Single Sign-On für diese Organisation ein.",
   "project.create.moreOptions": "Weitere Optionen",
-  "sidebar.personal": "Persönlich",
   "sidebar.workspaceMenu": "Menü von {{name}}",
   "sidebar.organizationSettings": "Organisationseinstellungen",
   "sidebar.workspaceSettings": "Einstellungen",

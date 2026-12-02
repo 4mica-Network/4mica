@@ -368,7 +368,6 @@
   "page.settings.sso.title": "Domaines et SSO",
   "page.settings.sso.description": "Vérifiez vos domaines e-mail et configurez l'authentification unique de cette organisation.",
   "project.create.moreOptions": "Plus d'options",
-  "sidebar.personal": "Personnel",
   "sidebar.workspaceMenu": "Menu de {{name}}",
   "sidebar.organizationSettings": "Paramètres de l'organisation",
   "sidebar.workspaceSettings": "Paramètres",

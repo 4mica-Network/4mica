@@ -368,7 +368,6 @@
   "page.settings.sso.title": "Dominios y SSO",
   "page.settings.sso.description": "Verifica tus dominios de correo y configura el inicio de sesión único de esta organización.",
   "project.create.moreOptions": "Más opciones",
-  "sidebar.personal": "Personal",
   "sidebar.workspaceMenu": "Menú de {{name}}",
   "sidebar.organizationSettings": "Ajustes de la organización",
   "sidebar.workspaceSettings": "Ajustes",

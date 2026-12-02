@@ -140,14 +140,13 @@ describe("sidebar in a personal workspace", () => {
     renderSidebar(storeFor([organization(), ACME], "personal"));
 
     expect(screen.getByTestId("active-organization")).toHaveTextContent(
-      "Personal",
+      "Ada Lovelace",
     );
-    expect(screen.getByText("Ada Lovelace")).toBeInTheDocument();
   });
 
   it("offers only the personal settings in the header menu", () => {
     renderSidebar(storeFor([organization(), ACME], "personal"));
-    openMenu(/Personal menu/);
+    openMenu(/Ada Lovelace menu/);
 
     const items = screen.getAllByRole("menuitem");
     expect(items.map((item) => item.textContent)).toEqual(["Settings"]);

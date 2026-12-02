@@ -247,15 +247,13 @@ const MENU_ITEM =
   "flex w-full items-center gap-2 rounded-md px-2.5 py-2 text-left text-ink-body text-sm outline-none hover:bg-overlay/10 focus-visible:bg-overlay/10 focus-visible:ring-1 focus-visible:ring-overlay/60 focus-visible:ring-inset";
 
 function useWorkspaceIdentity() {
-  const { t } = useTranslation();
   const displayName = useDisplayName();
   const organization = useAppSelector(selectActiveOrganization);
   const team = organization && !organization.personal ? organization : null;
   return {
     organization,
     team,
-    title: team ? team.name : t("sidebar.personal"),
-    subtitle: team ? t(`organization.role.${team.role}`) : displayName,
+    title: team ? team.name : displayName,
     avatar: team ? <OrganizationAvatar organization={team} /> : <UserAvatar />,
   };
 }
@@ -267,28 +265,25 @@ function WorkspaceIdentity({
   collapsed: boolean;
   trailing?: ReactNode;
 }) {
-  const { title, subtitle, avatar } = useWorkspaceIdentity();
+  const { title, avatar } = useWorkspaceIdentity();
   return (
     <>
-      <span className="mr-1 grid h-11 w-9 shrink-0 place-items-center">
-        {avatar}
-      </span>
+      {collapsed && (
+        <span className="mr-1 grid h-11 w-9 shrink-0 place-items-center">
+          {avatar}
+        </span>
+      )}
       <span
         className={cn(
-          "flex min-w-0 flex-1 items-center gap-1 pr-2 transition-opacity duration-200",
+          "flex min-w-0 flex-1 items-center gap-1 pr-2 pl-1 transition-opacity duration-200",
           collapsed ? "opacity-0" : "opacity-100",
         )}
       >
-        <span className="flex min-w-0 flex-1 flex-col">
-          <span
-            className="min-w-0 truncate font-medium text-ink-strong text-sm"
-            data-testid="active-organization"
-          >
-            {title}
-          </span>
-          <span className="min-w-0 truncate text-2xs text-ink-subtle">
-            {subtitle}
-          </span>
+        <span
+          className="min-w-0 flex-1 truncate font-medium text-ink-strong text-sm"
+          data-testid="active-organization"
+        >
+          {title}
         </span>
         {trailing}
       </span>
