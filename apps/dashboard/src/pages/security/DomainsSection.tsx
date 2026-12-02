@@ -25,7 +25,7 @@ import { PageSpinner } from "@/components/PageSpinner";
 import { Spinner } from "@/components/Spinner";
 import { useOnSuccess } from "@/hooks/useOnSuccess";
 import { ROLES } from "@/pages/team/roles";
-import { CopyValue, Inset, ToggleRow } from "./parts";
+import { DnsRecord, ToggleRow } from "./parts";
 
 export const AUTO_JOIN_ROLES = ROLES.filter(
   (role) => role !== ORGANIZATION_ROLE.OWNER,
@@ -158,34 +158,34 @@ function DomainRow({
       }
     >
       {!domain.verified && (
-        <Inset data-testid={`domain-record-${domain.id}`}>
-          <CopyValue
-            label={t("security.domains.recordType")}
-            value={domain.verificationRecord.type}
-          />
-          <CopyValue
-            label={t("security.domains.recordName")}
-            value={domain.verificationRecord.name}
-          />
-          <CopyValue
-            label={t("security.domains.recordValue")}
-            value={domain.verificationRecord.value}
-          />
-          {verifyFailure && (
-            <div
-              role="alert"
-              className="pt-1 text-danger text-xs"
-              data-testid={`domain-verify-failure-${domain.id}`}
-            >
-              <p>{verifyFailure.message}</p>
-              {found.length > 0 && (
-                <p className="mt-1 text-ink-muted">
-                  {t("security.domains.found", { records: found.join(", ") })}
-                </p>
-              )}
-            </div>
-          )}
-        </Inset>
+        <DnsRecord
+          data-testid={`domain-record-${domain.id}`}
+          type={domain.verificationRecord.type}
+          name={domain.verificationRecord.name}
+          value={domain.verificationRecord.value}
+          note={
+            verifyFailure ? (
+              <div
+                role="alert"
+                className="text-danger text-xs"
+                data-testid={`domain-verify-failure-${domain.id}`}
+              >
+                <p>{verifyFailure.message}</p>
+                {found.length > 0 && (
+                  <p className="mt-1 break-all text-ink-muted">
+                    {t("security.domains.found", {
+                      records: found.join(", "),
+                    })}
+                  </p>
+                )}
+              </div>
+            ) : (
+              <p className="text-ink-muted text-xs">
+                {t("security.domains.propagation")}
+              </p>
+            )
+          }
+        />
       )}
 
       {domain.verified && (

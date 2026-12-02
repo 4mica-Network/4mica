@@ -149,8 +149,8 @@ describe("security settings", () => {
     expect(record).toHaveTextContent("_4mica-verification.acme.com");
     expect(record).toHaveTextContent("4mica-verification=tok");
     expect(
-      within(record).getAllByRole("button", { name: "Copy" }),
-    ).toHaveLength(3);
+      within(record).getAllByRole("button", { name: /Copy/ }),
+    ).toHaveLength(2);
 
     fireEvent.click(screen.getByTestId("domain-verify-dom_1"));
     expect(dispatched).toContainEqual(
