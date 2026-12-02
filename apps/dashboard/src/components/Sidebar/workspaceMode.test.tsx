@@ -203,7 +203,6 @@ describe("sidebar in an organization", () => {
       "Plans",
       "Compliance",
       "Developer",
-      "Service accounts",
       "Security policies",
       "Domains & SSO",
       "Roles",

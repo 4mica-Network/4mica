@@ -237,7 +237,6 @@
   "security.report.keys.description": "Active keys and their protection.",
   "security.report.keys.emptyTitle": "No active API keys",
   "security.report.keys.emptyDescription": "Create keys in Developer settings.",
-  "security.report.key.personal": "No service account",
   "security.report.key.age_one": "{{count}} day old",
   "security.report.key.age_other": "{{count}} days old",
   "security.report.key.lastUsed": "used {{date}}",

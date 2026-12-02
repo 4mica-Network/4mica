@@ -46,7 +46,6 @@ const REPORT: ComplianceReport = {
         name: "Prod",
         environment: "PRODUCTION",
         scopes: ["PAYMENTS_WRITE"],
-        serviceAccount: { id: "sa_1", name: "Billing bot" },
         createdAt: "2026-01-01T00:00:00.000Z",
         lastUsedAt: null,
         expiresAt: null,
@@ -112,9 +111,6 @@ describe("compliance report", () => {
     expect(screen.getByTestId("check-keys")).toHaveTextContent("Fail");
     expect(screen.getByTestId("report-summary-tag")).toHaveTextContent(
       "2 need attention",
-    );
-    expect(screen.getByTestId("report-key-key_1")).toHaveTextContent(
-      "Billing bot",
     );
     expect(screen.getByTestId("report-key-key_1")).toHaveTextContent(
       "IP restricted",

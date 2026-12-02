@@ -165,7 +165,6 @@ export interface ComplianceApiKey {
   name: string;
   environment: string;
   scopes: string[];
-  serviceAccount: { id: string; name: string } | string | null;
   createdAt: string;
   lastUsedAt: string | null;
   expiresAt: string | null;

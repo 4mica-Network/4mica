@@ -86,11 +86,6 @@ const Overview = lazyPage("pages/overview", () =>
 const Payments = lazyPage("pages/payments", () =>
   import("@/pages/payments").then((page) => page.Payments),
 );
-const ServiceAccountsSettings = lazyPage("pages/service-accounts", () =>
-  import("@/pages/service-accounts").then(
-    (page) => page.ServiceAccountsSettings,
-  ),
-);
 const PlansSettings = lazyPage("pages/plans", () =>
   import("@/pages/plans").then((page) => page.PlansSettings),
 );
@@ -178,7 +173,6 @@ export const SETTINGS_PAGES: SettingsRouteMeta[] = [
   { path: "plans", component: PlansSettings },
   { path: "compliance", component: ComplianceSettings },
   { path: "developer", component: DeveloperSettings },
-  { path: "service-accounts", component: ServiceAccountsSettings },
   { path: "governance", component: GovernanceSettings },
   { path: "audit-log", component: AuditLogSettings },
   { path: "audit-streams", component: AuditStreamsSettings },

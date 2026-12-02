@@ -31,7 +31,6 @@ const key = (over: Partial<ApiKey> = {}): ApiKey => ({
   last4: "wxyz",
   environment: "SANDBOX",
   scopes: ["PAYMENTS_WRITE", "CUSTOMERS_READ", "RESOURCE_READ"],
-  serviceAccountId: null,
   lastUsedAt: null,
   expiresAt: null,
   revokedAt: null,

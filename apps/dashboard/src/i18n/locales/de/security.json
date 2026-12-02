@@ -237,7 +237,6 @@
   "security.report.keys.description": "Aktive Schlüssel und ihr Schutz.",
   "security.report.keys.emptyTitle": "Keine aktiven API-Schlüssel",
   "security.report.keys.emptyDescription": "Erstelle Schlüssel in den Entwicklereinstellungen.",
-  "security.report.key.personal": "Kein Dienstkonto",
   "security.report.key.age_one": "{{count}} Tag alt",
   "security.report.key.age_other": "{{count}} Tage alt",
   "security.report.key.lastUsed": "genutzt am {{date}}",

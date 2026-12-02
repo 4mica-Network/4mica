@@ -19,6 +19,9 @@ import { FieldRow, TextInput } from "@/components/form";
 import { IpAllowlistField } from "@/components/IpAllowlistField";
 import { useOnSuccess } from "@/hooks/useOnSuccess";
 
+const endOfDay = (date: string) =>
+  new Date(`${date}T23:59:59.999`).toISOString();
+
 export function CreateApiKeyModal({
   isOpen,
   onClose,
@@ -36,6 +39,7 @@ export function CreateApiKeyModal({
   const isCreating = useAppSelector(selectIsDeveloperPending("createApiKey"));
   const [name, setName] = useState("");
   const [scopes, setScopes] = useState<ApiKeyScope[]>([...API_KEY_SCOPES]);
+  const [expiresOn, setExpiresOn] = useState("");
   const [ipAllowlist, setIpAllowlist] = useState("");
   const allowlist = parseAllowlist(ipAllowlist);
   const allowlistValid = invalidAllowlistEntries(allowlist).length === 0;
@@ -45,6 +49,7 @@ export function CreateApiKeyModal({
     if (isOpen) {
       setName("");
       setScopes([...API_KEY_SCOPES]);
+      setExpiresOn("");
       setIpAllowlist("");
     }
   }, [isOpen]);
@@ -61,6 +66,7 @@ export function CreateApiKeyModal({
         {
           name: name.trim(),
           scopes,
+          ...(expiresOn ? { expiresAt: endOfDay(expiresOn) } : {}),
           ...(allowlist.length > 0 ? { ipAllowlist: allowlist } : {}),
         },
         onReveal,
@@ -126,6 +132,19 @@ export function CreateApiKeyModal({
             scopes.length === 0 ? t("apiKey.scopesRequired") : issues.scopes
           }
         />
+        <FieldRow
+          title={t("developer.keys.expiry")}
+          description={t("developer.keys.expiryHint")}
+          htmlFor="api-key-expiry"
+        >
+          <TextInput
+            id="api-key-expiry"
+            type="date"
+            value={expiresOn}
+            error={issues.expiresAt}
+            onChange={setExpiresOn}
+          />
+        </FieldRow>
         <IpAllowlistField
           id="api-key-ip"
           value={ipAllowlist}

@@ -31,7 +31,6 @@ import { onStoreRegistered } from "./registry";
 import type resourceKeyReducer from "./resourceKey/reducer";
 import { sessionScoped } from "./rootSaga";
 import type securityReducer from "./security/reducer";
-import type serviceAccountReducer from "./serviceAccount/reducer";
 import { withSessionReset } from "./session";
 import type supportReducer from "./support/reducer";
 import type teamReducer from "./team/reducer";
@@ -62,7 +61,6 @@ export interface LazyReducers {
   compliance: typeof complianceReducer;
   support: typeof supportReducer;
   team: typeof teamReducer;
-  serviceAccount: typeof serviceAccountReducer;
   finance: typeof financeReducer;
   security: typeof securityReducer;
 }

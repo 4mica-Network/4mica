@@ -241,7 +241,6 @@
   "security.report.keys.description": "Clés actives et leur protection.",
   "security.report.keys.emptyTitle": "Aucune clé API active",
   "security.report.keys.emptyDescription": "Créez des clés dans les paramètres Développeur.",
-  "security.report.key.personal": "Aucun compte de service",
   "security.report.key.age_one": "{{count}} jour",
   "security.report.key.age_other": "{{count}} jours",
   "security.report.key.age_many": "{{count}} jours",

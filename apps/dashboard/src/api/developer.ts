@@ -52,6 +52,13 @@ export const updateApiKey = (
     data,
   });
 
+export const rotateApiKey = (id: string, expireOldInHours: number) =>
+  httpClient.request<CreatedApiKey, { expireOldInHours: number }>({
+    url: `/me/api-keys/${encodeURIComponent(id)}/rotate`,
+    method: HttpMethod.POST,
+    data: { expireOldInHours },
+  });
+
 export const revokeApiKey = (id: string) =>
   httpClient.request<ApiKey>({
     url: `/me/api-keys/${encodeURIComponent(id)}/revoke`,

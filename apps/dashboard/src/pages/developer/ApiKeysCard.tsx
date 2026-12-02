@@ -4,6 +4,7 @@ import {
   developerPendingKeys,
   renameApiKey,
   revokeApiKey,
+  rotateApiKey,
   selectApiKeys,
   selectIsDeveloperPending,
 } from "@stores/developer";
@@ -12,10 +13,11 @@ import { useAppDispatch, useAppSelector } from "@stores/hooks";
 import { selectCan } from "@stores/organization/selector";
 import { PERMISSION } from "@stores/organization/type";
 import { formatDate } from "@utils/format";
-import { Ban, KeyRound, Plus, Trash2 } from "lucide-react";
+import { Ban, KeyRound, Plus, RotateCw, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
+import { FieldRow, Select } from "@/components/form";
 import { IpAllowlistEditor } from "@/components/IpAllowlistField/IpAllowlistEditor";
 import { ListCard, ListItem } from "@/components/ListCard";
 import { SectionCard } from "@/components/layout";
@@ -23,15 +25,24 @@ import { WriteRestricted } from "@/components/Organization/WriteRestricted";
 import { RowActionsMenu } from "@/components/RowActionsMenu";
 import { CreateApiKeyModal } from "./CreateApiKeyModal";
 
-type Confirming = "revoke" | "delete" | null;
+type Confirming = "rotate" | "revoke" | "delete" | null;
 
-function ApiKeyRow({ apiKey }: { apiKey: ApiKey }) {
+export const GRACE_HOURS = [0, 1, 24, 72, 168] as const;
+
+function ApiKeyRow({
+  apiKey,
+  onReveal,
+}: {
+  apiKey: ApiKey;
+  onReveal: RevealSecret;
+}) {
   const { t } = useTranslation();
   const dispatch = useAppDispatch();
   const isPending = useAppSelector(
     selectIsDeveloperPending(developerPendingKeys.apiKey(apiKey.id)),
   );
   const [confirming, setConfirming] = useState<Confirming>(null);
+  const [grace, setGrace] = useState("24");
   const isRevoked = Boolean(apiKey.revokedAt);
 
   return (
@@ -57,6 +68,9 @@ function ApiKeyRow({ apiKey }: { apiKey: ApiKey }) {
                   date: formatDate(apiKey.lastUsedAt),
                 })
               : t("developer.neverUsed")}
+            {apiKey.expiresAt &&
+              !isRevoked &&
+              ` · ${t("developer.keys.expires", { date: formatDate(apiKey.expiresAt) })}`}
           </>
         }
         actions={
@@ -80,6 +94,15 @@ function ApiKeyRow({ apiKey }: { apiKey: ApiKey }) {
             >
               {!isRevoked && (
                 <RowActionsMenu.Item
+                  icon={RotateCw}
+                  onSelect={() => setConfirming("rotate")}
+                  data-testid={`api-key-rotate-${apiKey.id}`}
+                >
+                  {t("developer.keys.rotate")}
+                </RowActionsMenu.Item>
+              )}
+              {!isRevoked && (
+                <RowActionsMenu.Item
                   icon={Ban}
                   onSelect={() => setConfirming("revoke")}
                 >
@@ -97,6 +120,43 @@ function ApiKeyRow({ apiKey }: { apiKey: ApiKey }) {
           </>
         }
       />
+
+      <ConfirmDialog
+        isOpen={confirming === "rotate"}
+        title={t("developer.keys.rotateConfirm", { name: apiKey.name })}
+        confirmLabel={t("developer.keys.rotate")}
+        isPending={isPending}
+        onConfirm={() => {
+          dispatch(
+            rotateApiKey(
+              { id: apiKey.id, expireOldInHours: Number(grace) },
+              onReveal,
+            ),
+          );
+          setConfirming(null);
+        }}
+        onClose={() => setConfirming(null)}
+        data-testid={`api-key-rotate-confirm-${apiKey.id}`}
+      >
+        <p>{t("developer.keys.rotateConsequence")}</p>
+        <FieldRow
+          title={t("developer.keys.grace")}
+          htmlFor={`api-key-grace-${apiKey.id}`}
+        >
+          <Select
+            id={`api-key-grace-${apiKey.id}`}
+            value={grace}
+            options={GRACE_HOURS.map((hours) => ({
+              value: String(hours),
+              title:
+                hours === 0
+                  ? t("developer.keys.graceNone")
+                  : t("developer.keys.graceHours", { count: hours }),
+            }))}
+            onChange={setGrace}
+          />
+        </FieldRow>
+      </ConfirmDialog>
 
       <ConfirmDialog
         isOpen={confirming === "revoke"}
@@ -168,7 +228,7 @@ export function ApiKeysCard({ onReveal }: { onReveal: RevealSecret }) {
         ) : (
           <ListCard data-testid="api-keys-list">
             {apiKeys.map((apiKey) => (
-              <ApiKeyRow key={apiKey.id} apiKey={apiKey} />
+              <ApiKeyRow key={apiKey.id} apiKey={apiKey} onReveal={onReveal} />
             ))}
           </ListCard>
         )}

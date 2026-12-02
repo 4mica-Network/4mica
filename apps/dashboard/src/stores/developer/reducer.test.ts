@@ -13,6 +13,7 @@ import {
   revokeApiKeySucceeded,
   revokeCliSession,
   revokeCliSessionSucceeded,
+  rotateApiKeySucceeded,
   updateWebhook,
   updateWebhookSucceeded,
 } from "./actions";
@@ -26,7 +27,6 @@ const key = (over: Partial<ApiKey> = {}): ApiKey => ({
   last4: "wxyz",
   environment: "SANDBOX",
   scopes: ["PAYMENTS_WRITE", "CUSTOMERS_READ", "RESOURCE_READ"],
-  serviceAccountId: null,
   lastUsedAt: null,
   expiresAt: null,
   revokedAt: null,
@@ -95,6 +95,64 @@ describe("developer reducer", () => {
 
     expect(state.apiKeys).toHaveLength(1);
     expect(state.apiKeys[0].revokedAt).not.toBeNull();
+  });
+
+  it("adds the rotated key and starts the old one's grace period", () => {
+    const state = reducer(
+      seeded,
+      rotateApiKeySucceeded(
+        {
+          id: "key_1",
+          expireOldInHours: 24,
+          apiKey: key({ id: "key_2" }),
+          at: "2026-12-02T12:00:00.000Z",
+        },
+        { pendingKey: "apiKey:key_1" },
+      ),
+    );
+
+    expect(state.apiKeys.map((apiKey) => apiKey.id)).toEqual([
+      "key_2",
+      "key_1",
+    ]);
+    expect(state.apiKeys[1]).toMatchObject({
+      expiresAt: "2026-12-03T12:00:00.000Z",
+      revokedAt: null,
+    });
+  });
+
+  it("keeps an earlier expiry and revokes at once without grace", () => {
+    const earlier = {
+      ...seeded,
+      apiKeys: [key({ expiresAt: "2026-12-02T13:00:00.000Z" })],
+    };
+    const graced = reducer(
+      earlier,
+      rotateApiKeySucceeded(
+        {
+          id: "key_1",
+          expireOldInHours: 24,
+          apiKey: key({ id: "key_2" }),
+          at: "2026-12-02T12:00:00.000Z",
+        },
+        { pendingKey: "apiKey:key_1" },
+      ),
+    );
+    expect(graced.apiKeys[1].expiresAt).toBe("2026-12-02T13:00:00.000Z");
+
+    const immediate = reducer(
+      seeded,
+      rotateApiKeySucceeded(
+        {
+          id: "key_1",
+          expireOldInHours: 0,
+          apiKey: key({ id: "key_2" }),
+          at: "2026-12-02T12:00:00.000Z",
+        },
+        { pendingKey: "apiKey:key_1" },
+      ),
+    );
+    expect(immediate.apiKeys[1].revokedAt).toBe("2026-12-02T12:00:00.000Z");
   });
 
   it("removes a deleted key", () => {

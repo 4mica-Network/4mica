@@ -73,7 +73,6 @@ describe("navigation in a personal workspace", () => {
     "/settings/audit-streams",
     "/settings/security-checkup",
     "/settings/audit-log",
-    "/settings/service-accounts",
   ])("hides %s", (path) => {
     expect(isPathVisible(path, PERSONAL)).toBe(false);
   });
@@ -116,7 +115,6 @@ describe("navigation in an organization", () => {
       "nav.plans",
       "nav.compliance",
       "nav.developer",
-      "nav.serviceAccounts",
     ]);
     expect(sections[1]?.items.map((item) => item.labelKey)).toEqual([
       "nav.securityPolicies",

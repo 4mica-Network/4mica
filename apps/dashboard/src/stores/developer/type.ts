@@ -23,7 +23,6 @@ export interface ApiKey {
   last4: string;
   environment: EnvironmentKind;
   scopes: ApiKeyScope[];
-  serviceAccountId: string | null;
   ipAllowlist?: string[];
   lastUsedAt: string | null;
   expiresAt: string | null;

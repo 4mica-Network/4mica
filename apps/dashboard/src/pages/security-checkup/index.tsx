@@ -45,11 +45,6 @@ export const countChecks = (report: ComplianceReport) => ({
 export const sortChecks = (checks: ComplianceReport["checks"]) =>
   [...checks].sort((a, b) => CHECK_ORDER[a.status] - CHECK_ORDER[b.status]);
 
-const accountName = (key: ComplianceApiKey) =>
-  typeof key.serviceAccount === "string"
-    ? key.serviceAccount
-    : (key.serviceAccount?.name ?? null);
-
 function ChecksCard({ report }: { report: ComplianceReport }) {
   const { t } = useTranslation();
   const counts = countChecks(report);
@@ -128,7 +123,6 @@ function ApiKeysCard({ keys }: { keys: ComplianceApiKey[] }) {
                 </Tag>
               }
               hint={[
-                accountName(key) ?? t("security.report.key.personal"),
                 t("security.report.key.age", { count: key.ageDays }),
                 key.lastUsedAt
                   ? t("security.report.key.lastUsed", {
