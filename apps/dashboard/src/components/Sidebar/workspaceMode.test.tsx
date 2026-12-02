@@ -231,10 +231,11 @@ describe("sidebar in an organization", () => {
     expect(screen.queryByTestId("active-organization")).toBeNull();
   });
 
-  it("groups settings and folds security into one entry", () => {
+  it("groups settings and lists each security page under Security", () => {
     renderSidebar(storeFor([organization(), ACME], "acme"), "/settings/team");
 
     expect(screen.getByText("Organization")).toBeInTheDocument();
+    expect(screen.getByText("Security")).toBeInTheDocument();
     expect(screen.getByText("Your account")).toBeInTheDocument();
     expect(navLabels()).toEqual([
       "General",
@@ -245,13 +246,21 @@ describe("sidebar in an organization", () => {
       "Compliance",
       "Developer",
       "Service accounts",
-      "Security & compliance",
+      "Security policies",
+      "Domains & SSO",
+      "Roles",
+      "Provisioning",
+      "Audit log",
+      "Audit streaming",
+      "Compliance report",
+      "Governance",
       "Profile",
       "Notifications",
     ]);
-    expect(
-      screen.getByRole("link", { name: "Security & compliance" }),
-    ).toHaveAttribute("href", "/settings/security");
+    expect(screen.getByRole("link", { name: "Audit log" })).toHaveAttribute(
+      "href",
+      "/settings/audit-log",
+    );
   });
 
   it("hides security and compliance from a developer", () => {
@@ -261,7 +270,8 @@ describe("sidebar in an organization", () => {
       "/settings/team",
     );
 
-    expect(navLabels()).not.toContain("Security & compliance");
+    expect(navLabels()).not.toContain("Security policies");
+    expect(screen.queryByText("Security")).toBeNull();
   });
 });
 
@@ -326,17 +336,13 @@ describe("deep links", () => {
     expect(screen.getByTestId("where")).toHaveTextContent("team");
   });
 
-  it("shows the security and compliance tabs above a tab page", () => {
+  it("opens a security page without tabs", () => {
     renderRoute(
       storeFor([organization(), ACME], "acme"),
       "/settings/audit-log",
     );
 
-    const tabs = screen.getByTestId("settings-tabs");
-    expect(within(tabs).getByRole("link", { name: "Audit log" })).toHaveClass(
-      "bg-overlay/10",
-    );
-    expect(within(tabs).getAllByRole("link")).toHaveLength(8);
+    expect(screen.queryByRole("navigation")).toBeNull();
     expect(screen.getByTestId("where")).toHaveTextContent("audit-log");
   });
 });

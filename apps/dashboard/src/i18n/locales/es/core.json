@@ -361,7 +361,7 @@
   "ipAllowlist.save": "Guardar",
   "nav.section.organization": "Organización",
   "nav.section.workspace": "Espacio de trabajo",
-  "nav.securityCompliance": "Seguridad y cumplimiento",
+  "nav.section.security": "Seguridad",
   "nav.securityPolicies": "Políticas de seguridad",
   "nav.domainsSso": "Dominios y SSO",
   "nav.spendingLimits": "Límites de gasto",

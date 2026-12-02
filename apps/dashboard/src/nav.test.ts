@@ -107,12 +107,12 @@ describe("navigation in an organization", () => {
     ]);
   });
 
-  it("lists the organization first and the caller's own pages last", () => {
+  it("lists the organization first, then security, then the caller's own pages", () => {
     const sections = resolveNav(SETTINGS_SECTIONS, OWNER, everything);
 
     expect(sections.map((section) => section.titleKey)).toEqual([
       "nav.section.organization",
-      undefined,
+      "nav.section.security",
       "nav.section.yourAccount",
     ]);
     expect(sections[0]?.items.map((item) => item.labelKey)).toEqual([
@@ -126,11 +126,6 @@ describe("navigation in an organization", () => {
       "nav.serviceAccounts",
     ]);
     expect(sections[1]?.items.map((item) => item.labelKey)).toEqual([
-      "nav.securityCompliance",
-    ]);
-    expect(
-      sections[1]?.items[0]?.children?.map((item) => item.labelKey),
-    ).toEqual([
       "nav.securityPolicies",
       "nav.domainsSso",
       "nav.roles",
@@ -146,35 +141,30 @@ describe("navigation in an organization", () => {
     ]);
   });
 
-  it("keeps each security tab behind its permission and links to the first allowed", () => {
+  it("keeps each security page behind its permission", () => {
     const allowed = new Set<Permission>(["audit.read"]);
     const security = resolveNav(SETTINGS_SECTIONS, OWNER, (permission) =>
       allowed.has(permission),
-    )
-      .flatMap((section) => section.items)
-      .find((item) => item.labelKey === "nav.securityCompliance");
+    ).find((section) => section.titleKey === "nav.section.security");
 
-    expect(security?.to).toBe("/settings/audit-log");
-    expect(security?.children?.map((item) => item.to)).toEqual([
+    expect(security?.items.map((item) => item.to)).toEqual([
       "/settings/audit-log",
       "/settings/audit-streams",
     ]);
   });
 
-  it("drops the security entry when no tab is allowed", () => {
-    const items = resolveNav(SETTINGS_SECTIONS, OWNER, () => false).flatMap(
-      (section) => section.items,
-    );
+  it("drops the security section when no page is allowed", () => {
+    const sections = resolveNav(SETTINGS_SECTIONS, OWNER, () => false);
 
-    expect(items.map((item) => item.labelKey)).not.toContain(
-      "nav.securityCompliance",
+    expect(sections.map((section) => section.titleKey)).not.toContain(
+      "nav.section.security",
     );
   });
 
   it("hides security and projects from a developer", () => {
     const keys = labels(resolveNav(SETTINGS_SECTIONS, DEVELOPER, everything));
 
-    expect(keys).not.toContain("nav.securityCompliance");
+    expect(keys).not.toContain("nav.securityPolicies");
     expect(keys).not.toContain("nav.projects");
     expect(keys).toContain("nav.team");
     expect(isPathVisible("/settings/audit-log", DEVELOPER)).toBe(false);

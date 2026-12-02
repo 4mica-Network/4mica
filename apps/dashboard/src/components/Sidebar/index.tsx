@@ -149,11 +149,7 @@ function NavRow({
   end?: boolean;
 }) {
   const { t } = useTranslation();
-  const { pathname } = useLocation();
   const label = t(item.labelKey);
-  const childActive = Boolean(
-    item.children?.some((child) => child.to === pathname),
-  );
   return (
     <Tooltip title={label} placement="right" disabled={!collapsed} delay={80}>
       <span className="block w-full">
@@ -162,9 +158,7 @@ function NavRow({
           end={end}
           onMouseEnter={() => preloadPage(item.to)}
           onFocus={() => preloadPage(item.to)}
-          className={({ isActive }) =>
-            cn(rowClass(isActive || childActive), "relative")
-          }
+          className={({ isActive }) => cn(rowClass(isActive), "relative")}
         >
           <RowIcon icon={item.icon} />
           <Label collapsed={collapsed} className="pr-2.5">

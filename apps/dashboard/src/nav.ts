@@ -24,7 +24,6 @@ import {
   ScrollText,
   Settings,
   ShieldCheck,
-  ShieldHalf,
   SlidersHorizontal,
   UserCog,
   Users,
@@ -46,7 +45,6 @@ export interface NavItem {
   permission?: Permission;
   badge?: "alerts";
   visibleIn?: Visibility;
-  children?: NavItem[];
 }
 
 export interface NavSection {
@@ -126,12 +124,10 @@ export const FOOTER_ITEMS: NavItem[] = [
   { to: "/help", labelKey: "nav.help", icon: CircleHelp },
 ];
 
-export const SECURITY_COMPLIANCE: NavItem = {
-  to: "/settings/security",
-  labelKey: "nav.securityCompliance",
-  icon: ShieldHalf,
+const SECURITY: NavSection = {
+  titleKey: "nav.section.security",
   visibleIn: orgManagers,
-  children: [
+  items: [
     {
       to: "/settings/security",
       labelKey: "nav.securityPolicies",
@@ -238,7 +234,7 @@ export const SETTINGS_SECTIONS: NavSection[] = [
       },
     ],
   },
-  { visibleIn: "team", items: [SECURITY_COMPLIANCE] },
+  SECURITY,
   {
     titleKey: "nav.section.yourAccount",
     visibleIn: "team",
@@ -264,57 +260,37 @@ export const SETTINGS_SECTIONS: NavSection[] = [
 ];
 
 export const navItems = (sections: NavSection[]): NavItem[] =>
-  sections.flatMap((section) =>
-    section.items.flatMap((item) => [item, ...(item.children ?? [])]),
-  );
+  sections.flatMap((section) => section.items);
 
 export const resolveNav = (
   sections: NavSection[],
   mode: WorkspaceMode,
   permitted: (permission: Permission) => boolean,
-): NavSection[] => {
-  const allowed = (item: NavItem) =>
-    isVisible(item.visibleIn, mode) &&
-    (!item.permission || permitted(item.permission));
-  const resolveItem = (item: NavItem): NavItem[] => {
-    if (!allowed(item)) {
-      return [];
-    }
-    if (!item.children) {
-      return [item];
-    }
-    const children = item.children.filter(allowed);
-    const [first] = children;
-    return first ? [{ ...item, to: first.to, children }] : [];
-  };
-  return sections
+): NavSection[] =>
+  sections
     .filter((section) => isVisible(section.visibleIn, mode))
     .map((section) => ({
       ...section,
-      items: section.items.flatMap(resolveItem),
+      items: section.items.filter(
+        (item) =>
+          isVisible(item.visibleIn, mode) &&
+          (!item.permission || permitted(item.permission)),
+      ),
     }))
     .filter((section) => section.items.length > 0);
-};
 
 const pathRules = (): Map<string, Visibility[][]> => {
   const rules = new Map<string, Visibility[][]>();
-  const add = (to: string, chain: (Visibility | undefined)[]) => {
-    const defined = chain.filter((rule): rule is Visibility => Boolean(rule));
-    rules.set(to, [...(rules.get(to) ?? []), defined]);
-  };
   for (const section of [
     ...NAV_SECTIONS,
     ...SETTINGS_SECTIONS,
     { items: FOOTER_ITEMS },
   ]) {
     for (const item of section.items) {
-      if (item.children) {
-        for (const child of item.children) {
-          add(child.to, [section.visibleIn, item.visibleIn, child.visibleIn]);
-        }
-      } else {
-        add(item.to, [section.visibleIn, item.visibleIn]);
-      }
+      const chain = [section.visibleIn, item.visibleIn].filter(
+        (rule): rule is Visibility => Boolean(rule),
+      );
+      rules.set(item.to, [...(rules.get(item.to) ?? []), chain]);
     }
   }
   return rules;

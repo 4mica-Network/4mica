@@ -355,7 +355,7 @@
   "ipAllowlist.save": "Speichern",
   "nav.section.organization": "Organisation",
   "nav.section.workspace": "Arbeitsbereich",
-  "nav.securityCompliance": "Sicherheit & Compliance",
+  "nav.section.security": "Sicherheit",
   "nav.securityPolicies": "Sicherheitsrichtlinien",
   "nav.domainsSso": "Domains & SSO",
   "nav.spendingLimits": "Ausgabenlimits",
