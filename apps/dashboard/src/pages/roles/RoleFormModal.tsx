@@ -1,4 +1,4 @@
-import { Button, Checkbox, Modal } from "@4mica/ui";
+import { Button, Modal, Segmented } from "@4mica/ui";
 import { useAppDispatch, useAppSelector } from "@stores/hooks";
 import type { Permission } from "@stores/organization/type";
 import { PROJECT_ROLES, type ProjectRole } from "@stores/project/type";
@@ -10,17 +10,19 @@ import {
   selectSecurityFailure,
 } from "@stores/security";
 import type { CustomRole } from "@stores/security/type";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { FieldRow, Select, TextArea, TextInput } from "@/components/form";
-import { useOnSuccess } from "@/hooks/useOnSuccess";
 import {
-  groupPermissions,
-  onlyAssignable,
-  togglePermission,
-} from "./permissions";
+  ComboBox,
+  FieldRow,
+  InlineFieldRow,
+  TextArea,
+  TextInput,
+} from "@/components/form";
+import { useOnSuccess } from "@/hooks/useOnSuccess";
+import { onlyAssignable } from "./permissions";
 
-export function PermissionChecklist({
+export function PermissionPicker({
   assignable,
   selected,
   onChange,
@@ -30,40 +32,28 @@ export function PermissionChecklist({
   onChange: (next: Permission[]) => void;
 }) {
   const { t } = useTranslation();
-  const groups = useMemo(() => groupPermissions(assignable), [assignable]);
+  const label = (permission: Permission) =>
+    t(`security.permission.${permission}`, { defaultValue: permission });
+  const chosen = onlyAssignable(selected, assignable);
 
   return (
-    <div className="flex flex-col gap-4" data-testid="permission-checklist">
-      {groups.map((group) => (
-        <fieldset key={group.area} className="flex flex-col gap-2">
-          <legend className="mb-1 font-medium text-ink-strong text-xs uppercase tracking-wider">
-            {t(`security.area.${group.area}`, { defaultValue: group.area })}
-          </legend>
-          {group.permissions.map((permission) => (
-            <Checkbox
-              key={permission}
-              variant="square"
-              checked={selected.includes(permission)}
-              onChange={(on) =>
-                onChange(togglePermission(selected, permission, on, assignable))
-              }
-              data-testid={`permission-${permission}`}
-            >
-              <span className="flex flex-col">
-                <span className="text-ink-strong text-sm">
-                  {t(`security.permission.${permission}`, {
-                    defaultValue: permission,
-                  })}
-                </span>
-                <span className="font-mono text-ink-subtle text-xs">
-                  {permission}
-                </span>
-              </span>
-            </Checkbox>
-          ))}
-        </fieldset>
-      ))}
-    </div>
+    <ComboBox
+      id="role-permissions"
+      options={assignable.map((permission) => ({
+        value: permission,
+        title: label(permission),
+      }))}
+      selectedValues={chosen}
+      selectedText={(count) =>
+        count <= 2
+          ? chosen.map(label).join(", ")
+          : t("security.roles.permissionCount", { count })
+      }
+      onChange={(values) =>
+        onChange(assignable.filter((item) => values.includes(item)))
+      }
+      data-testid="role-permissions"
+    />
   );
 }
 
@@ -127,6 +117,7 @@ export function RoleFormModal({
         role ? t("security.roles.editTitle") : t("security.roles.createTitle")
       }
       description={t("security.roles.formDescription")}
+      size="lg"
       data-testid="role-modal"
       footer={
         <div className="flex w-full items-center justify-end gap-2">
@@ -170,30 +161,29 @@ export function RoleFormModal({
           />
         </FieldRow>
         <FieldRow
-          title={t("security.roles.fields.projectRole")}
-          description={t("security.roles.fields.projectRoleHint")}
-          htmlFor="role-project-role"
-        >
-          <Select
-            id="role-project-role"
-            value={projectRole}
-            options={PROJECT_ROLES.map((value) => ({
-              value,
-              title: t(`security.projectRole.${value}`),
-            }))}
-            onChange={(value) => setProjectRole(value as ProjectRole)}
-          />
-        </FieldRow>
-        <FieldRow
           title={t("security.roles.fields.permissions")}
-          description={t("security.roles.fields.permissionsHint")}
+          htmlFor="role-permissions"
         >
-          <PermissionChecklist
+          <PermissionPicker
             assignable={assignable}
             selected={permissions}
             onChange={setPermissions}
           />
         </FieldRow>
+        <InlineFieldRow
+          title={t("security.roles.fields.projectRole")}
+          description={t("security.roles.fields.projectRoleHint")}
+        >
+          <Segmented
+            label={t("security.roles.fields.projectRole")}
+            value={projectRole}
+            options={PROJECT_ROLES.map((value) => ({
+              value,
+              label: t(`security.projectRole.${value}`),
+            }))}
+            onChange={setProjectRole}
+          />
+        </InlineFieldRow>
       </div>
     </Modal>
   );

@@ -15,12 +15,8 @@ import { createStore } from "redux";
 import { describe, expect, it, vi } from "vitest";
 import "@/i18n";
 import { RolesSettings } from "./index";
-import {
-  groupPermissions,
-  onlyAssignable,
-  togglePermission,
-} from "./permissions";
-import { PermissionChecklist } from "./RoleFormModal";
+import { onlyAssignable } from "./permissions";
+import { PermissionPicker } from "./RoleFormModal";
 
 const ASSIGNABLE: Permission[] = [
   "members.manage",
@@ -82,52 +78,45 @@ const renderRoles = (permissions: Permission[]) => {
   );
 };
 
-describe("permission checklist", () => {
-  it("offers only the permissions the API says can be assigned, grouped by area", () => {
+describe("permission picker", () => {
+  it("offers only the permissions the API says can be assigned", () => {
     render(
-      <PermissionChecklist
+      <PermissionPicker
         assignable={ASSIGNABLE}
         selected={[]}
         onChange={() => {}}
       />,
     );
 
+    fireEvent.click(screen.getByTestId("role-permissions-trigger"));
     for (const permission of ASSIGNABLE) {
       expect(
-        screen.getByTestId(`permission-${permission}-checkbox`),
+        screen.getByTestId(`role-permissions-option-${permission}-checkbox`),
       ).toBeInTheDocument();
     }
     expect(
-      screen.queryByTestId("permission-security.manage-checkbox"),
+      screen.queryByTestId("role-permissions-option-security.manage-checkbox"),
     ).toBeNull();
-    expect(screen.queryByTestId("permission-roles.manage-checkbox")).toBeNull();
-    expect(screen.getByText("Finance")).toBeInTheDocument();
-    expect(screen.getByText("Members")).toBeInTheDocument();
   });
 
   it("never returns a permission outside the assignable list", () => {
     const onChange = vi.fn();
     render(
-      <PermissionChecklist
+      <PermissionPicker
         assignable={ASSIGNABLE}
         selected={["security.manage" as Permission]}
         onChange={onChange}
       />,
     );
 
-    fireEvent.click(screen.getByText("Read the audit log"));
+    fireEvent.click(screen.getByTestId("role-permissions-trigger"));
+    fireEvent.click(
+      screen.getByTestId("role-permissions-option-audit.read-checkbox"),
+    );
     expect(onChange).toHaveBeenCalledWith(["audit.read"]);
   });
 
-  it("keeps helpers within the assignable set", () => {
-    expect(groupPermissions(ASSIGNABLE).map((group) => group.area)).toEqual([
-      "members",
-      "audit",
-      "finance",
-    ]);
-    expect(
-      togglePermission(["finance.read"], "members.manage", true, ASSIGNABLE),
-    ).toEqual(["members.manage", "finance.read"]);
+  it("keeps saved permissions within the assignable set", () => {
     expect(onlyAssignable(ROLE.permissions, ASSIGNABLE)).toEqual([
       "audit.read",
     ]);
