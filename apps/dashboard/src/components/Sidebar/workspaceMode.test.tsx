@@ -225,10 +225,10 @@ describe("sidebar in an organization", () => {
     ).toHaveAttribute("href", "/settings/general");
   });
 
-  it("shows which workspace the settings belong to", () => {
+  it("leaves the workspace name out of the settings sidebar", () => {
     renderSidebar(storeFor([organization(), ACME], "acme"), "/settings/team");
 
-    expect(screen.getByTestId("settings-workspace")).toHaveTextContent("Acme");
+    expect(screen.queryByTestId("active-organization")).toBeNull();
   });
 
   it("groups settings and folds security into one entry", () => {

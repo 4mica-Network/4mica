@@ -387,20 +387,6 @@ function WorkspaceMenu({ collapsed }: { collapsed: boolean }) {
   );
 }
 
-function SettingsWorkspace({ collapsed }: { collapsed: boolean }) {
-  return (
-    <div
-      className={cn(
-        "flex h-11 w-full items-center overflow-hidden rounded-lg transition-[padding] duration-200",
-        collapsed ? "pl-0" : "pl-1.5",
-      )}
-      data-testid="settings-workspace"
-    >
-      <WorkspaceIdentity collapsed={collapsed} />
-    </div>
-  );
-}
-
 export function Sidebar({ collapsed }: { collapsed: boolean }) {
   const { t } = useTranslation();
   const inSettings = useLocation().pathname.startsWith("/settings");
@@ -460,17 +446,12 @@ export function Sidebar({ collapsed }: { collapsed: boolean }) {
     >
       <div className="flex flex-col gap-0.5 p-3">
         {inSettings ? (
-          <>
-            <div className="mb-2">
-              <ActionRow
-                icon={ArrowLeft}
-                label={t("sidebar.backToApp")}
-                onClick={() => navigate("/")}
-                collapsed={collapsed}
-              />
-            </div>
-            <SettingsWorkspace collapsed={collapsed} />
-          </>
+          <ActionRow
+            icon={ArrowLeft}
+            label={t("sidebar.backToApp")}
+            onClick={() => navigate("/")}
+            collapsed={collapsed}
+          />
         ) : (
           <WorkspaceMenu collapsed={collapsed} />
         )}
