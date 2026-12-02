@@ -39,6 +39,7 @@ import {
   createInvitations,
   createOrganization,
   declineInvitation,
+  deleteIfSoleMember,
   existingMemberEmails,
   findInvitationByTokenHash,
   findMemberIdentity,
@@ -47,6 +48,7 @@ import {
   getOrganization,
   handleTaken,
   type InvitationByToken,
+  isSoleMember,
   isVerifiedDomainOf,
   listMembers,
   listOrganizationsFor,
@@ -353,6 +355,25 @@ export const leaveOrganizationHandler: RouteHandler = async (
       reply,
       "You cannot leave your personal workspace.",
     );
+  }
+
+  if (await isSoleMember(tenant.orgId, tenant.userId)) {
+    if (!(await requireRecentAuth(request, reply, tenant))) {
+      return reply;
+    }
+    if (
+      await deleteIfSoleMember(
+        tenant.orgId,
+        tenant.userId,
+        actor(request, tenant.userId),
+      )
+    ) {
+      appLogger.info("Organization deleted as its last member left", {
+        userId: tenant.userId,
+        orgId: tenant.orgId,
+      });
+      return reply.code(204).send();
+    }
   }
 
   const result = await removeMember(tenant.orgId, null, tenant.userId, {

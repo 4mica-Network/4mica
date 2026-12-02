@@ -522,8 +522,12 @@ describe("organization routes", () => {
       await instance.close();
     });
 
-    it("refuses to let the last owner leave", async () => {
+    it("refuses to let the last owner leave while others remain", async () => {
       actInTeam("OWNER");
+      db.membership.findMany.mockResolvedValue([
+        { userId: USER_ID },
+        { userId: OTHER_USER_ID },
+      ]);
       db.$queryRaw.mockResolvedValue([{ id: "m1" }]);
       db.membership.findUnique.mockResolvedValue(memberRow(USER_ID, "OWNER"));
       const instance = await app();
@@ -537,6 +541,75 @@ describe("organization routes", () => {
       expect(res.statusCode).toBe(409);
       expect(res.json().error).toBe("last_owner");
       expect(db.membership.delete).not.toHaveBeenCalled();
+      expect(db.organization.update).not.toHaveBeenCalled();
+
+      await instance.close();
+    });
+
+    it("lets an owner leave when another owner remains", async () => {
+      actInTeam("OWNER");
+      db.membership.findMany.mockResolvedValue([
+        { userId: USER_ID },
+        { userId: OTHER_USER_ID },
+      ]);
+      db.$queryRaw.mockResolvedValue([{ id: "m1" }, { id: "m2" }]);
+      db.membership.findUnique.mockResolvedValue(memberRow(USER_ID, "OWNER"));
+      db.auditLog.create.mockResolvedValue({ id: "a" });
+      const instance = await app();
+
+      const res = await instance.inject({
+        method: "POST",
+        url: "/me/organization/leave",
+        headers: TEAM,
+      });
+
+      expect(res.statusCode).toBe(204);
+      expect(db.membership.delete).toHaveBeenCalled();
+      expect(db.organization.update).not.toHaveBeenCalled();
+      expect(auditActions()).toEqual(["member.left"]);
+
+      await instance.close();
+    });
+
+    it("deletes the organization when its only member leaves", async () => {
+      actInTeam("OWNER");
+      db.membership.findMany.mockResolvedValue([{ userId: USER_ID }]);
+      db.$queryRaw.mockResolvedValue([{ user_id: USER_ID }]);
+      db.auditLog.create.mockResolvedValue({ id: "a" });
+      const instance = await app();
+
+      const res = await instance.inject({
+        method: "POST",
+        url: "/me/organization/leave",
+        headers: TEAM,
+      });
+
+      expect(res.statusCode).toBe(204);
+      expect(db.organization.update.mock.calls[0][0]).toMatchObject({
+        where: { id: ORG_ID },
+        data: { handle: null },
+      });
+      expect(db.membership.delete).not.toHaveBeenCalled();
+      expect(auditActions()).toEqual(["org.deleted"]);
+
+      await instance.close();
+    });
+
+    it("asks the only member to sign in again before the organization goes", async () => {
+      actInTeam("OWNER");
+      authenticateRequest.mockResolvedValue(signedIn([60, -1]));
+      db.membership.findMany.mockResolvedValue([{ userId: USER_ID }]);
+      const instance = await app();
+
+      const res = await instance.inject({
+        method: "POST",
+        url: "/me/organization/leave",
+        headers: TEAM,
+      });
+
+      expect(res.statusCode).toBe(403);
+      expect(res.json().error).toBe("reauth_required");
+      expect(db.organization.update).not.toHaveBeenCalled();
 
       await instance.close();
     });

@@ -193,28 +193,56 @@ export const updateOrganization = (
     });
   });
 
+const softDelete = async (tx: Tx, orgId: string, meta: AuditFields) => {
+  const now = new Date();
+  await tx.organization.update({
+    where: { id: orgId },
+    data: { deletedAt: now, handle: null },
+  });
+  await tx.invitation.updateMany({
+    where: { organizationId: orgId, acceptedAt: null, revokedAt: null },
+    data: { revokedAt: now },
+  });
+  await tx.user.updateMany({
+    where: { defaultOrganizationId: orgId },
+    data: { defaultOrganizationId: null },
+  });
+  await writeAudit(tx, {
+    ...meta,
+    orgId,
+    action: "org.deleted",
+    targetType: "organization",
+    targetId: orgId,
+  });
+};
+
 export const softDeleteOrganization = (orgId: string, meta: AuditFields) =>
+  prisma.$transaction((tx) => softDelete(tx, orgId, meta));
+
+export const isSoleMember = async (orgId: string, userId: string) => {
+  const members = await prisma.membership.findMany({
+    where: { organizationId: orgId },
+    select: { userId: true },
+    take: 2,
+  });
+  return members.length === 1 && members[0]?.userId === userId;
+};
+
+export const deleteIfSoleMember = (
+  orgId: string,
+  userId: string,
+  meta: AuditFields,
+): Promise<boolean> =>
   prisma.$transaction(async (tx) => {
-    const now = new Date();
-    await tx.organization.update({
-      where: { id: orgId },
-      data: { deletedAt: now, handle: null },
-    });
-    await tx.invitation.updateMany({
-      where: { organizationId: orgId, acceptedAt: null, revokedAt: null },
-      data: { revokedAt: now },
-    });
-    await tx.user.updateMany({
-      where: { defaultOrganizationId: orgId },
-      data: { defaultOrganizationId: null },
-    });
-    await writeAudit(tx, {
-      ...meta,
-      orgId,
-      action: "org.deleted",
-      targetType: "organization",
-      targetId: orgId,
-    });
+    const members = await tx.$queryRaw<{ user_id: string }[]>`
+      SELECT "user_id" FROM "memberships"
+      WHERE "organization_id" = ${orgId}
+      FOR UPDATE`;
+    if (members.length !== 1 || members[0]?.user_id !== userId) {
+      return false;
+    }
+    await softDelete(tx, orgId, meta);
+    return true;
   });
 
 const MEMBER_SELECT = {
