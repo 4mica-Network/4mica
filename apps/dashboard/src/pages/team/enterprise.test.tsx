@@ -67,7 +67,6 @@ const renderTeam = (
             name: "Auditor",
             description: null,
             permissions: ["audit.read" as const],
-            projectRole: "VIEWER" as const,
             memberCount: 1,
             createdAt: "2026-11-01T00:00:00.000Z",
             updatedAt: "2026-11-01T00:00:00.000Z",

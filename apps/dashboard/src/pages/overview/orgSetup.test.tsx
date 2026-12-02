@@ -1,7 +1,5 @@
 import { INITIAL_STATE as ORGANIZATION_INITIAL_STATE } from "@stores/organization/reducer";
 import type { OrganizationSummary } from "@stores/organization/type";
-import { INITIAL_STATE as PROJECT_INITIAL_STATE } from "@stores/project/reducer";
-import type { ProjectMember, ProjectSummary } from "@stores/project/type";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { Provider } from "react-redux";
 import { MemoryRouter } from "react-router-dom";
@@ -16,34 +14,6 @@ vi.mock("@api/organization", () => ({ getInvitations }));
 const { OrgSetupCard } = await import("./OrgSetupCard");
 const { setupDismissKey, setupSteps } = await import("./setupSteps");
 
-const project = (over: Partial<ProjectSummary> = {}): ProjectSummary => ({
-  id: "main",
-  slug: "main",
-  name: "Main",
-  description: null,
-  isDefault: true,
-  restricted: false,
-  restrictProduction: false,
-  archived: false,
-  role: "ADMIN",
-  permissions: { SANDBOX: [], PRODUCTION: [] },
-  environments: [],
-  createdAt: "2026-11-01T00:00:00.000Z",
-  ...over,
-});
-
-const member = (over: Partial<ProjectMember> = {}): ProjectMember => ({
-  userId: "u_dev",
-  name: "Alan",
-  username: null,
-  email: null,
-  avatarUrl: null,
-  orgRole: "DEVELOPER",
-  projectRole: null,
-  effectiveRole: "DEVELOPER",
-  ...over,
-});
-
 const organization = (
   over: Partial<OrganizationSummary> = {},
 ): OrganizationSummary => ({
@@ -53,7 +23,7 @@ const organization = (
   avatarUrl: null,
   personal: false,
   role: "OWNER",
-  permissions: ["members.manage", "projects.create"],
+  permissions: ["members.manage"],
   memberCount: 1,
   createdAt: "2026-11-01T00:00:00.000Z",
   ...over,
@@ -62,21 +32,11 @@ const organization = (
 const done = (steps: ReturnType<typeof setupSteps>) =>
   Object.fromEntries(steps.map((step) => [step.id, step.done]));
 
-const base = {
-  memberCount: 1,
-  invitationCount: 0,
-  projects: [project()],
-  activeProjectId: "main",
-  activeMembers: [] as ProjectMember[],
-};
+const base = { memberCount: 1, invitationCount: 0 };
 
 describe("organization setup steps", () => {
   it("starts with nothing done", () => {
-    expect(done(setupSteps(base))).toEqual({
-      invite: false,
-      project: false,
-      access: false,
-    });
+    expect(done(setupSteps(base))).toEqual({ invite: false });
   });
 
   it("counts a teammate or a pending invitation as inviting the team", () => {
@@ -84,73 +44,20 @@ describe("organization setup steps", () => {
     expect(done(setupSteps({ ...base, invitationCount: 1 })).invite).toBe(true);
   });
 
-  it("needs a second project", () => {
-    const projects = [project(), project({ id: "api", isDefault: false })];
-
-    expect(done(setupSteps({ ...base, projects })).project).toBe(true);
-    expect(done(setupSteps({ ...base, projects })).access).toBe(false);
-  });
-
-  it("counts access as reviewed once a project is restricted", () => {
-    const projects = [
-      project(),
-      project({ id: "api", isDefault: false, restricted: true }),
-    ];
-
-    expect(done(setupSteps({ ...base, projects })).access).toBe(true);
-  });
-
-  it("counts explicit members on the project in view", () => {
-    const projects = [project(), project({ id: "api", isDefault: false })];
-    const activeMembers = [member({ projectRole: "ADMIN" })];
-
-    expect(
-      done(
-        setupSteps({
-          ...base,
-          projects,
-          activeProjectId: "api",
-          activeMembers,
-        }),
-      ).access,
-    ).toBe(true);
-    expect(
-      done(
-        setupSteps({
-          ...base,
-          projects,
-          activeProjectId: "main",
-          activeMembers,
-        }),
-      ).access,
-    ).toBe(false);
-  });
-
-  it("links each step to the page that completes it", () => {
+  it("links the step to the page that completes it", () => {
     expect(setupSteps(base).map((step) => step.to)).toEqual([
       "/settings/team?invite=1",
-      "/settings/projects",
-      "/settings/projects",
     ]);
   });
 });
 
-const renderCard = (
-  org: OrganizationSummary,
-  projects: ProjectSummary[] = [project()],
-) => {
+const renderCard = (org: OrganizationSummary) => {
   const state = {
     organization: {
       ...ORGANIZATION_INITIAL_STATE,
       items: [org],
       activeId: org.id,
       status: "loaded" as const,
-    },
-    project: {
-      ...PROJECT_INITIAL_STATE,
-      organizationId: org.id,
-      items: projects,
-      activeId: projects[0]?.id ?? null,
     },
   };
   return render(
@@ -173,24 +80,18 @@ describe("organization setup card", () => {
     renderCard(organization());
 
     expect(screen.getByText("Set up your organization")).toBeInTheDocument();
-    expect(screen.getByText("0 of 3 done")).toBeInTheDocument();
+    expect(screen.getByText("0 of 1 done")).toBeInTheDocument();
     expect(screen.getByTestId("org-setup-invite")).toHaveAttribute(
       "href",
       "/settings/team?invite=1",
     );
   });
 
-  it("marks inviting done once an invitation is pending", async () => {
+  it("disappears once an invitation is pending", async () => {
     getInvitations.mockResolvedValue({ items: [{ id: "inv_1" }] });
     renderCard(organization());
 
-    await waitFor(() =>
-      expect(screen.getByTestId("org-setup-invite")).toHaveAttribute(
-        "data-done",
-        "true",
-      ),
-    );
-    expect(screen.getByText("1 of 3 done")).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByTestId("org-setup")).toBeNull());
   });
 
   it("stays hidden from a developer and in a personal workspace", () => {
@@ -213,11 +114,8 @@ describe("organization setup card", () => {
     expect(getInvitations).not.toHaveBeenCalled();
   });
 
-  it("disappears once every step is done", () => {
-    renderCard(organization({ memberCount: 2 }), [
-      project(),
-      project({ id: "api", isDefault: false, restricted: true }),
-    ]);
+  it("stays hidden once the team has a second member", () => {
+    renderCard(organization({ memberCount: 2 }));
 
     expect(screen.queryByTestId("org-setup")).toBeNull();
   });

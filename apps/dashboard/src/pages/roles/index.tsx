@@ -54,11 +54,9 @@ function RoleRow({
           {t("security.roles.memberCount", { count: role.memberCount })}
         </Tag>
       }
-      hint={`${t("security.roles.permissionCount", {
+      hint={t("security.roles.permissionCount", {
         count: role.permissions.length,
-      })} · ${t("security.roles.projectRoleTag", {
-        role: t(`security.projectRole.${role.projectRole}`),
-      })}`}
+      })}
       actions={
         canManage && (
           <>

@@ -14,7 +14,6 @@ export const INITIAL_AUDIT_FILTERS: AuditFilters = {
   to: "",
   actorUserId: "",
   actionPrefix: "",
-  projectId: "",
   targetType: "",
   targetId: "",
   q: "",

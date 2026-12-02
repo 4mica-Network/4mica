@@ -14,18 +14,10 @@ import { useAppDispatch, useAppSelector } from "@stores/hooks";
 import { useTranslation } from "react-i18next";
 import { ListToolbar } from "@/components/ListToolbar";
 import { useNetworkOptions } from "@/hooks/useNetworkOptions";
-import { showsProjects, useWorkspaceMode } from "@/hooks/useWorkspaceMode";
 import { VISIBILITY_OPTIONS } from "./constants";
 
-export function AgentToolbar({
-  onBatchDelete,
-  onMove,
-}: {
-  onBatchDelete: () => void;
-  onMove: () => void;
-}) {
+export function AgentToolbar({ onBatchDelete }: { onBatchDelete: () => void }) {
   const { t } = useTranslation();
-  const canMove = showsProjects(useWorkspaceMode());
   const dispatch = useAppDispatch();
   const networkOptions = useNetworkOptions();
 
@@ -51,7 +43,6 @@ export function AgentToolbar({
             : dispatch(setAgentSelection(agents.map((item) => item.id)))
         }
         onBatchDelete={onBatchDelete}
-        onMove={canMove ? onMove : undefined}
       />
     ) : undefined;
 

@@ -16,13 +16,12 @@ import {
 } from "@stores/agent";
 import type { Agent } from "@stores/agent/type";
 import { useAppDispatch, useAppSelector } from "@stores/hooks";
-import { selectProjectCan } from "@stores/project/selector";
-import { PROJECT_PERMISSION } from "@stores/project/type";
+import { selectCan } from "@stores/organization/selector";
+import { PERMISSION } from "@stores/organization/type";
 import { Bot, Plus, TriangleAlert } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { PageSpinner } from "@/components/PageSpinner";
-import { MoveToProjectModal } from "@/components/Project/MoveToProjectModal";
 import { usePageTitle } from "@/hooks/usePageTitle";
 import { AgentRow } from "./AgentRow";
 import { AgentToolbar } from "./AgentToolbar";
@@ -48,10 +47,7 @@ export function Agents() {
   const [isCreateOpen, setIsCreateOpen] = useState(false);
   const [deleting, setDeleting] = useState<Agent | null>(null);
   const [isBatchDeleteOpen, setIsBatchDeleteOpen] = useState(false);
-  const [isMoveOpen, setIsMoveOpen] = useState(false);
-  const canWrite = useAppSelector(
-    selectProjectCan(PROJECT_PERMISSION.RESOURCES_WRITE),
-  );
+  const canWrite = useAppSelector(selectCan(PERMISSION.RESOURCES_WRITE));
 
   useEffect(() => {
     dispatch(fetchAgents());
@@ -106,10 +102,7 @@ export function Agents() {
 
       <div className="flex min-h-0 flex-1 flex-col gap-4">
         {hasLoaded && (agents.length > 0 || hasFilters) && (
-          <AgentToolbar
-            onBatchDelete={() => setIsBatchDeleteOpen(true)}
-            onMove={() => setIsMoveOpen(true)}
-          />
+          <AgentToolbar onBatchDelete={() => setIsBatchDeleteOpen(true)} />
         )}
 
         {showSpinner ? (
@@ -184,13 +177,6 @@ export function Agents() {
           </div>
         )}
       </div>
-
-      <MoveToProjectModal
-        isOpen={isMoveOpen}
-        onClose={() => setIsMoveOpen(false)}
-        kind="agent"
-        ids={selectedIds}
-      />
 
       <CreateAgentModal
         isOpen={isCreateOpen}

@@ -1,7 +1,9 @@
 import type { ApiKey } from "@stores/developer/type";
 import { INITIAL_STATE as ORGANIZATION_INITIAL_STATE } from "@stores/organization/reducer";
-import { INITIAL_STATE as PROJECT_INITIAL_STATE } from "@stores/project/reducer";
-import type { ProjectPermission, ProjectSummary } from "@stores/project/type";
+import type {
+  OrganizationSummary,
+  Permission,
+} from "@stores/organization/type";
 import serviceAccountActionTypes from "@stores/serviceAccount/actionTypes";
 import { INITIAL_STATE as SERVICE_ACCOUNT_INITIAL_STATE } from "@stores/serviceAccount/reducer";
 import type { ServiceAccount } from "@stores/serviceAccount/type";
@@ -20,26 +22,18 @@ vi.mock("@clerk/clerk-react", () => ({
 
 const { ServiceAccountsSettings } = await import("./index");
 
-const READ: ProjectPermission[] = ["project.read", "resources.read"];
-const MANAGE: ProjectPermission[] = [
-  ...READ,
-  "resources.write",
-  "keys.manage",
-  "service_accounts.manage",
-];
+const READ: Permission[] = ["resources.read"];
+const MANAGE: Permission[] = [...READ, "resources.write"];
 
-const project = (permissions: ProjectPermission[]): ProjectSummary => ({
-  id: "main",
-  slug: "main",
-  name: "Main",
-  description: null,
-  isDefault: true,
-  restricted: false,
-  restrictProduction: false,
-  archived: false,
+const organization = (permissions: Permission[]): OrganizationSummary => ({
+  id: "acme",
+  handle: "acme",
+  name: "Acme",
+  avatarUrl: null,
+  personal: false,
   role: "DEVELOPER",
-  permissions: { SANDBOX: permissions, PRODUCTION: permissions },
-  environments: [],
+  permissions,
+  memberCount: 2,
   createdAt: "2026-11-01T00:00:00.000Z",
 });
 
@@ -71,7 +65,7 @@ const KEY: ApiKey = {
 let dispatched: { type: string; payload?: unknown }[] = [];
 
 const renderPage = (
-  permissions: ProjectPermission[],
+  permissions: Permission[],
   account: ServiceAccount = ACCOUNT,
 ) => {
   dispatched = [];
@@ -79,14 +73,8 @@ const renderPage = (
     user: { ...USER_INITIAL_STATE, user: { id: "me", name: "Ada" } as User },
     organization: {
       ...ORGANIZATION_INITIAL_STATE,
+      items: [organization(permissions)],
       activeId: "acme",
-      status: "loaded" as const,
-    },
-    project: {
-      ...PROJECT_INITIAL_STATE,
-      organizationId: "acme",
-      items: [project(permissions)],
-      activeId: "main",
       status: "loaded" as const,
     },
     serviceAccount: {

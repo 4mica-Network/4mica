@@ -9,8 +9,8 @@ import {
 } from "@stores/developer";
 import type { ApiKey, RevealSecret } from "@stores/developer/type";
 import { useAppDispatch, useAppSelector } from "@stores/hooks";
-import { selectProjectCan } from "@stores/project/selector";
-import { PROJECT_PERMISSION } from "@stores/project/type";
+import { selectCan } from "@stores/organization/selector";
+import { PERMISSION } from "@stores/organization/type";
 import { formatDate } from "@utils/format";
 import { Ban, KeyRound, Plus, Trash2 } from "lucide-react";
 import { useState } from "react";
@@ -19,7 +19,7 @@ import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { IpAllowlistEditor } from "@/components/IpAllowlistField/IpAllowlistEditor";
 import { ListCard, ListItem } from "@/components/ListCard";
 import { SectionCard } from "@/components/layout";
-import { ProjectRestricted } from "@/components/Project/ProjectRestricted";
+import { WriteRestricted } from "@/components/Organization/WriteRestricted";
 import { RowActionsMenu } from "@/components/RowActionsMenu";
 import { CreateApiKeyModal } from "./CreateApiKeyModal";
 
@@ -132,9 +132,7 @@ function ApiKeyRow({ apiKey }: { apiKey: ApiKey }) {
 export function ApiKeysCard({ onReveal }: { onReveal: RevealSecret }) {
   const { t } = useTranslation();
   const apiKeys = useAppSelector(selectApiKeys);
-  const canManage = useAppSelector(
-    selectProjectCan(PROJECT_PERMISSION.KEYS_MANAGE),
-  );
+  const canManage = useAppSelector(selectCan(PERMISSION.RESOURCES_WRITE));
   const [creating, setCreating] = useState(false);
 
   return (
@@ -157,7 +155,7 @@ export function ApiKeysCard({ onReveal }: { onReveal: RevealSecret }) {
         )
       }
     >
-      <ProjectRestricted permission={PROJECT_PERMISSION.KEYS_MANAGE}>
+      <WriteRestricted>
         {apiKeys.length === 0 ? (
           <EmptyState
             variant="plain"
@@ -174,7 +172,7 @@ export function ApiKeysCard({ onReveal }: { onReveal: RevealSecret }) {
             ))}
           </ListCard>
         )}
-      </ProjectRestricted>
+      </WriteRestricted>
 
       <CreateApiKeyModal
         isOpen={creating}

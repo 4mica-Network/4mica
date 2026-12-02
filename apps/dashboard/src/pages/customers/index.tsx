@@ -14,8 +14,8 @@ import {
   setCustomerPage,
 } from "@stores/customer";
 import { useAppDispatch, useAppSelector } from "@stores/hooks";
-import { selectProjectCan } from "@stores/project/selector";
-import { PROJECT_PERMISSION } from "@stores/project/type";
+import { selectCan } from "@stores/organization/selector";
+import { PERMISSION } from "@stores/organization/type";
 import { Plus, TriangleAlert, Users } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -29,9 +29,7 @@ import { DeleteCustomerDialog } from "./DeleteCustomerDialog";
 export function Customers() {
   const { t } = useTranslation();
   const dispatch = useAppDispatch();
-  const canWrite = useAppSelector(
-    selectProjectCan(PROJECT_PERMISSION.RESOURCES_WRITE),
-  );
+  const canWrite = useAppSelector(selectCan(PERMISSION.RESOURCES_WRITE));
 
   const customers = useAppSelector(selectCustomers);
   const total = useAppSelector(selectCustomerTotal);

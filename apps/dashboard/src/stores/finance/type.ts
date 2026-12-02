@@ -56,7 +56,6 @@ export interface FinancialAlert {
   title: string;
   detail: string | null;
   policyId: string | null;
-  projectId: string | null;
   createdAt: string;
   acknowledgedAt: string | null;
   acknowledgedBy: UserRef | null;

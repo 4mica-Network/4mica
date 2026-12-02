@@ -72,7 +72,6 @@ describe("spending policy form", () => {
       alertThresholds: [50, 100],
     });
     expect(input).not.toHaveProperty("mode");
-    expect(input).not.toHaveProperty("projectId");
     expect(input).not.toHaveProperty("apiKeyId");
   });
 });

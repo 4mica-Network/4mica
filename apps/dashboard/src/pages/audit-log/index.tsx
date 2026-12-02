@@ -3,7 +3,6 @@ import { exportAuditLog } from "@api/exports";
 import { useAppDispatch, useAppSelector } from "@stores/hooks";
 import { selectCan } from "@stores/organization/selector";
 import { PERMISSION } from "@stores/organization/type";
-import { selectProjects } from "@stores/project/selector";
 import {
   fetchAuditLog,
   fetchMembers,
@@ -171,7 +170,6 @@ function AuditFiltersBar() {
   const dispatch = useAppDispatch();
   const { filters } = useAppSelector(selectAuditLog);
   const members = useAppSelector(selectMembers);
-  const projects = useAppSelector(selectProjects);
   const [showMore, setShowMore] = useState(() =>
     ADVANCED.some((key) => filters[key] !== INITIAL_AUDIT_FILTERS[key]),
   );
@@ -207,19 +205,6 @@ function AuditFiltersBar() {
             ]}
             onChange={(actorUserId) => apply({ actorUserId })}
             data-testid="audit-actor-filter"
-          />
-          <ListToolbar.Filter
-            label={t("auditLog.filter.project")}
-            value={filters.projectId}
-            options={[
-              { value: "", title: t("auditLog.filter.allProjects") },
-              ...projects.map((project) => ({
-                value: project.id,
-                title: project.name,
-              })),
-            ]}
-            onChange={(projectId) => apply({ projectId })}
-            data-testid="audit-project-filter"
           />
         </ListToolbar.Filters>
       </ListToolbar>

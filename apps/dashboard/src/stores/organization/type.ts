@@ -6,7 +6,6 @@ export const PERMISSION = {
   AUDIT_READ: "audit.read",
   WALLETS_MANAGE: "wallets.manage",
   BUSINESS_MANAGE: "business.manage",
-  PROJECTS_CREATE: "projects.create",
   RESOURCES_WRITE: "resources.write",
   RESOURCES_READ: "resources.read",
   PAYMENTS_READ: "payments.read",

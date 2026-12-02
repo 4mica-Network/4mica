@@ -25,7 +25,7 @@ export function useSwitchOrganization(): (id: string) => void {
     const destination = pathname.startsWith("/settings")
       ? settingsPathFor(
           pathname,
-          workspaceModeFor(target, [], organizations),
+          workspaceModeFor(target, organizations),
           (permission: Permission) => allows(target, permission),
         )
       : "/";

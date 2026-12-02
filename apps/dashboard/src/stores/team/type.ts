@@ -51,7 +51,6 @@ export interface AuditFilters {
   to: string;
   actorUserId: string;
   actionPrefix: string;
-  projectId: string;
   targetType: string;
   targetId: string;
   q: string;

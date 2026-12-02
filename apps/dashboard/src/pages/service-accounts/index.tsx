@@ -1,8 +1,8 @@
 import { Button, Card, EmptyState, Tag } from "@4mica/ui";
 import type { RevealSecret } from "@stores/developer/type";
 import { useAppDispatch, useAppSelector } from "@stores/hooks";
-import { selectProjectCan } from "@stores/project/selector";
-import { PROJECT_PERMISSION } from "@stores/project/type";
+import { selectCan } from "@stores/organization/selector";
+import { PERMISSION } from "@stores/organization/type";
 import {
   createServiceAccount,
   deleteServiceAccount,
@@ -292,9 +292,7 @@ export function ServiceAccountsSettings() {
   const accounts = useAppSelector(selectServiceAccounts);
   const status = useAppSelector(selectServiceAccountsStatus);
   const error = useAppSelector(selectServiceAccountsError);
-  const canManage = useAppSelector(
-    selectProjectCan(PROJECT_PERMISSION.SERVICE_ACCOUNTS_MANAGE),
-  );
+  const canManage = useAppSelector(selectCan(PERMISSION.RESOURCES_WRITE));
   const { secret, reveal, clear } = useEphemeralSecret();
 
   useEffect(() => {
@@ -315,9 +313,7 @@ export function ServiceAccountsSettings() {
         />
       ) : (
         <>
-          {!canManage && (
-            <RoleRestrictedNotice message={t("project.restricted")} />
-          )}
+          {!canManage && <RoleRestrictedNotice />}
           <RevealedSecretBanner secret={secret} onDismiss={clear} />
           {canManage && (
             <SettingsSection

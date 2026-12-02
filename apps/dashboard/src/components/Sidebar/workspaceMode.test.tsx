@@ -4,8 +4,6 @@ import type {
   OrganizationSummary,
   Permission,
 } from "@stores/organization/type";
-import { INITIAL_STATE as PROJECT_INITIAL_STATE } from "@stores/project/reducer";
-import type { ProjectSummary } from "@stores/project/type";
 import { INITIAL_STATE as USER_INITIAL_STATE } from "@stores/user/reducer";
 import type { User } from "@stores/user/type";
 import { fireEvent, render, screen, within } from "@testing-library/react";
@@ -29,7 +27,6 @@ const ALL: Permission[] = [
   "org.update",
   "members.manage",
   "audit.read",
-  "projects.create",
   "finance.read",
   "finance.manage",
   "security.manage",
@@ -59,27 +56,7 @@ const ACME = organization({
   memberCount: 3,
 });
 
-const project = (over: Partial<ProjectSummary> = {}): ProjectSummary => ({
-  id: "main",
-  slug: "main",
-  name: "Main",
-  description: null,
-  isDefault: true,
-  restricted: false,
-  restrictProduction: false,
-  archived: false,
-  role: "ADMIN",
-  permissions: { SANDBOX: [], PRODUCTION: [] },
-  environments: [],
-  createdAt: "2026-11-01T00:00:00.000Z",
-  ...over,
-});
-
-const storeFor = (
-  organizations: OrganizationSummary[],
-  activeId: string,
-  projects: ProjectSummary[] = [project()],
-) => {
+const storeFor = (organizations: OrganizationSummary[], activeId: string) => {
   const state = {
     user: {
       ...USER_INITIAL_STATE,
@@ -94,13 +71,7 @@ const storeFor = (
       activeId,
       status: "loaded" as const,
     },
-    project: {
-      ...PROJECT_INITIAL_STATE,
-      organizationId: activeId,
-      items: projects,
-      activeId: projects[0]?.id ?? null,
-      status: "loaded" as const,
-    },
+    environment: { environment: "sandbox" as const },
   };
   return createStore(() => state);
 };
@@ -128,10 +99,9 @@ const navLabels = () =>
     .map((link) => link.textContent);
 
 describe("sidebar in a personal workspace", () => {
-  it("has no project switcher and a single finance entry", () => {
+  it("has a single finance entry", () => {
     renderSidebar(storeFor([organization()], "personal"));
 
-    expect(screen.queryByTestId("project-switcher")).toBeNull();
     expect(navLabels()).toContain("Spending limits");
     expect(navLabels()).not.toContain("Policies & budgets");
   });
@@ -171,24 +141,12 @@ describe("sidebar in a personal workspace", () => {
 });
 
 describe("sidebar in an organization", () => {
-  it("hides the project switcher while there is only the default project", () => {
+  it("shows the team finance entries", () => {
     renderSidebar(storeFor([organization(), ACME], "acme"));
 
-    expect(screen.queryByTestId("project-switcher")).toBeNull();
     expect(navLabels()).toEqual(
       expect.arrayContaining(["Policies & budgets", "Alerts"]),
     );
-  });
-
-  it("shows the project switcher from the second project", () => {
-    renderSidebar(
-      storeFor([organization(), ACME], "acme", [
-        project(),
-        project({ id: "checkout", name: "Checkout", isDefault: false }),
-      ]),
-    );
-
-    expect(screen.getByTestId("project-switcher")).toBeInTheDocument();
   });
 
   it("names the organization in the header and offers its settings", () => {
@@ -240,7 +198,6 @@ describe("sidebar in an organization", () => {
     expect(navLabels()).toEqual([
       "General",
       "Team",
-      "Projects",
       "Business",
       "Plans",
       "Compliance",

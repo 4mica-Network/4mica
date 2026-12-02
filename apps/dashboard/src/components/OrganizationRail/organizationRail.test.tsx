@@ -23,12 +23,7 @@ vi.mock("@clerk/clerk-react", () => ({
 
 const { OrganizationRail } = await import("./index");
 
-const MANAGER: Permission[] = [
-  "org.update",
-  "members.manage",
-  "audit.read",
-  "projects.create",
-];
+const MANAGER: Permission[] = ["org.update", "members.manage", "audit.read"];
 
 const organization = (
   over: Partial<OrganizationSummary>,
@@ -56,7 +51,7 @@ const GLOBEX = organization({
   id: "globex",
   name: "Globex",
   role: "DEVELOPER",
-  permissions: ["projects.create"],
+  permissions: ["resources.read"],
   avatarUrl: "https://cdn.example.com/globex.png",
 });
 const ORGANIZATIONS = [PERSONAL, ACME, GLOBEX];

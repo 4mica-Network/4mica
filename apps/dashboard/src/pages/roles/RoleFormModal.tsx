@@ -1,7 +1,6 @@
-import { Button, Modal, Segmented } from "@4mica/ui";
+import { Button, Modal } from "@4mica/ui";
 import { useAppDispatch, useAppSelector } from "@stores/hooks";
 import type { Permission } from "@stores/organization/type";
-import { PROJECT_ROLES, type ProjectRole } from "@stores/project/type";
 import {
   clearSecurityFailure,
   runSecurityOp,
@@ -12,13 +11,7 @@ import {
 import type { CustomRole } from "@stores/security/type";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import {
-  ComboBox,
-  FieldRow,
-  InlineFieldRow,
-  TextArea,
-  TextInput,
-} from "@/components/form";
+import { ComboBox, FieldRow, TextArea, TextInput } from "@/components/form";
 import { useOnSuccess } from "@/hooks/useOnSuccess";
 import { onlyAssignable } from "./permissions";
 
@@ -76,14 +69,12 @@ export function RoleFormModal({
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
   const [permissions, setPermissions] = useState<Permission[]>([]);
-  const [projectRole, setProjectRole] = useState<ProjectRole>("VIEWER");
 
   useEffect(() => {
     if (isOpen) {
       setName(role?.name ?? "");
       setDescription(role?.description ?? "");
       setPermissions(onlyAssignable(role?.permissions ?? [], assignable));
-      setProjectRole(role?.projectRole ?? "VIEWER");
       dispatch(clearSecurityFailure());
     }
   }, [isOpen, role, assignable, dispatch]);
@@ -102,7 +93,6 @@ export function RoleFormModal({
           name: name.trim(),
           description: description.trim() || null,
           permissions: onlyAssignable(permissions, assignable),
-          projectRole,
         },
       }),
     );
@@ -170,20 +160,6 @@ export function RoleFormModal({
             onChange={setPermissions}
           />
         </FieldRow>
-        <InlineFieldRow
-          title={t("security.roles.fields.projectRole")}
-          description={t("security.roles.fields.projectRoleHint")}
-        >
-          <Segmented
-            label={t("security.roles.fields.projectRole")}
-            value={projectRole}
-            options={PROJECT_ROLES.map((value) => ({
-              value,
-              label: t(`security.projectRole.${value}`),
-            }))}
-            onChange={setProjectRole}
-          />
-        </InlineFieldRow>
       </div>
     </Modal>
   );

@@ -16,13 +16,12 @@ import {
 } from "@stores/apiListing";
 import type { ApiListing } from "@stores/apiListing/type";
 import { useAppDispatch, useAppSelector } from "@stores/hooks";
-import { selectProjectCan } from "@stores/project/selector";
-import { PROJECT_PERMISSION } from "@stores/project/type";
+import { selectCan } from "@stores/organization/selector";
+import { PERMISSION } from "@stores/organization/type";
 import { ArrowUpRight, Blocks, Plus, TriangleAlert } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { PageSpinner } from "@/components/PageSpinner";
-import { MoveToProjectModal } from "@/components/Project/MoveToProjectModal";
 import { usePageTitle } from "@/hooks/usePageTitle";
 import { links } from "@/lib/links";
 import { ApiListingRow } from "./ApiListingRow";
@@ -49,10 +48,7 @@ export function Apis() {
   const [isCreateOpen, setIsCreateOpen] = useState(false);
   const [deleting, setDeleting] = useState<ApiListing | null>(null);
   const [isBatchDeleteOpen, setIsBatchDeleteOpen] = useState(false);
-  const [isMoveOpen, setIsMoveOpen] = useState(false);
-  const canWrite = useAppSelector(
-    selectProjectCan(PROJECT_PERMISSION.RESOURCES_WRITE),
-  );
+  const canWrite = useAppSelector(selectCan(PERMISSION.RESOURCES_WRITE));
 
   useEffect(() => {
     dispatch(fetchApiListings());
@@ -107,10 +103,7 @@ export function Apis() {
 
       <div className="flex min-h-0 flex-1 flex-col gap-4">
         {hasLoaded && (listings.length > 0 || hasFilters) && (
-          <ApiListingToolbar
-            onBatchDelete={() => setIsBatchDeleteOpen(true)}
-            onMove={() => setIsMoveOpen(true)}
-          />
+          <ApiListingToolbar onBatchDelete={() => setIsBatchDeleteOpen(true)} />
         )}
 
         {showSpinner ? (
@@ -200,13 +193,6 @@ export function Apis() {
           </div>
         )}
       </div>
-
-      <MoveToProjectModal
-        isOpen={isMoveOpen}
-        onClose={() => setIsMoveOpen(false)}
-        kind="api_listing"
-        ids={selectedIds}
-      />
 
       <CreateApiListingModal
         isOpen={isCreateOpen}

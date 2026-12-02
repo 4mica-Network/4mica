@@ -3,7 +3,6 @@ import { INITIAL_STATE as FINANCE_INITIAL_STATE } from "@stores/finance/reducer"
 import type { SpendingPolicy } from "@stores/finance/type";
 import { INITIAL_STATE as ORGANIZATION_INITIAL_STATE } from "@stores/organization/reducer";
 import type { OrganizationSummary } from "@stores/organization/type";
-import { INITIAL_STATE as PROJECT_INITIAL_STATE } from "@stores/project/reducer";
 import { INITIAL_STATE as USER_INITIAL_STATE } from "@stores/user/reducer";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -66,7 +65,6 @@ const renderPolicies = (
       activeId: org.id,
       status: "loaded" as const,
     },
-    project: { ...PROJECT_INITIAL_STATE, organizationId: org.id },
     user: USER_INITIAL_STATE,
     finance: {
       ...FINANCE_INITIAL_STATE,

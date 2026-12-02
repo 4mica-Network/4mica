@@ -6,11 +6,6 @@ import {
   selectActiveOrganization,
 } from "@stores/organization/selector";
 import { PERMISSION } from "@stores/organization/type";
-import {
-  selectActiveProjectId,
-  selectProjectMembers,
-  selectProjects,
-} from "@stores/project/selector";
 import { Check, Circle, Users, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -26,9 +21,6 @@ export function OrgSetupCard() {
   const { t } = useTranslation();
   const { personal, canManageOrg } = useWorkspaceMode();
   const organization = useAppSelector(selectActiveOrganization);
-  const projects = useAppSelector(selectProjects);
-  const activeProjectId = useAppSelector(selectActiveProjectId);
-  const activeMembers = useAppSelector(selectProjectMembers);
   const organizationId = organization?.id ?? null;
   const eligible = Boolean(organization) && !personal && canManageOrg;
   const canSeeInvitations =
@@ -57,9 +49,6 @@ export function OrgSetupCard() {
   const steps = setupSteps({
     memberCount: organization.memberCount,
     invitationCount,
-    projects,
-    activeProjectId,
-    activeMembers,
   });
   const done = steps.filter((step) => step.done).length;
   const dismissed =
@@ -105,7 +94,7 @@ export function OrgSetupCard() {
           <X aria-hidden="true" className="h-4 w-4" />
         </button>
       </div>
-      <ol className="mt-3 grid gap-2 md:grid-cols-3">
+      <ol className="mt-3 grid gap-2">
         {steps.map((step) => (
           <li key={step.id}>
             <NavLink

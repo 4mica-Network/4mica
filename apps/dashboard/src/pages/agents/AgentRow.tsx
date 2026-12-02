@@ -9,8 +9,8 @@ import {
 } from "@stores/agent";
 import type { Agent } from "@stores/agent/type";
 import { useAppDispatch, useAppSelector } from "@stores/hooks";
-import { selectProjectCan } from "@stores/project/selector";
-import { PROJECT_PERMISSION } from "@stores/project/type";
+import { selectCan } from "@stores/organization/selector";
+import { PERMISSION } from "@stores/organization/type";
 import { EyeOff, Globe, Pencil, Trash2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router-dom";
@@ -32,9 +32,7 @@ export function AgentRow({
 }) {
   const { t } = useTranslation();
   const dispatch = useAppDispatch();
-  const canWrite = useAppSelector(
-    selectProjectCan(PROJECT_PERMISSION.RESOURCES_WRITE),
-  );
+  const canWrite = useAppSelector(selectCan(PERMISSION.RESOURCES_WRITE));
 
   const isPending = useAppSelector(
     selectIsAgentPending(agentPendingKeys.row(agent.id)),

@@ -35,9 +35,9 @@ describe("lazy stores", () => {
     expect(Object.keys(store.getState()).sort()).toEqual([
       "banner",
       "config",
+      "environment",
       "financeBadge",
       "organization",
-      "project",
       "user",
     ]);
   });

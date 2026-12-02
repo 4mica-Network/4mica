@@ -18,8 +18,8 @@ import { useParams } from "react-router-dom";
 import { BackBar } from "@/components/BackBar";
 import { LoadFailure } from "@/components/LoadFailure";
 import { SettingsSection } from "@/components/layout";
+import { WriteRestricted } from "@/components/Organization/WriteRestricted";
 import { PageSpinner } from "@/components/PageSpinner";
-import { ProjectRestricted } from "@/components/Project/ProjectRestricted";
 import { FaqEditor } from "@/components/Resource/FaqEditor";
 import { PolicyForm } from "@/components/Resource/PolicyForm";
 import { ReportsPanel } from "@/components/Resource/ReportsPanel";
@@ -96,7 +96,7 @@ export function ApiDetail() {
           {listing.name}
         </h1>
 
-        <ProjectRestricted>
+        <WriteRestricted>
           <DetailsForm listing={listing} />
 
           <ToggleSection
@@ -126,7 +126,7 @@ export function ApiDetail() {
           </ToggleSection>
 
           <SecretKeysSection resource={resource} />
-        </ProjectRestricted>
+        </WriteRestricted>
 
         <SettingsSection
           description={t("appDetail.reviewsLead")}

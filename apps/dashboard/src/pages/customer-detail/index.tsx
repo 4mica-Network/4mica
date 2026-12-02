@@ -9,15 +9,15 @@ import {
   selectHasLoadedCustomerDetail,
 } from "@stores/customer";
 import { useAppDispatch, useAppSelector } from "@stores/hooks";
-import { selectProjectCan } from "@stores/project/selector";
-import { PROJECT_PERMISSION } from "@stores/project/type";
+import { selectCan } from "@stores/organization/selector";
+import { PERMISSION } from "@stores/organization/type";
 import { useEffect } from "react";
 import { useTranslation } from "react-i18next";
 import { useParams } from "react-router-dom";
 import { BackBar } from "@/components/BackBar";
 import { LoadFailure } from "@/components/LoadFailure";
+import { WriteRestricted } from "@/components/Organization/WriteRestricted";
 import { PageSpinner } from "@/components/PageSpinner";
-import { ProjectRestricted } from "@/components/Project/ProjectRestricted";
 import { usePageTitle } from "@/hooks/usePageTitle";
 import { AccessPanel } from "./AccessPanel";
 import { ActivityPanel } from "./ActivityPanel";
@@ -33,9 +33,7 @@ import { RemovePanel } from "./RemovePanel";
 export function CustomerDetail() {
   const { t } = useTranslation();
   const dispatch = useAppDispatch();
-  const canWrite = useAppSelector(
-    selectProjectCan(PROJECT_PERMISSION.RESOURCES_WRITE),
-  );
+  const canWrite = useAppSelector(selectCan(PERMISSION.RESOURCES_WRITE));
   const { id = "" } = useParams<{ id: string }>();
 
   const shown = useAppSelector(selectDetailCustomer);
@@ -101,7 +99,7 @@ export function CustomerDetail() {
           <OverviewTiles overview={overview} />
         </div>
 
-        <ProjectRestricted>
+        <WriteRestricted>
           <DetailsForm customer={customer} />
 
           <AccessPanel customer={customer} />
@@ -115,7 +113,7 @@ export function CustomerDetail() {
           <CreditPanel customer={customer} />
 
           <CouponsPanel customer={customer} />
-        </ProjectRestricted>
+        </WriteRestricted>
 
         <ActivityPanel customerId={customer.id} />
 

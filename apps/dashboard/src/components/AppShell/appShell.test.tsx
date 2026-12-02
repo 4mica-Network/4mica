@@ -13,7 +13,7 @@ vi.mock("@/components/Onboarding", () => ({ OnboardingGate: () => null }));
 vi.mock("@/components/OrganizationRail", () => ({
   OrganizationRail: () => <nav data-testid="organization-rail" />,
 }));
-vi.mock("@/components/Project/EnvironmentBar", () => ({
+vi.mock("@/components/EnvironmentBar", () => ({
   EnvironmentBar: () => <div data-testid="environment-bar">Sandbox</div>,
 }));
 

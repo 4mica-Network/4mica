@@ -30,7 +30,6 @@ export const LAZY_TRANSLATIONS = {
   "pages/payments": ["payments", "wallet"],
   "pages/plans": ["settings"],
   "pages/profile": ["settings", "onboarding"],
-  "pages/projects": ["settings"],
   "pages/service-accounts": ["developer"],
   "pages/spending-policies": ["finance"],
   "pages/policy-detail": ["finance"],

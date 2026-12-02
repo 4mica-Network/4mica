@@ -37,11 +37,7 @@ vi.mock("@stores/hooks", () => ({
   useAppSelector: (selector: (state: unknown) => unknown) =>
     selector({
       organization: { status: "loaded", activeId: "org_1", items: [] },
-      project: {
-        status: "loaded",
-        activeId: "project_1",
-        environment: "sandbox",
-      },
+      environment: { environment: "sandbox" },
     }),
 }));
 vi.mock("@stores/session", () => ({

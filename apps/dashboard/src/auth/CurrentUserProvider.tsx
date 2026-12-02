@@ -1,17 +1,13 @@
 import { setAuthTokenProvider, setUnauthorizedHandler } from "@api/client";
 import { useAuth, useClerk } from "@clerk/clerk-react";
 import { fetchConfig } from "@stores/config/actions";
+import { selectEnvironment } from "@stores/environment/selector";
 import { useAppDispatch, useAppSelector } from "@stores/hooks";
 import { fetchOrganizations } from "@stores/organization/actions";
 import {
   selectActiveOrganizationId,
   selectHasResolvedOrganizations,
 } from "@stores/organization/selector";
-import {
-  selectActiveProjectId,
-  selectEnvironment,
-  selectHasResolvedProjects,
-} from "@stores/project/selector";
 import { resetSession } from "@stores/session";
 import { fetchUser } from "@stores/user/actions";
 import { Fragment, type ReactNode, useEffect, useRef, useState } from "react";
@@ -29,8 +25,6 @@ export function CurrentUserProvider({ children }: { children: ReactNode }) {
   const [sessionUserId, setSessionUserId] = useState<string | null>(null);
   const organizationsResolved = useAppSelector(selectHasResolvedOrganizations);
   const activeOrganizationId = useAppSelector(selectActiveOrganizationId);
-  const projectsResolved = useAppSelector(selectHasResolvedProjects);
-  const activeProjectId = useAppSelector(selectActiveProjectId);
   const environment = useAppSelector(selectEnvironment);
 
   const getTokenRef = useRef(getToken);
@@ -101,16 +95,13 @@ export function CurrentUserProvider({ children }: { children: ReactNode }) {
   if (
     !tokenReady ||
     (isSignedIn && sessionUserId !== userId) ||
-    !organizationsResolved ||
-    (activeOrganizationId && !projectsResolved)
+    !organizationsResolved
   ) {
     return <FullScreenLoader />;
   }
 
   return (
-    <Fragment
-      key={`${activeOrganizationId ?? "default"}:${activeProjectId ?? "default"}:${environment}`}
-    >
+    <Fragment key={`${activeOrganizationId ?? "default"}:${environment}`}>
       {children}
     </Fragment>
   );

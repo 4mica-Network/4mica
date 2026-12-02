@@ -18,15 +18,15 @@ import configReducer from "./config/reducer";
 import configSaga from "./config/saga";
 import type customerReducer from "./customer/reducer";
 import type developerReducer from "./developer/reducer";
+import environmentReducer from "./environment/reducer";
+import environmentSaga from "./environment/saga";
+import { scopeHeaders } from "./environment/selector";
 import type financeReducer from "./finance/reducer";
 import financeBadgeReducer from "./financeBadge/reducer";
 import financeBadgeSaga from "./financeBadge/saga";
 import organizationReducer from "./organization/reducer";
 import organizationSaga from "./organization/saga";
 import type paymentReducer from "./payment/reducer";
-import projectReducer from "./project/reducer";
-import projectSaga from "./project/saga";
-import { projectHeaders } from "./project/selector";
 import { onStoreRegistered } from "./registry";
 import type resourceKeyReducer from "./resourceKey/reducer";
 import { sessionScoped } from "./rootSaga";
@@ -45,7 +45,7 @@ const eagerReducers = {
   config: configReducer,
   banner: bannerReducer,
   organization: organizationReducer,
-  project: projectReducer,
+  environment: environmentReducer,
   financeBadge: financeBadgeReducer,
 };
 
@@ -102,10 +102,10 @@ sagaMiddleware.run(sessionScoped, [
   ...financeBadgeSaga,
 ]);
 sagaMiddleware.run(function* () {
-  yield all([...organizationSaga, ...projectSaga]);
+  yield all([...organizationSaga, ...environmentSaga]);
 });
 
-setRequestHeadersProvider(() => projectHeaders(store.getState()));
+setRequestHeadersProvider(() => scopeHeaders(store.getState()));
 
 onStoreRegistered(({ name, reducer, watchers }) => {
   Object.assign(lazyReducers, { [name]: reducer });

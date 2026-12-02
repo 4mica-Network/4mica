@@ -6,8 +6,8 @@ import {
   type RevealSecret,
 } from "@stores/developer/type";
 import { useAppDispatch, useAppSelector } from "@stores/hooks";
-import { selectProjectCan } from "@stores/project/selector";
-import { PROJECT_PERMISSION } from "@stores/project/type";
+import { selectCan } from "@stores/organization/selector";
+import { PERMISSION } from "@stores/organization/type";
 import {
   createServiceAccountKey,
   fetchServiceAccountKeys,
@@ -295,9 +295,7 @@ export function KeysPanel({
   const dispatch = useAppDispatch();
   const keys = useAppSelector(selectServiceAccountKeys(accountId));
   const status = useAppSelector(selectServiceAccountKeysStatus(accountId));
-  const canManage = useAppSelector(
-    selectProjectCan(PROJECT_PERMISSION.KEYS_MANAGE),
-  );
+  const canManage = useAppSelector(selectCan(PERMISSION.RESOURCES_WRITE));
 
   useEffect(() => {
     dispatch(fetchServiceAccountKeys(accountId));

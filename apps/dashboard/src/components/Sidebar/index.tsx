@@ -24,9 +24,8 @@ import {
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { NavLink, useLocation, useNavigate } from "react-router-dom";
-import { ProjectSwitcher } from "@/components/Project/ProjectSwitcher";
 import { SidebarBanners } from "@/components/SidebarBanners";
-import { showsProjects, useWorkspaceMode } from "@/hooks/useWorkspaceMode";
+import { useWorkspaceMode } from "@/hooks/useWorkspaceMode";
 import { links } from "@/lib/links";
 import {
   FOOTER_ITEMS,
@@ -417,7 +416,6 @@ export function Sidebar({ collapsed }: { collapsed: boolean }) {
     mode,
     permitted,
   );
-  const showProjects = showsProjects(mode);
   useFinanceBadgeRefresh();
 
   useEffect(() => {
@@ -448,11 +446,6 @@ export function Sidebar({ collapsed }: { collapsed: boolean }) {
           />
         ) : (
           <WorkspaceMenu collapsed={collapsed} />
-        )}
-        {showProjects && (
-          <div className="mt-1">
-            <ProjectSwitcher collapsed={collapsed} />
-          </div>
         )}
       </div>
 

@@ -1,11 +1,9 @@
 import { cn } from "@4mica/ui";
+import { switchEnvironment } from "@stores/environment/actions";
+import { selectEnvironment } from "@stores/environment/selector";
+import { ENVIRONMENTS, type Environment } from "@stores/environment/type";
 import { useAppDispatch, useAppSelector } from "@stores/hooks";
-import { switchEnvironment } from "@stores/project/actions";
-import {
-  selectActiveProject,
-  selectEnvironment,
-} from "@stores/project/selector";
-import { ENVIRONMENTS, type Environment } from "@stores/project/type";
+import { selectActiveOrganizationId } from "@stores/organization/selector";
 import { FlaskConical, Radio } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { useLeaveDetail } from "./useLeaveDetail";
@@ -67,9 +65,9 @@ function EnvironmentSwitch({ environment }: { environment: Environment }) {
 export function EnvironmentBar() {
   const { t } = useTranslation();
   const environment = useAppSelector(selectEnvironment);
-  const project = useAppSelector(selectActiveProject);
+  const organizationId = useAppSelector(selectActiveOrganizationId);
 
-  if (!project) {
+  if (!organizationId) {
     return null;
   }
 
@@ -95,7 +93,6 @@ export function EnvironmentBar() {
         )}
         {t(
           isProduction ? "environment.productionBar" : "environment.sandboxBar",
-          { project: project.name },
         )}
       </span>
       <EnvironmentSwitch environment={environment} />

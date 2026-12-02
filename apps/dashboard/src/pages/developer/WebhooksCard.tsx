@@ -10,8 +10,8 @@ import {
 } from "@stores/developer";
 import type { RevealSecret, Webhook } from "@stores/developer/type";
 import { useAppDispatch, useAppSelector } from "@stores/hooks";
-import { selectProjectCan } from "@stores/project/selector";
-import { PROJECT_PERMISSION } from "@stores/project/type";
+import { selectCan } from "@stores/organization/selector";
+import { PERMISSION } from "@stores/organization/type";
 import {
   ListChecks,
   Plus,
@@ -25,7 +25,7 @@ import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { ComboBox, FieldRow } from "@/components/form";
 import { ListCard, ListItem } from "@/components/ListCard";
 import { SectionCard } from "@/components/layout";
-import { ProjectRestricted } from "@/components/Project/ProjectRestricted";
+import { WriteRestricted } from "@/components/Organization/WriteRestricted";
 import { RowActionsMenu } from "@/components/RowActionsMenu";
 import { CreateWebhookModal } from "./CreateWebhookModal";
 
@@ -210,9 +210,7 @@ function WebhookRow({
 export function WebhooksCard({ onReveal }: { onReveal: RevealSecret }) {
   const { t } = useTranslation();
   const webhooks = useAppSelector(selectWebhooks);
-  const canWrite = useAppSelector(
-    selectProjectCan(PROJECT_PERMISSION.RESOURCES_WRITE),
-  );
+  const canWrite = useAppSelector(selectCan(PERMISSION.RESOURCES_WRITE));
   const [creating, setCreating] = useState(false);
 
   return (
@@ -235,7 +233,7 @@ export function WebhooksCard({ onReveal }: { onReveal: RevealSecret }) {
         )
       }
     >
-      <ProjectRestricted>
+      <WriteRestricted>
         {webhooks.length === 0 ? (
           <EmptyState
             variant="plain"
@@ -256,7 +254,7 @@ export function WebhooksCard({ onReveal }: { onReveal: RevealSecret }) {
             ))}
           </ListCard>
         )}
-      </ProjectRestricted>
+      </WriteRestricted>
 
       <CreateWebhookModal
         isOpen={creating}

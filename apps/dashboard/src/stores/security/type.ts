@@ -3,7 +3,6 @@ import type {
   OrganizationRole,
   Permission,
 } from "@stores/organization/type";
-import type { ProjectRole } from "@stores/project/type";
 
 export interface VerificationRecord {
   type: "TXT";
@@ -87,7 +86,6 @@ export interface CustomRole {
   name: string;
   description: string | null;
   permissions: Permission[];
-  projectRole: ProjectRole;
   memberCount: number;
   createdAt: string;
   updatedAt: string;
@@ -97,7 +95,6 @@ export interface CustomRoleInput {
   name: string;
   description: string | null;
   permissions: Permission[];
-  projectRole: ProjectRole;
 }
 
 export interface ScimToken {

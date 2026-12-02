@@ -80,10 +80,9 @@ export const updateGovernance = (data: GovernanceSettings) =>
     data,
   });
 
-export const getProjectAgents = (projectId: string) =>
+export const getPolicyAgents = () =>
   httpClient.request<AgentListResponse>({
     url: "/me/agents",
     method: HttpMethod.GET,
     params: { limit: 100 },
-    headers: { "X-Project-Id": projectId },
   });

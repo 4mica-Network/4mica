@@ -6,8 +6,8 @@ import {
 } from "@stores/customer";
 import type { Customer } from "@stores/customer/type";
 import { useAppDispatch, useAppSelector } from "@stores/hooks";
-import { selectProjectCan } from "@stores/project/selector";
-import { PROJECT_PERMISSION } from "@stores/project/type";
+import { selectCan } from "@stores/organization/selector";
+import { PERMISSION } from "@stores/organization/type";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router-dom";
 import { Masked } from "@/components/Masked";
@@ -20,9 +20,7 @@ import {
 export function CustomerRow({ customer }: { customer: Customer }) {
   const { t } = useTranslation();
   const dispatch = useAppDispatch();
-  const canWrite = useAppSelector(
-    selectProjectCan(PROJECT_PERMISSION.RESOURCES_WRITE),
-  );
+  const canWrite = useAppSelector(selectCan(PERMISSION.RESOURCES_WRITE));
 
   const isSelected = useAppSelector(selectIsCustomerSelected(customer.id));
 

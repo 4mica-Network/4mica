@@ -13,24 +13,19 @@ import {
 
 const PERSONAL: WorkspaceMode = {
   personal: true,
-  projectCount: 1,
   canManageOrg: true,
-  canSeeProjects: false,
   hasTeamOrganizations: false,
 };
 
 const OWNER: WorkspaceMode = {
   personal: false,
-  projectCount: 1,
   canManageOrg: true,
-  canSeeProjects: true,
   hasTeamOrganizations: true,
 };
 
 const DEVELOPER: WorkspaceMode = {
   ...OWNER,
   canManageOrg: false,
-  canSeeProjects: false,
 };
 
 const everything = () => true;
@@ -70,7 +65,6 @@ describe("navigation in a personal workspace", () => {
 
   it.each([
     "/settings/team",
-    "/settings/projects",
     "/settings/roles",
     "/settings/governance",
     "/settings/security",
@@ -118,7 +112,6 @@ describe("navigation in an organization", () => {
     expect(sections[0]?.items.map((item) => item.labelKey)).toEqual([
       "nav.account",
       "nav.team",
-      "nav.projects",
       "nav.business",
       "nav.plans",
       "nav.compliance",
@@ -161,11 +154,10 @@ describe("navigation in an organization", () => {
     );
   });
 
-  it("hides security and projects from a developer", () => {
+  it("hides security from a developer", () => {
     const keys = labels(resolveNav(SETTINGS_SECTIONS, DEVELOPER, everything));
 
     expect(keys).not.toContain("nav.securityPolicies");
-    expect(keys).not.toContain("nav.projects");
     expect(keys).toContain("nav.team");
     expect(isPathVisible("/settings/audit-log", DEVELOPER)).toBe(false);
     expect(isPathVisible("/settings/team", DEVELOPER)).toBe(true);

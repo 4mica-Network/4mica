@@ -11,7 +11,6 @@ import {
   ClipboardCheck,
   Code,
   CreditCard,
-  FolderKanban,
   Gauge,
   House,
   KeyRound,
@@ -70,7 +69,6 @@ export const isVisible = (
 };
 
 const orgManagers: Visibility = (mode) => !mode.personal && mode.canManageOrg;
-const projectManagers: Visibility = (mode) => mode.canSeeProjects;
 
 export const NAV_SECTIONS: NavSection[] = [
   { items: [{ to: "/", labelKey: "nav.home", icon: House, end: true }] },
@@ -217,12 +215,6 @@ export const SETTINGS_SECTIONS: NavSection[] = [
     items: [
       { to: "/settings/general", labelKey: "nav.account", icon: Building },
       { to: "/settings/team", labelKey: "nav.team", icon: Users },
-      {
-        to: "/settings/projects",
-        labelKey: "nav.projects",
-        icon: FolderKanban,
-        visibleIn: projectManagers,
-      },
       BUSINESS,
       PLANS,
       COMPLIANCE,

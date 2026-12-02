@@ -60,9 +60,5 @@
   "overview.setup.statusDone": "Erledigt",
   "overview.setup.statusTodo": "Noch offen",
   "overview.setup.invite.title": "Laden Sie Ihr Team ein",
-  "overview.setup.invite.hint": "Fügen Sie Ihre Kolleginnen und Kollegen hinzu und wählen Sie ihre Rollen.",
-  "overview.setup.project.title": "Projekt erstellen (optional)",
-  "overview.setup.project.hint": "Halten Sie Agenten, APIs und Schlüssel verschiedener Produkte getrennt.",
-  "overview.setup.access.title": "Projektzugriff festlegen",
-  "overview.setup.access.hint": "Öffnen Sie ein Projekt für alle oder nur für ausgewählte Personen."
+  "overview.setup.invite.hint": "Fügen Sie Ihre Kolleginnen und Kollegen hinzu und wählen Sie ihre Rollen."
 }

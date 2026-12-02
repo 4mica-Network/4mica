@@ -14,17 +14,13 @@ import { useAppDispatch, useAppSelector } from "@stores/hooks";
 import { useTranslation } from "react-i18next";
 import { ListToolbar } from "@/components/ListToolbar";
 import { useNetworkOptions } from "@/hooks/useNetworkOptions";
-import { showsProjects, useWorkspaceMode } from "@/hooks/useWorkspaceMode";
 
 export function ApiListingToolbar({
   onBatchDelete,
-  onMove,
 }: {
   onBatchDelete: () => void;
-  onMove: () => void;
 }) {
   const { t } = useTranslation();
-  const canMove = showsProjects(useWorkspaceMode());
   const dispatch = useAppDispatch();
   const networkOptions = useNetworkOptions();
 
@@ -50,7 +46,6 @@ export function ApiListingToolbar({
             : dispatch(setApiListingSelection(listings.map((item) => item.id)))
         }
         onBatchDelete={onBatchDelete}
-        onMove={canMove ? onMove : undefined}
       />
     ) : undefined;
 
