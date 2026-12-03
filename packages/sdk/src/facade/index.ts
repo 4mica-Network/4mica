@@ -5,7 +5,12 @@ import { type Config, ConfigBuilder } from "@/config";
 import { defaultEnv, readEnv } from "@/config/env";
 import { ClientError, ConfigError } from "@/errors";
 import { deposit } from "@/facade/deposit";
-import { payingFetch, SpendLimiter } from "@/facade/fetch";
+import {
+  type PayingContext,
+  payingFetch,
+  payingMcpCall,
+  SpendLimiter,
+} from "@/facade/fetch";
 import type {
   AssetRef,
   Balance,
@@ -25,6 +30,11 @@ import type { PaymentProtocol } from "@/facade/protocols/types";
 import { x402Protocol } from "@/facade/protocols/x402";
 import { assetRef, NetworkSession } from "@/facade/session";
 import { openPositions, settleAll } from "@/facade/settle";
+import type {
+  McpToolCall,
+  McpToolClient,
+  McpToolResult,
+} from "@/facade/transports/mcp";
 import {
   cancelWithdrawal,
   finalizeWithdrawal,
@@ -34,14 +44,22 @@ import {
 import { DEFAULT_NETWORK, NETWORKS, resolveNetwork } from "@/networks";
 
 export type * from "@/facade/models";
-export type { PaymentProtocol, PaymentTerms } from "@/facade/protocols/types";
+export type {
+  PaymentProtocol,
+  PaymentTerms,
+  PaymentTransport,
+} from "@/facade/protocols/types";
+export type {
+  McpToolCall,
+  McpToolClient,
+  McpToolResult,
+} from "@/facade/transports/mcp";
 
 const PROTOCOLS: ReadonlyMap<string, PaymentProtocol> = new Map([
   ["x402", x402Protocol],
 ]);
 
-// Declared as `@types/node` does, so the emitted types also check against a
-// `lib` without `esnext.disposable`; the two declarations merge.
+// Lets the emitted types check against a `lib` without `esnext.disposable`.
 declare global {
   interface SymbolConstructor {
     readonly asyncDispose: unique symbol;
@@ -99,13 +117,12 @@ function toBalance(asset: AssetRef, total: bigint, locked: bigint): Balance {
 }
 
 /**
- * Connect once, then deposit, pay and withdraw with amounts like `"5 USDC"`.
- * Each network the session touches gets its own `Client`, connected on first
- * use; `lowLevel()` returns it.
+ * A wallet session: deposit, pay and withdraw with amounts like `"5 USDC"`.
+ * Networks connect on first use; `lowLevel()` returns a network's `Client`.
  */
 export class FourMica {
   private readonly sessions = new Map<string, Promise<NetworkSession>>();
-  private readonly payments = new WeakMap<Response, PaymentRecord>();
+  private readonly payments = new WeakMap<object, PaymentRecord>();
   private closing?: Promise<void>;
 
   private constructor(
@@ -255,60 +272,67 @@ export class FourMica {
     return pendingWithdrawals(await this.session(options.network));
   }
 
-  /**
-   * What the wallet still owes and is still owed: one entry per asset and
-   * settlement cycle, soonest deadline first. Paid, claimed and defaulted
-   * positions are not listed.
-   */
+  /** Open debits and credits, one per asset and cycle, soonest deadline first. */
   async positions(options: NetworkOption = {}): Promise<Position[]> {
     return openPositions(await this.session(options.network));
   }
 
   /**
-   * Pays every open debit and claims every open credit, gaslessly where
-   * possible. One that fails does not stop the others: read each result's
-   * `status`. A debit left unpaid past its deadline is taken from the
-   * wallet's collateral, so this is the call to run after a cycle closes.
-   *
-   * A credit is claimable only once its cycle is funded; until then its
-   * claim comes back `"failed"`, before anything is sent. With no
-   * facilitator configured the wallet sends the transactions itself and
-   * pays their gas: for a token debit that is an approval of the exact
-   * amount, when the ClearingHouse lacks one, and then the payment.
+   * Pays every open debit and claims every open credit; check each result's `status`.
+   * - Run it after a cycle closes: a debit unpaid past its deadline is taken from collateral.
+   * - A credit is `"failed"` until its cycle is funded.
+   * - Gasless with a facilitator; without one, the wallet pays the gas.
    */
   async settle(options: SettleOptions = {}): Promise<SettleResult[]> {
     return settleAll(await this.session(options.network), options);
   }
 
-  /**
-   * Pays a 4Mica 402 on a network this session has open, within the spend
-   * limits, and retries once. Anything else comes back untouched.
-   */
+  /** Pays a 4Mica 402 within the spend limits and retries once. */
   async fetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
+    return payingFetch(
+      { ...(await this.payingCtx()), fetchFn: this.fetchFn },
+      input,
+      init,
+    );
+  }
+
+  /**
+   * Calls an MCP tool, paying it within the spend limits if it asks to be paid.
+   * `options` are the client's request options, e.g. `{ timeout }`.
+   */
+  async callTool(
+    client: McpToolClient,
+    call: McpToolCall,
+    options?: unknown,
+  ): Promise<McpToolResult> {
+    return payingMcpCall(await this.payingCtx(), client, call, options);
+  }
+
+  paymentFor(answer: object): PaymentRecord | undefined {
+    return this.payments.get(answer);
+  }
+
+  private async payingCtx(): Promise<PayingContext> {
+    const open = await this.openSessions();
+    return {
+      protocols: this.protocols,
+      sessionFor: (caip2) => open.get(caip2),
+      limiter: this.limiter,
+      record: (answer, payment) => this.payments.set(answer, payment),
+    };
+  }
+
+  private async openSessions(): Promise<Map<string, NetworkSession>> {
     await this.session();
     const open = new Map<string, NetworkSession>();
     for (const [caip2, pending] of this.sessions) {
       const session = await pending.catch(() => undefined);
       if (session) open.set(caip2, session);
     }
-    return payingFetch(
-      {
-        fetchFn: this.fetchFn,
-        protocols: this.protocols,
-        sessionFor: (caip2) => open.get(caip2),
-        limiter: this.limiter,
-        record: (response, payment) => this.payments.set(response, payment),
-      },
-      input,
-      init,
-    );
+    return open;
   }
 
-  paymentFor(response: Response): PaymentRecord | undefined {
-    return this.payments.get(response);
-  }
-
-  /** Concurrent and repeated calls share one cleanup, and its outcome. */
+  /** Safe to call more than once. */
   close(): Promise<void> {
     this.closing ??= (async () => {
       const sessions = await Promise.all(

@@ -71,7 +71,8 @@ const response = await client.fetch("https://api.example.com/data");
 | `client.deposit("5 USDC", options?)` | Deposits collateral, gasless where the network's facilitator can sponsor it. Resolves once core counts it. |
 | `client.balance()` / `client.balance("USDC")` | Collateral per asset: `total`, `locked`, and `available` as decimal strings, plus `raw` bigints. |
 | `client.fetch(input, init?)` | The global `fetch` signature. Pays a 4Mica 402 within the session's spend limits and retries once. |
-| `client.paymentFor(response)` | What `fetch` paid for a response, or `undefined`. |
+| `client.callTool(mcpClient, { name, arguments }, options?)` | Calls an MCP tool through an MCP client, such as the MCP SDK's `Client`, paying it like `fetch` when it asks over x402. `options` goes to the client's `callTool`. |
+| `client.paymentFor(answer)` | What `fetch` or `callTool` paid for a response or tool result, or `undefined`. |
 | `client.withdraw("2 USDC")` | Requests a withdrawal. The grace period starts now. |
 | `client.withdrawals()` | Pending withdrawal requests, each with `readyAt`. |
 | `client.finalizeWithdrawal("USDC")` | Pays out a requested withdrawal once its grace period has ended. |

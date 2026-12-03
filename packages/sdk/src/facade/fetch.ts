@@ -1,8 +1,21 @@
 import { formatUnits, parseAmount, toBaseUnits } from "@/amounts";
 import { SpendLimitError } from "@/errors";
 import type { AssetRef, PaymentRecord, SpendLimits } from "@/facade/models";
-import type { PaymentProtocol, PaymentTerms } from "@/facade/protocols/types";
+import type {
+  PaymentProtocol,
+  PaymentTerms,
+  PaymentTransport,
+} from "@/facade/protocols/types";
 import { assetRef, type NetworkSession } from "@/facade/session";
+import { httpTransport } from "@/facade/transports/http";
+import {
+  asksPayment,
+  type McpAnswer,
+  type McpToolCall,
+  type McpToolClient,
+  type McpToolResult,
+  mcpTransport,
+} from "@/facade/transports/mcp";
 
 const asList = (value: string | readonly string[] | undefined) =>
   value === undefined ? [] : typeof value === "string" ? [value] : value;
@@ -106,24 +119,30 @@ export class SpendLimiter {
   }
 }
 
-export interface FetchContext {
-  fetchFn: typeof fetch;
+export interface PayingContext {
   protocols: readonly PaymentProtocol[];
   /** `undefined` where this session does not pay. */
   sessionFor(caip2: string): NetworkSession | undefined;
   limiter: SpendLimiter;
-  record(response: Response, payment: PaymentRecord): void;
+  record(answer: object, payment: PaymentRecord): void;
 }
 
-export async function payingFetch(
-  ctx: FetchContext,
-  input: RequestInfo | URL,
-  init?: RequestInit,
-): Promise<Response> {
-  const request = new Request(input, init);
-  const response = await ctx.fetchFn(request.clone());
-  if (response.status !== 402) {
-    return response;
+export interface FetchContext extends PayingContext {
+  fetchFn: typeof fetch;
+}
+
+/** Sends `call`; if the answer asks for payment, pays it and sends the call again. */
+export async function withPayment<Call, Answer extends object>(
+  ctx: PayingContext,
+  transport: PaymentTransport<Call, Answer>,
+  call: Call,
+  send: (call: Call) => Promise<Answer>,
+  resource: string,
+): Promise<Answer> {
+  const answer = await send(call);
+  const required = await transport.required(answer);
+  if (required === undefined) {
+    return answer;
   }
 
   const options: {
@@ -132,45 +151,45 @@ export async function payingFetch(
     session: NetworkSession;
   }[] = [];
   for (const protocol of ctx.protocols) {
-    for (const terms of await protocol.terms(response.clone())) {
+    for (const terms of protocol.terms(required)) {
       const session = ctx.sessionFor(terms.network);
       if (session) options.push({ protocol, terms, session });
     }
   }
   if (options.length === 0) {
-    return response;
+    return answer;
   }
 
   let refusal: SpendLimitError | undefined;
   for (const { protocol, terms, session } of options) {
-    const reservation = await ctx.limiter.reserve(session, terms, request.url);
+    const reservation = await ctx.limiter.reserve(session, terms, resource);
     if (reservation instanceof SpendLimitError) {
       refusal ??= reservation;
       continue;
     }
 
-    const headers = new Headers(request.headers);
+    let payment: unknown;
     try {
-      for (const [name, value] of Object.entries(
-        await protocol.pay(terms, session.client),
-      )) {
-        headers.set(name, value);
-      }
+      payment = await protocol.pay(terms, session.client);
     } catch (err) {
       // Nothing has left this process.
       ctx.limiter.release(reservation);
       throw err;
     }
-    // Retried once; a second 402 goes back to the caller. If this throws the
-    // amount stays reserved: the seller may hold the payment and redeem it.
-    const paid = await ctx.fetchFn(new Request(request, { headers }));
-    if (paid.status === 402) {
+    // If this throws the amount stays reserved: the seller may hold the payment.
+    const paid = await send(transport.attach(call, payment));
+    // Asked again: the seller refused this payment.
+    const again = await transport.required(paid);
+    if (
+      again !== undefined &&
+      ctx.protocols.some((p) => p.terms(again).length > 0)
+    ) {
       ctx.limiter.release(reservation);
       return paid;
     }
     // A seller that says nothing is taken to charge for what it delivered.
     // The amount stays reserved either way: the payment is in its hands.
-    if (protocol.settled(paid) ?? paid.ok) {
+    if (protocol.settled(transport.report(paid)) ?? transport.delivered(paid)) {
       ctx.record(paid, {
         protocol: protocol.name,
         network: terms.network,
@@ -183,4 +202,49 @@ export async function payingFetch(
     return paid;
   }
   throw refusal as SpendLimitError;
+}
+
+export function payingFetch(
+  ctx: FetchContext,
+  input: RequestInfo | URL,
+  init?: RequestInit,
+): Promise<Response> {
+  const request = new Request(input, init);
+  return withPayment(
+    ctx,
+    httpTransport,
+    request,
+    // Cloned, so the body is still there for the paid retry.
+    (r) => ctx.fetchFn(r.clone()),
+    request.url,
+  );
+}
+
+export async function payingMcpCall(
+  ctx: PayingContext,
+  client: McpToolClient,
+  call: McpToolCall,
+  options?: unknown,
+): Promise<McpToolResult> {
+  const send = async (params: McpToolCall): Promise<McpAnswer> => {
+    try {
+      return (await client.callTool(
+        params,
+        undefined,
+        options,
+      )) as McpToolResult;
+    } catch (error) {
+      if (asksPayment(error)) return { error };
+      throw error;
+    }
+  };
+  const answer = await withPayment(
+    ctx,
+    mcpTransport,
+    call,
+    send,
+    `tool ${call.name}`,
+  );
+  if ("error" in answer) throw answer.error;
+  return answer;
 }
