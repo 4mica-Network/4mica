@@ -120,6 +120,14 @@ export const enforceAccessPolicy = async (
   }
 
   const sso = await ssoRequirement(request, tenant);
+  if (sso?.identityUnavailable) {
+    reply.code(503).header("Retry-After", "30").send({
+      error: "identity_unavailable",
+      message:
+        "This organization requires single sign-on for some members, and your identity could not be confirmed right now. Retry shortly.",
+    });
+    return false;
+  }
   if (sso) {
     reply.code(403).send({
       error: "sso_required",

@@ -255,12 +255,15 @@ const wouldLockOut = async (
   request: FastifyRequest,
   tenant: Tenant,
   row: ConnectionRow,
-): Promise<boolean> =>
-  unmetRequirement(
-    await callerDomains(request, tenant.orgId),
-    sessionSsoConnection(request),
-    [{ clerkConnectionId: row.clerkConnectionId, domain: row.domain }],
-  ) !== null;
+): Promise<boolean> => {
+  const domains = await callerDomains(request, tenant.orgId);
+  const provenance = sessionSsoConnection(request);
+  return domains === null
+    ? row.clerkConnectionId !== provenance
+    : unmetRequirement(domains, provenance, [
+        { clerkConnectionId: row.clerkConnectionId, domain: row.domain },
+      ]) !== null;
+};
 
 export const updateSsoConnectionHandler: RouteHandler = async (
   request,

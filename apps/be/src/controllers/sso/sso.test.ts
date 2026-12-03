@@ -422,6 +422,15 @@ describe("updating a connection", () => {
     expect(res.json().error).toBe("would_lock_out");
   });
 
+  it("refuses to enforce SSO when Clerk cannot confirm the caller's domain", async () => {
+    const domain = verifiedDomain();
+    const connection = fake.connection({ domainId: domain.id });
+    getUser.mockRejectedValue(new Error("down"));
+    const res = await patch(connection.id, { enforced: true });
+    expect(res.statusCode).toBe(409);
+    expect(res.json().error).toBe("would_lock_out");
+  });
+
   it("refuses to enforce from a password session even with a linked SAML account", async () => {
     const domain = verifiedDomain();
     const connection = fake.connection({ domainId: domain.id });
@@ -659,7 +668,55 @@ describe("ssoRequirement", () => {
     getUser.mockRejectedValue(new Error("down"));
     expect(await ssoRequirement(request(), tenant)).toEqual({
       domain: "acme.com",
+      identityUnavailable: true,
     });
+  });
+
+  it("fails closed when Clerk is unreachable and no local email is stored", async () => {
+    enforced();
+    getUser.mockRejectedValue(new Error("down"));
+    expect(
+      await ssoRequirement(
+        request({ user: { clerkUserId: "user_123", email: null } }),
+        tenant,
+      ),
+    ).toEqual({ domain: "acme.com", identityUnavailable: true });
+  });
+
+  it("does not trust a stale local email while Clerk is unreachable", async () => {
+    enforced();
+    getUser.mockRejectedValue(new Error("down"));
+    expect(
+      await ssoRequirement(
+        request({
+          user: { clerkUserId: "user_123", email: "ada@elsewhere.io" },
+        }),
+        tenant,
+      ),
+    ).toEqual({ domain: "acme.com", identityUnavailable: true });
+  });
+
+  it("still admits a session signed in through the connection while Clerk is unreachable", async () => {
+    enforced();
+    getUser.mockRejectedValue(new Error("down"));
+    expect(
+      await ssoRequirement(
+        withClaims({ sso_connection_id: "samlc_1" }),
+        tenant,
+      ),
+    ).toBeNull();
+  });
+
+  it("follows Clerk's primary email over a stale local one", async () => {
+    enforced();
+    expect(
+      await ssoRequirement(
+        request({
+          user: { clerkUserId: "user_123", email: "ada@elsewhere.io" },
+        }),
+        tenant,
+      ),
+    ).toEqual({ domain: "acme.com" });
   });
 
   it("caches the Clerk user", async () => {
@@ -681,5 +738,18 @@ describe("ssoRequirement", () => {
       error: "sso_required",
       domain: "acme.com",
     });
+  });
+
+  it("answers a retryable 503 when Clerk cannot confirm the identity", async () => {
+    enforced();
+    getUser.mockRejectedValue(new Error("down"));
+    const res = await (await app()).inject({
+      method: "GET",
+      url: "/me/organization/domains",
+      headers: HEADERS,
+    });
+    expect(res.statusCode).toBe(503);
+    expect(res.headers["retry-after"]).toBe("30");
+    expect(res.json().error).toBe("identity_unavailable");
   });
 });

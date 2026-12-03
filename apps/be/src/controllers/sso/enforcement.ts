@@ -12,6 +12,7 @@ export interface EnforcedConnection {
 
 export interface SsoRequirement {
   domain: string;
+  identityUnavailable?: true;
 }
 
 export const unmetRequirement = (
@@ -30,30 +31,25 @@ export const unmetRequirement = (
     : { domain: first.domain.domain };
 };
 
-const emailDomain = (email: string | null | undefined): string | null => {
-  const at = email?.lastIndexOf("@") ?? -1;
-  return email && at > 0 ? email.slice(at + 1).toLowerCase() : null;
-};
-
 export const callerDomains = async (
   request: FastifyRequest,
   orgId: string | null,
-): Promise<string[]> => {
+): Promise<string[] | null> => {
   const clerkUserId = request.user?.clerkUserId;
-  if (clerkUserId) {
-    try {
-      const primary = primaryEmailDomain(await getClerkUser(clerkUserId));
-      return primary ? [primary] : [];
-    } catch (error) {
-      appLogger.warn("Could not load Clerk user for SSO enforcement", {
-        orgId,
-        clerkUserId,
-        error,
-      });
-    }
+  if (!clerkUserId) {
+    return null;
   }
-  const local = emailDomain(request.user?.email);
-  return local ? [local] : [];
+  try {
+    const primary = primaryEmailDomain(await getClerkUser(clerkUserId));
+    return primary ? [primary] : [];
+  } catch (error) {
+    appLogger.warn("Could not load Clerk user for SSO enforcement", {
+      orgId,
+      clerkUserId,
+      error,
+    });
+    return null;
+  }
 };
 
 export const ssoRequirement = async (
@@ -73,11 +69,16 @@ export const ssoRequirement = async (
   }
 
   const provenance = sessionSsoConnection(request);
-  const unmet = unmetRequirement(
-    await callerDomains(request, tenant.orgId),
-    provenance,
-    connections,
-  );
+  const domains = await callerDomains(request, tenant.orgId);
+  const unmet =
+    domains === null
+      ? connections.some((c) => c.clerkConnectionId === provenance)
+        ? null
+        : {
+            domain: connections[0].domain.domain,
+            identityUnavailable: true as const,
+          }
+      : unmetRequirement(domains, provenance, connections);
   if (unmet) {
     appLogger.warn("SSO enforcement denied a session without SSO provenance", {
       orgId: tenant.orgId,
