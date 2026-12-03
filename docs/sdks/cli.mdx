@@ -35,7 +35,7 @@ To uninstall: `npm uninstall --global @4mica/cli`. Settings and wallet keys stay
 4mica wallets create                           # a wallet; prints its address
 ```
 
-Fund the wallet with test USDC as the [quickstart](/getting-started/quickstart) describes, then:
+Mint test USDC to the wallet's address as [Get test tokens](/getting-started/test-tokens) describes. The new wallet needs no ETH: another wallet can send the mint, and the deposit is gasless. Then:
 
 ```bash
 4mica deposit 10 --asset USDC                  # collateral to pay from
@@ -44,7 +44,7 @@ Fund the wallet with test USDC as the [quickstart](/getting-started/quickstart) 
 
 `4mica status` shows at any point whether the services answer, whether the wallet holds anything, and whether it has collateral.
 
-The CLI uses the Base Sepolia testnet unless told otherwise. Real funds move only after `--network base` or `4mica config set network base`.
+The CLI uses the Base Sepolia testnet unless told otherwise, even though the SDKs default to mainnet. `--network ethereum-sepolia` selects the other testnet. Real funds move only after `--network base` or `4mica config set network base`. `4mica networks` lists every network the CLI knows; see [supported networks](/getting-started/supported-networks) for which are live.
 
 ## Commands
 

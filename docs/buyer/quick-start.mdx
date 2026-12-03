@@ -67,8 +67,15 @@ const payment = client.paymentFor(response); // undefined if nothing was paid
 `client.fetch` pays a 4Mica `402` within the `spend` limits and retries once; any other response comes back untouched. A payment that breaks a limit throws `SpendLimitError` before anything is signed. Without `spend`, each payment is capped at `1 USDC` and only USDC is paid. [Make paid requests automatically](/buyer/make-paid-requests-automatically) covers how the limits apply, and the `@x402/fetch` integration for agents that already use it.
 
 <Warning>
-Start on Base Sepolia (`eip155:84532`) with small amounts. Move to production only after limits, logs, and withdrawal checks are routine.
+Start on Base Sepolia (`eip155:84532`) with free test tokens; see [Get test tokens](/getting-started/test-tokens). Keep the network explicit: the SDK uses Base mainnet, and real funds, when none is named. Move to production only after limits, logs, and withdrawal checks are routine.
 </Warning>
+
+The same session is available in the [Python SDK](/sdks/python/overview), and the [CLI](/sdks/cli) does the same from a terminal:
+
+```bash
+4mica deposit 5 --asset USDC
+4mica fetch https://api.example.com/data --max "0.50 USDC"
+```
 
 ## Before the agent pays
 

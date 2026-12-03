@@ -38,7 +38,8 @@ if (pending?.ready) await client.finalizeWithdrawal("USDC");
 ```
 
 - **`deposit`** is gasless where the network's facilitator can sponsor it
-  (Base Sepolia has one); `gas: "self"` sends the wallet's own transaction.
+  (Base, Base Sepolia, and Ethereum Sepolia each have one); `gas: "self"` sends
+  the wallet's own transaction.
   It checks the wallet balance before any signature prompt
   (`InsufficientBalanceError`) and resolves once Core counts the collateral.
   After `timeoutMs` (default 60 seconds) it returns `status: "pending"`
@@ -109,9 +110,11 @@ use:
 
 | Environment | Network ID | Use |
 | --- | --- | --- |
-| Base | `eip155:8453` | Production on the previous protocol version; 2.0 upgrade pending |
+| Base | `eip155:8453` | Production, real funds |
 | Base Sepolia | `eip155:84532` | Development and integration testing |
-| Ethereum Sepolia | `eip155:11155111` | Legacy, x402 v1 only |
+| Ethereum Sepolia | `eip155:11155111` | Testing on Ethereum |
+
+Ethereum mainnet (`eip155:1`) is coming soon.
 
 Start on Base Sepolia with a dedicated test wallet and a small amount. Move to
 Base only after signing policy, monitoring, settlement, and withdrawal handling

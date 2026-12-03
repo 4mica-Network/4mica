@@ -20,6 +20,15 @@ The goal is not to let the agent spend as freely as possible. The goal is to let
 
 Use [4mica dashboard](https://app.4mica.io) as the final check for collateral, open obligations, and spend controls.
 
+## Switch to mainnet
+
+Production runs on Base (`eip155:8453`). Ethereum mainnet is coming soon; see [supported networks](/getting-started/supported-networks).
+
+- Change the network your client names from `base-sepolia` to `base`. Nothing else in the code changes: the SDK selects the mainnet core and the hosted facilitator, `https://payment.4mica.io/`.
+- Deposit real collateral. There is no faucet on mainnet, and a testnet deposit does not back a mainnet payment.
+- Set spend limits before the first mainnet request. `client.fetch` pays up to `1 USDC` per request unless you set `spend`.
+- Keep the network explicit in configuration. The SDKs use Base mainnet when no network is named, so a test that forgets to name one spends real funds.
+
 ## Launch checklist
 
 ### Trust and verification

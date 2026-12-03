@@ -466,11 +466,13 @@ Server-side configuration allows a seller to:
 - keep internal operational details away from browser clients
 - verify that test and production traffic cannot cross accidentally
 
-Hosted 4Mica facilitator deployments commonly use:
+4Mica hosts one facilitator for mainnet and one for the testnets:
 
-```txt
-https://testnet.payment.4mica.io/
-```
+| Network | Hosted facilitator |
+| --- | --- |
+| Base (mainnet) | `https://payment.4mica.io/` |
+| Base Sepolia | `https://testnet.payment.4mica.io/` |
+| Ethereum Sepolia | `https://testnet.payment.4mica.io/` |
 
 The exact facilitator and Core endpoints can vary by network and environment.
 Use [supported networks](/getting-started/supported-networks) and live discovery

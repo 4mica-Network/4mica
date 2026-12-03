@@ -34,11 +34,13 @@ sign; escalate the mismatch through [support](mailto:support@4mica.io).
 
 ## Hosted facilitator
 
-Hosted deployments commonly use:
+4Mica hosts one facilitator for mainnet and one for the testnets:
 
-```txt
-https://testnet.payment.4mica.io/
-```
+| Network | Hosted facilitator |
+| --- | --- |
+| Base (mainnet) | `https://payment.4mica.io/` |
+| Base Sepolia | `https://testnet.payment.4mica.io/` |
+| Ethereum Sepolia | `https://testnet.payment.4mica.io/` |
 
-Your buyer applications normally see this only indirectly. Keep them pointed at
+The SDKs select the right one when you name a network. Your buyer applications normally see these only indirectly. Keep them pointed at
 seller APIs and let seller middleware handle facilitator calls.

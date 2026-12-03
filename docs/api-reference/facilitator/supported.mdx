@@ -7,6 +7,8 @@ description: "List schemes, networks, and x402 versions accepted by the facilita
 
 Check this endpoint before advertising a payment option or enabling a network.
 
+Each hosted facilitator lists its own networks. The examples call the testnet facilitator, which serves Base Sepolia and Ethereum Sepolia. `https://payment.4mica.io/supported` lists Base mainnet (`eip155:8453`).
+
 ## Responses
 
 <ResponseField name="kinds" type="array" required />
@@ -50,10 +52,10 @@ func main() {
 ```json 200 OK
 {
   "kinds": [
-    { "scheme": "4mica-credit", "network": "eip155:8453", "x402Version": 1 },
-    { "scheme": "4mica-credit", "network": "eip155:8453", "x402Version": 2 },
     { "scheme": "4mica-credit", "network": "eip155:84532", "x402Version": 1 },
-    { "scheme": "4mica-credit", "network": "eip155:84532", "x402Version": 2 }
+    { "scheme": "4mica-credit", "network": "eip155:84532", "x402Version": 2 },
+    { "scheme": "4mica-credit", "network": "eip155:11155111", "x402Version": 1 },
+    { "scheme": "4mica-credit", "network": "eip155:11155111", "x402Version": 2 }
   ],
   "extensions": [],
   "signers": {}

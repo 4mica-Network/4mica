@@ -22,7 +22,8 @@
           "getting-started/all-products",
           "getting-started/why-we-exist",
           "getting-started/usecases",
-          "getting-started/supported-networks"
+          "getting-started/supported-networks",
+          "getting-started/test-tokens"
         ]
       },
       {
@@ -125,6 +126,26 @@
               "sdks/typescript/client-operations",
               "sdks/typescript/x402-flow",
               "sdks/typescript/errors"
+            ]
+          },
+          {
+            "group": "Python SDK",
+            "pages": [
+              "sdks/python/overview",
+              "sdks/python/configuration",
+              "sdks/python/client-operations",
+              "sdks/python/x402-flow",
+              "sdks/python/errors"
+            ]
+          },
+          {
+            "group": "Rust SDK",
+            "pages": [
+              "sdks/rust/overview",
+              "sdks/rust/configuration",
+              "sdks/rust/client-operations",
+              "sdks/rust/x402-flow",
+              "sdks/rust/errors"
             ]
           }
         ]

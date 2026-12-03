@@ -90,13 +90,20 @@ Amounts are decimal strings with their asset: `"5 USDC"` or `{ amount: "5", asse
 
 ## Networks
 
-The default network is Base Sepolia (`DEFAULT_NETWORK`). Select another with the `network` option of `FourMica.connect` or the `FOURMICA_NETWORK` environment variable. Base still runs the previous protocol version, so 2.0 clients cannot pay there yet; see [supported networks](/getting-started/supported-networks).
+Select a network with the `network` option of `FourMica.connect` or the `FOURMICA_NETWORK` environment variable. Naming a network also selects its hosted facilitator, so deposits, withdrawals, and settlement are gasless there.
 
-| Shorthand          | CAIP-2            | Core API URL                              |
-| ------------------ | ----------------- | ----------------------------------------- |
-| `base`             | `eip155:8453`     | `https://base.api.4mica.io/`             |
-| `base-sepolia`     | `eip155:84532`    | `https://base.sepolia.api.4mica.io/`     |
-| `ethereum-sepolia` | `eip155:11155111` | `https://ethereum.sepolia.api.4mica.io/` (legacy, x402 v1 only) |
+| Shorthand          | CAIP-2            | Core API URL                             | Hosted facilitator                  |
+| ------------------ | ----------------- | ---------------------------------------- | ----------------------------------- |
+| `base`             | `eip155:8453`     | `https://base.api.4mica.io/`             | `https://payment.4mica.io/`         |
+| `base-sepolia`     | `eip155:84532`    | `https://base.sepolia.api.4mica.io/`     | `https://testnet.payment.4mica.io/` |
+| `ethereum-sepolia` | `eip155:11155111` | `https://ethereum.sepolia.api.4mica.io/` | `https://testnet.payment.4mica.io/` |
+
+Ethereum mainnet (`ethereum`, `eip155:1`) is coming soon. See [supported networks](/getting-started/supported-networks) for what is live.
+
+<Warning>
+  The default network is Base mainnet (`DEFAULT_NETWORK` is `"base"`), which moves real funds.
+  Name the network in every `FourMica.connect` call, and use `"base-sepolia"` while you develop.
+</Warning>
 
 Read network details from the exported `NETWORKS` constant:
 

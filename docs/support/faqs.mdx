@@ -157,18 +157,19 @@ asset.
 
 ### Which networks are supported?
 
-Base Sepolia is live on the 2.0 protocol and is where development, demos and
-pilots run today. Base still serves the previous protocol version until its
-upgrade lands, and Ethereum Sepolia is kept for legacy x402 v1 integrations.
+4Mica is live on Base mainnet and on two testnets, Base Sepolia and Ethereum
+Sepolia. Ethereum mainnet is coming soon.
 
 4Mica identifies networks with <Tooltip headline="CAIP-2" tip="Chain Agnostic Improvement Proposal 2: a standard format for identifying blockchain networks, such as eip155:8453 for Base.">CAIP-2</Tooltip> IDs:
 
-- Base Sepolia: `eip155:84532` (2.0, live)
-- Base: `eip155:8453` (upgrade pending)
-- Ethereum Sepolia: `eip155:11155111` (legacy, x402 v1 only)
+- Base: `eip155:8453` (mainnet, live)
+- Base Sepolia: `eip155:84532` (testnet, live)
+- Ethereum Sepolia: `eip155:11155111` (testnet, live)
+- Ethereum: `eip155:1` (mainnet, coming soon)
 
-Start on Base Sepolia unless your test requires another network. Use the
-current IDs and facilitator URLs in [supported networks](/getting-started/supported-networks).
+Build on Base Sepolia unless your test needs Ethereum, then go live on Base.
+Use the current IDs and facilitator URLs in
+[supported networks](/getting-started/supported-networks).
 
 ### Can I pay by card or bank transfer?
 
@@ -179,7 +180,7 @@ An application can offer cards, bank transfers, or an internal balance as an
 on-ramp or user-facing funding method, but that application layer is separate
 from the 4Mica guarantee and settlement protocol.
 
-Learn what agents pay with in [agentic payments](/core-concepts/agentic-payments).
+Learn what agents pay with in [agentic payments](/background/agentic-payments).
 
 ### What costs should I plan for?
 
@@ -259,7 +260,7 @@ withdrawing collateral, check for guarantees or settlement obligations that are
 still open.
 
 Use the [revocation and emergency stop guide](/buyer/safety-and-permissions#revocation-and-emergency-stop)
-and review [agent identity](/core-concepts/agent-identity) for delegated
+and review [agent identity](/background/agent-identity) for delegated
 authority.
 
 ### How do I verify a seller before paying?
@@ -528,7 +529,9 @@ Start with the [client integration](/client-integration) or
 
 ### Should I test on mainnet?
 
-No. Start on Base Sepolia with a dedicated test wallet and small amounts.
+No. Start on Base Sepolia with a dedicated test wallet and free test tokens;
+see [Get test tokens](/getting-started/test-tokens). The SDKs use Base mainnet
+when no network is named, so name the testnet explicitly.
 
 Test successful payments, unsupported networks, insufficient collateral,
 duplicate request IDs, rejected signatures, budget limits, timeouts, retries,

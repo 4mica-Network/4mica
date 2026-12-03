@@ -1,17 +1,113 @@
 ---
 title: "Rust"
-description: "Rust support for 4Mica is in progress."
+description: "Deposit collateral and pay an x402-protected API from Rust with sdk-4mica."
 ---
 
 # Rust
 
-We are building Rust support for 4Mica based on the client integration roadmap shared here.
+Use `sdk-4mica` when your buyer, agent, or service is written in Rust. It deposits and withdraws collateral, signs payments, settles cleared cycles, and turns a `402 Payment Required` response into a signed payment header.
 
-HTTP client wrappers for Rust are coming soon. A `reqwest`-based wrapper with automatic 402 handling is on the roadmap. In the meantime, you can call the facilitator API directly or use the Rust SDK for collateral and wallet operations.
+The Rust SDK is the paying side. It has no HTTP server middleware, so to charge for a route use `@4mica/x402` (TypeScript) or `4mica-x402` (Python); see [payment middleware](/seller/payment-middleware).
 
-## What Is Planned
+## Prerequisites
 
-- `reqwest` middleware layer with automatic 402 retry.
-- `FourMicaEvmScheme` Rust implementation for EIP-712 guarantee signing.
-- Unique request ID generation and `X-PAYMENT` / `PAYMENT-SIGNATURE` header construction.
-- Multi-network client registry.
+- A current stable Rust toolchain. The crate uses the 2024 edition.
+- A test wallet and test USDC on Base Sepolia. [Get test tokens](/getting-started/test-tokens) shows how to mint it.
+
+## Install
+
+```bash
+cargo add sdk-4mica
+cargo add alloy@2
+cargo add tokio --features macros,rt-multi-thread
+cargo add reqwest --features json
+cargo add serde --features derive
+```
+
+## Connect and deposit
+
+```rust
+use alloy::signers::local::PrivateKeySigner;
+use sdk_4mica::prelude::*;
+
+#[tokio::main]
+async fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let signer: PrivateKeySigner = std::env::var("PRIVATE_KEY")?.parse()?;
+    let client = Client::builder()
+        .network(Network::BaseSepolia)
+        .signer(signer)
+        .connect()
+        .await?;
+
+    let usdc: Address = "0xba50Cd2A20f6DA35D788639E581bca8d0B5d4D5f".parse()?;
+
+    let receipt = client
+        .deposit
+        .of(Asset::Erc20(usdc), U256::from(5_000_000u64))
+        .send()
+        .await?;
+    println!("deposited over {:?}: {}", receipt.route, receipt.tx_hash);
+
+    Ok(())
+}
+```
+
+Amounts are in base units, so `5_000_000` is 5 USDC. You deposit once; later runs can skip it.
+
+<Warning>
+  Without `.network(...)`, the client connects to Base mainnet and moves real
+  funds. Keep `Network::BaseSepolia` in your code until you mean to go live.
+</Warning>
+
+## Pay a protected route
+
+`X402Flow` signs the payment. You send the HTTP requests yourself: there is no `reqwest` wrapper that retries a 402 for you.
+
+```rust
+use sdk_4mica::X402Flow;
+use sdk_4mica::x402::{PaymentRequirements, SCHEME_4MICA_CREDIT};
+use serde::Deserialize;
+
+#[derive(Deserialize)]
+struct PaymentRequiredBody {
+    accepts: Vec<PaymentRequirements>,
+}
+
+let flow = X402Flow::new(client.clone())?;
+let url = "https://api.example.com/data";
+let http = reqwest::Client::new();
+
+let body: PaymentRequiredBody = http.get(url).send().await?.json().await?;
+let requirements = body
+    .accepts
+    .into_iter()
+    .find(|option| option.scheme == SCHEME_4MICA_CREDIT)
+    .ok_or("no 4mica-credit payment option")?;
+
+let signed = flow.sign_payment(requirements).await?;
+
+let paid = http
+    .get(url)
+    .header("X-PAYMENT", &signed.header)
+    .send()
+    .await?
+    .error_for_status()?;
+```
+
+<Warning>
+  The flow signs the amount the requirements ask for and applies no spend limit.
+  Check `network`, `payTo`, and the amount before you sign.
+</Warning>
+
+This is the x402 version 1 exchange. For version 2, which uses the `payment-required` and `PAYMENT-SIGNATURE` headers, see [X402 flow](/sdks/rust/x402-flow).
+
+## Next steps
+
+<Columns cols={2}>
+  <Card title="Rust SDK" icon="rust" href="/sdks/rust/overview">
+    The builder grammar, networks, and what each part of `Client` does.
+  </Card>
+  <Card title="Client operations" icon="wallet" href="/sdks/rust/client-operations">
+    Withdraw collateral, issue and verify guarantees, and settle cleared cycles.
+  </Card>
+</Columns>

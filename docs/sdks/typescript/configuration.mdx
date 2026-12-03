@@ -13,7 +13,7 @@ description: "Initialize a 4Mica client with ConfigBuilder, environment variable
 | ---------------- | ---------------------------------------- | --------------------------------------------------------------------------- |
 | `privateKey`     | —                                        | Hex private key. Mutually exclusive with `signer`.                          |
 | `signer`         | —                                        | A viem `Account` with `signTypedData` and `signMessage` (CDP, Privy, Turnkey, KMS). |
-| `network`        | `base-sepolia`                           | Network shorthand or CAIP-2 id. When reading the environment, `FOURMICA_NETWORK` comes first. |
+| `network`        | `base` (mainnet)                         | Network shorthand or CAIP-2 id. When reading the environment, `FOURMICA_NETWORK` comes first. |
 | `facilitatorUrl` | The network's hosted facilitator         | Facilitator that sponsors gas. Without one, deposits are the wallet's own transactions. |
 | `rpcUrl`         | The network's hosted core                | Core API URL of a self-hosted deployment. Replaces `network`.              |
 | `spend`          | `{ perPayment: "1 USDC" }`               | Limits on what `client.fetch` pays: `perPayment`, `total`, `payTo`. See [spend limits](/buyer/make-paid-requests-automatically#spend-limits). |
@@ -33,7 +33,7 @@ await using client = await FourMica.connect({
 
 `connect` throws a `ConfigError` when no signer is given, when both `privateKey` and `signer` are, or when a network or URL is invalid. A malformed `spend` amount also fails here, not on the first payment.
 
-Pass `network` explicitly in code that moves real money. The default is Base Sepolia today and will change when the mainnet upgrade lands.
+Pass `network` explicitly. The default is Base mainnet, so a session connected without a network moves real funds. Use `"base-sepolia"` or `"ethereum-sepolia"` while you develop; see [supported networks](/getting-started/supported-networks).
 
 ## Using environment variables
 
@@ -97,7 +97,7 @@ await using client = await FourMica.connect({ signer, network: "base-sepolia" })
 | ---------------------- | -------------------------------- | ----------------------------------------------------------------------- |
 | `walletPrivateKey`     | Yes, unless `signer` is provided | Private key used for signing.                                           |
 | `signer`               | Yes, unless `walletPrivateKey`   | A pre-built viem `Account`. Mutually exclusive with `walletPrivateKey`. |
-| `network`              | No                               | Network shorthand or CAIP-2 id. Defaults to `base-sepolia`. Also selects the network's hosted facilitator. |
+| `network`              | No                               | Network shorthand or CAIP-2 id. Defaults to `base` (mainnet). Also selects the network's hosted facilitator. |
 | `rpcUrl`               | No                               | Override the core API URL directly (for self-hosted deployments).       |
 | `ethereumHttpRpcUrl`   | No                               | Ethereum JSON-RPC endpoint. Fetched from core when omitted.             |
 | `contractAddress`      | No                               | Treasury contract address. Fetched from core when omitted.              |

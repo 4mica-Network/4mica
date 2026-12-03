@@ -38,6 +38,12 @@ For your agent service, the product is usually not a static file. It is work:
 
 When the route and `payTo` address are ready, finish setup from [4mica dashboard](https://app.4mica.io).
 
+To start from a working project, scaffold one with the [CLI](/sdks/cli). It runs in demo mode until its `.env` sets `PAY_TO`:
+
+```bash
+npx @4mica/cli init my-api --template seller-express
+```
+
 ## Minimal Express example
 
 ```ts

@@ -3,7 +3,7 @@ title: "Test in Sandbox"
 description: "Test payment flows safely before production."
 ---
 
-Use Base Sepolia (`eip155:84532`) until your agent can deposit collateral, sign guarantees, retry paid requests, enforce limits, and produce useful logs.
+Use Base Sepolia (`eip155:84532`) until your agent can deposit collateral, sign guarantees, retry paid requests, enforce limits, and produce useful logs. Ethereum Sepolia (`eip155:11155111`) works the same way when you need to test on Ethereum.
 
 Sandbox is where you prove the guardrails, not only the happy path.
 
@@ -11,7 +11,7 @@ Sandbox is where you prove the guardrails, not only the happy path.
 
 <Steps>
   <Step title="Fund a test wallet">
-    Use a dedicated wallet with testnet gas and test collateral. Do not use a main wallet for automated signing.
+    Use a dedicated wallet with test collateral. [Get test tokens](/getting-started/test-tokens) shows how to mint it. Do not use a main wallet for automated signing.
   </Step>
   <Step title="Pay a known route">
     Call one test seller route and confirm the agent can receive a paid response.

@@ -14,7 +14,7 @@ All SDK errors extend `FourMicaError`. Import the specific classes to branch on 
 | `CoreRefusalError`       | A coded refusal from core, with its `details` decoded. Extends `RpcError`. See [Coded refusals](#coded-refusals). |
 | `ClientError`            | Client-side connection failures: `ClientInitializationError`, `ChainRpcUnavailableError`, … |
 | `PaymentError`           | The guarantee flow: `SigningError`, `AddressMismatchError`, the receipt errors below, and `UntrustedCheckpointBatchError`, … |
-| `ContractError`          | An on-chain call failed. Known reverts are typed: `AmountZeroError`, `InsufficientAvailableError`, `InsufficientLiquidityError`, `PoolInsolventError`, `DepositsDisabledError`, `StablecoinDepositsDisabledError`, `PausedError`, …, with `UnknownRevertError` as the fallthrough. |
+| `ContractError`          | An on-chain call failed. Known reverts are typed: `AmountZeroError`, `InsufficientAvailableError`, `InsufficientLiquidityError`, `PoolInsolventError`, `DepositsDisabledError`, `StablecoinDepositsDisabledError`, `PausedError`, …, with `UnknownRevertError` as the fallthrough. A revert that carries a reason string reports it in the message, such as `reverted: ERC20: transfer amount exceeds allowance`. |
 | `Erc20AllowanceRequiredError` | A self-funded token pull needs an allowance that is not in place. Call the matching `approve()` terminal and retry. |
 | `OutcomeUnknownError`    | Something was sent and no usable answer came back, so it may have gone through. Do not retry before checking. See [Unknown outcomes](#unknown-outcomes). |
 | `X402Error`              | An x402 flow error: bad scheme, invalid requirements, or settlement transport. |

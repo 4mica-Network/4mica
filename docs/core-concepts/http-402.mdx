@@ -63,7 +63,7 @@ A server can list multiple entries in `accepts` to support different schemes or 
 When you configure your 402 response:
 
 - Set `scheme` to `4mica-credit` for 4Mica guarantee-backed payments.
-- Use the CAIP-2 format for `network`: `eip155:8453` for Base, `eip155:1` for Ethereum mainnet.
+- Use the CAIP-2 format for `network`: `eip155:8453` for Base, `eip155:84532` for Base Sepolia. See [supported networks](/getting-started/supported-networks).
 - Set `maxAmountRequired` in token base units. For USDC (6 decimals), $1.00 is `"1000000"`.
 - Set `payTo` to the wallet address that should receive payment after netting and settlement.
 - Set `maxTimeoutSeconds` to the time you are willing to wait between the client signing and your call to `/settle`. 300 seconds is a reasonable default for most API flows.

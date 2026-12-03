@@ -28,6 +28,15 @@ Use [4mica dashboard](https://app.4mica.io) for the final review of route pricin
 Do not move a sandbox route to production by only changing the network. Review the wallet, price, claim behavior, logging, and support path together.
 </Warning>
 
+## Switch to mainnet
+
+Production runs on Base (`eip155:8453`). Ethereum mainnet is coming soon; see [supported networks](/getting-started/supported-networks).
+
+- Change each route's `network` from `eip155:84532` to `eip155:8453`. `paymentMiddlewareFromConfig` then verifies and settles through the mainnet facilitator, `https://payment.4mica.io/`.
+- Set `payTo` to your production wallet. Payments on mainnet are real, and claims pay out to that address.
+- Keep a testnet route alongside it if you want one. One app can sell on mainnet and a testnet at once, and each network uses its own facilitator.
+- Check that a `"$0.10"` style price resolves to the token you expect: it advertises the stablecoin core lists for that network.
+
 ## Launch checklist
 
 ### Trust and legitimacy
