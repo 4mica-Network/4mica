@@ -114,15 +114,35 @@ export const getPaymentHandler: RouteHandler = async (request, reply) => {
   return payment ? reply.send(payment) : notFound(reply, "payment");
 };
 
+const CORE_TIMEOUT_MS = 10_000;
+
+const withinCoreTimeout = async <T>(work: Promise<T>): Promise<T> => {
+  let timer: NodeJS.Timeout | undefined;
+  try {
+    return await Promise.race([
+      work,
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(
+          () => reject(new Error("4mica core timed out")),
+          CORE_TIMEOUT_MS,
+        );
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+};
+
 const checkGuarantee = async (
   data: ReportPaymentInput,
 ): Promise<
-  | { kind: "ok"; amount?: string; decimals?: number }
+  | { kind: "ok"; amount: string; decimals: number }
+  | { kind: "unavailable" }
   | { kind: "missing" | "mismatch"; path: keyof ReportPaymentInput }
 > => {
-  const core = await getCoreClient();
+  const core = await withinCoreTimeout(getCoreClient());
   if (!core) {
-    return { kind: "ok" };
+    return { kind: "unavailable" };
   }
 
   if (!data.guaranteeClaims || !data.guaranteeSignature) {
@@ -144,7 +164,7 @@ const checkGuarantee = async (
   }
 
   const decimals = data.assetAddress
-    ? ((await core.rpc.getSupportedTokens()).tokens.find(
+    ? ((await withinCoreTimeout(core.rpc.getSupportedTokens())).tokens.find(
         (token) => token.address.toLowerCase() === data.assetAddress,
       )?.decimals ?? 0)
     : PAYMENT_NETWORKS[data.network].currency.decimals;
@@ -251,6 +271,14 @@ export const reportPaymentHandler: RouteHandler = async (request, reply) => {
       return coreUnavailable(reply);
     }
 
+    if (check.kind === "unavailable") {
+      appLogger.error(
+        "4mica core is not configured; refusing a payment report it cannot verify",
+        { orgId, reqId: data.reqId },
+      );
+      return coreUnavailable(reply);
+    }
+
     if (check.kind === "missing") {
       return invalidBody(reply, [
         {
@@ -260,7 +288,7 @@ export const reportPaymentHandler: RouteHandler = async (request, reply) => {
       ]);
     }
 
-    if (check.kind === "mismatch") {
+    if (check.kind !== "ok") {
       appLogger.warn("Payment report failed guarantee verification", {
         orgId,
         reqId: data.reqId,
@@ -276,11 +304,9 @@ export const reportPaymentHandler: RouteHandler = async (request, reply) => {
       });
     }
 
-    if (check.kind === "ok" && check.amount) {
-      data.amount = check.amount;
-      decimals = check.decimals ?? decimals;
-      verified = true;
-    }
+    data.amount = check.amount;
+    decimals = check.decimals;
+    verified = true;
   }
 
   const targets = await resolveReportTargets(

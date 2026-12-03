@@ -227,7 +227,7 @@ export const productionWarnings = (env: Env): string[] => {
   }
   if (env.CORE_URL === "" || env.CORE_SIGNER_KEY === "") {
     warnings.push(
-      "CORE_URL or CORE_SIGNER_KEY is unset; reported payments are not verified against 4mica core",
+      "CORE_URL or CORE_SIGNER_KEY is unset; POST /v1/payments refuses every non-failed payment with 503",
     );
   }
   if (env.PLAYGROUND_URL === "" || env.REVALIDATE_SECRET === "") {

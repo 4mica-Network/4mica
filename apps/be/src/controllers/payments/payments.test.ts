@@ -7,6 +7,7 @@ import {
 } from "@4mica/sdk";
 import { clearUserCache } from "@auth/user-store";
 import { paymentRoutes } from "@routes/payments";
+import { toUnits } from "@utils/guarantee";
 import { hashSecret } from "@utils/secrets";
 import { zeroAddress } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
@@ -220,6 +221,32 @@ const validReport = (over: Record<string, unknown> = {}) => ({
   ...over,
 });
 
+const TOKENS = [{ symbol: "USDC", address: CHECKSUMMED, decimals: 6 }];
+
+const signedReport = (
+  over: Record<string, unknown> = {},
+): Record<string, unknown> => {
+  const report: Record<string, unknown> = validReport(over);
+  if ("guaranteeClaims" in over || typeof report.amount !== "string") {
+    return report;
+  }
+  const asset = (report.assetAddress as string | undefined) ?? zeroAddress;
+  const decimals = asset === zeroAddress ? 18 : 6;
+  return {
+    ...report,
+    guaranteeClaims: new Guarantee({
+      cycleId: 7n,
+      reqId: BigInt(report.reqId as string),
+      client: report.payerAddress as string,
+      recipient: report.recipientAddress as string,
+      asset,
+      amount: toUnits(report.amount, decimals) ?? 0n,
+      timestamp: 1_760_000_000,
+    }).receiptBytes(),
+    guaranteeSignature: `0x${"00".repeat(65)}`,
+  };
+};
+
 const app = () => initApp([{ plugin: paymentRoutes }]);
 
 describe("payment routes", () => {
@@ -257,8 +284,17 @@ describe("payment routes", () => {
     countReportedPayment.mockResolvedValue(undefined);
 
     getCoreClient.mockReset();
-    getCoreClient.mockResolvedValue(null);
+    getCoreClient.mockResolvedValue({
+      payment: { verifyGuarantee },
+      rpc: { getSupportedTokens },
+      publicParams: { chainId: 84532 },
+    });
     verifyGuarantee.mockReset();
+    verifyGuarantee.mockImplementation(async (receipt: GuaranteeReceipt) =>
+      receipt.guarantee(),
+    );
+    getSupportedTokens.mockReset();
+    getSupportedTokens.mockResolvedValue({ chainId: 84532, tokens: TOKENS });
   });
 
   describe("session-authenticated reads", () => {
@@ -713,7 +749,7 @@ describe("payment routes", () => {
           method: "POST",
           url: "/v1/payments",
           headers,
-          payload: validReport(),
+          payload: signedReport(),
         });
         expect(res.statusCode).toBe(401);
       }
@@ -728,7 +764,7 @@ describe("payment routes", () => {
         method: "POST",
         url: "/v1/payments",
         headers: KEY_AUTH,
-        payload: validReport(),
+        payload: signedReport(),
       });
 
       const where = apiKey.findUnique.mock.calls[0][0].where;
@@ -752,7 +788,7 @@ describe("payment routes", () => {
           method: "POST",
           url: "/v1/payments",
           headers: KEY_AUTH,
-          payload: validReport(),
+          payload: signedReport(),
         });
         expect(res.statusCode).toBe(401);
       }
@@ -767,11 +803,10 @@ describe("payment routes", () => {
         method: "POST",
         url: "/v1/payments",
         headers: KEY_AUTH,
-        payload: validReport({
+        payload: signedReport({
           organizationId: "019fce62-dead-7000-8000-000000000000",
         }),
       });
-
       expect(
         payment.findUnique.mock.calls[0][0].where.organizationId_reqId
           .organizationId,
@@ -790,7 +825,7 @@ describe("payment routes", () => {
         method: "POST",
         url: "/v1/payments",
         headers: KEY_AUTH,
-        payload: validReport(),
+        payload: signedReport(),
       });
 
       expect(res.statusCode).toBe(201);
@@ -812,7 +847,7 @@ describe("payment routes", () => {
         method: "POST",
         url: "/v1/payments",
         headers: KEY_AUTH,
-        payload: validReport(),
+        payload: signedReport(),
       });
 
       expect(res.statusCode).toBe(201);
@@ -827,7 +862,7 @@ describe("payment routes", () => {
         method: "POST",
         url: "/v1/payments",
         headers: KEY_AUTH,
-        payload: validReport({ assetAddress: CHECKSUMMED }),
+        payload: signedReport({ assetAddress: CHECKSUMMED }),
       });
 
       const written = payment.create.mock.calls[0][0].data;
@@ -845,18 +880,21 @@ describe("payment routes", () => {
         method: "POST",
         url: "/v1/payments",
         headers: KEY_AUTH,
-        payload: validReport(),
+        payload: signedReport(),
       });
       expect(first.statusCode).toBe(201);
 
+      const { guaranteeClaims, guaranteeSignature } = signedReport();
       payment.findUnique
-        .mockResolvedValueOnce(existingPayment())
+        .mockResolvedValueOnce(
+          existingPayment({ guaranteeClaims, guaranteeSignature }),
+        )
         .mockResolvedValueOnce(storedPayment());
       const second = await instance.inject({
         method: "POST",
         url: "/v1/payments",
         headers: KEY_AUTH,
-        payload: validReport(),
+        payload: signedReport(),
       });
       expect(second.statusCode).toBe(200);
 
@@ -874,7 +912,7 @@ describe("payment routes", () => {
         method: "POST",
         url: "/v1/payments",
         headers: KEY_AUTH,
-        payload: validReport({ amount: "1000" }),
+        payload: signedReport({ amount: "1000" }),
       });
 
       expect(res.statusCode).toBe(409);
@@ -898,7 +936,7 @@ describe("payment routes", () => {
         method: "POST",
         url: "/v1/payments",
         headers: KEY_AUTH,
-        payload: validReport({ amount: "0.010000" }),
+        payload: signedReport({ amount: "0.010000" }),
       });
 
       expect(res.statusCode).toBe(200);
@@ -913,7 +951,7 @@ describe("payment routes", () => {
         method: "POST",
         url: "/v1/payments",
         headers: KEY_AUTH,
-        payload: validReport({ couponCode: "welcome10", creditApplied: "4" }),
+        payload: signedReport({ couponCode: "welcome10", creditApplied: "4" }),
       });
 
       expect(payment.create.mock.calls[0][0].data).toMatchObject({
@@ -935,7 +973,7 @@ describe("payment routes", () => {
           method: "POST",
           url: "/v1/payments",
           headers: KEY_AUTH,
-          payload: validReport(over),
+          payload: signedReport(over),
         });
         expect(res.statusCode, JSON.stringify(over)).toBe(400);
       }
@@ -953,7 +991,7 @@ describe("payment routes", () => {
         method: "POST",
         url: "/v1/payments",
         headers: KEY_AUTH,
-        payload: validReport({ couponCode: "WELCOME10" }),
+        payload: signedReport({ couponCode: "WELCOME10" }),
       });
 
       expect(res.statusCode).toBe(201);
@@ -976,7 +1014,7 @@ describe("payment routes", () => {
           method: "POST",
           url: "/v1/payments",
           headers: KEY_AUTH,
-          payload: validReport({ reqId: "0xabc124" }),
+          payload: signedReport({ reqId: "0xabc124" }),
         });
       }
 
@@ -996,7 +1034,7 @@ describe("payment routes", () => {
         method: "POST",
         url: "/v1/payments",
         headers: KEY_AUTH,
-        payload: validReport({ creditApplied: "4" }),
+        payload: signedReport({ creditApplied: "4" }),
       });
 
       expect(res.statusCode).toBe(201);
@@ -1016,7 +1054,7 @@ describe("payment routes", () => {
         method: "POST",
         url: "/v1/payments",
         headers: KEY_AUTH,
-        payload: validReport({ amount: "0.00000001" }),
+        payload: signedReport({ amount: "0.00000001" }),
       });
 
       expect(res.statusCode).toBe(200);
@@ -1033,7 +1071,7 @@ describe("payment routes", () => {
         method: "POST",
         url: "/v1/payments",
         headers: KEY_AUTH,
-        payload: validReport({ status: "PENDING" }),
+        payload: signedReport({ status: "PENDING" }),
       });
 
       expect(res.statusCode).toBe(409);
@@ -1057,7 +1095,7 @@ describe("payment routes", () => {
         method: "POST",
         url: "/v1/payments",
         headers: KEY_AUTH,
-        payload: validReport({ status: "SETTLED", txHash: "0xfeed" }),
+        payload: signedReport({ status: "SETTLED", txHash: "0xfeed" }),
       });
 
       expect(res.statusCode).toBe(200);
@@ -1078,7 +1116,13 @@ describe("payment routes", () => {
 
     it("only fills gaps on a final payment, never overwrites", async () => {
       payment.findUnique
-        .mockResolvedValueOnce(existingPayment({ description: "original" }))
+        .mockResolvedValueOnce(
+          existingPayment({
+            description: "original",
+            guaranteeClaims: signedReport().guaranteeClaims,
+            guaranteeSignature: signedReport().guaranteeSignature,
+          }),
+        )
         .mockResolvedValueOnce(storedPayment());
       const instance = await app();
 
@@ -1086,7 +1130,7 @@ describe("payment routes", () => {
         method: "POST",
         url: "/v1/payments",
         headers: KEY_AUTH,
-        payload: validReport({ txHash: "0xfeed", description: "rewritten" }),
+        payload: signedReport({ txHash: "0xfeed", description: "rewritten" }),
       });
 
       expect(res.statusCode).toBe(200);
@@ -1111,7 +1155,7 @@ describe("payment routes", () => {
         method: "POST",
         url: "/v1/payments",
         headers: KEY_AUTH,
-        payload: validReport(),
+        payload: signedReport(),
       });
 
       expect(res.statusCode).toBe(200);
@@ -1131,7 +1175,7 @@ describe("payment routes", () => {
           method: "POST",
           url: "/v1/payments",
           headers: KEY_AUTH,
-          payload: validReport({ resource }),
+          payload: signedReport({ resource }),
         });
         expect(res.statusCode).toBe(400);
       }
@@ -1147,7 +1191,7 @@ describe("payment routes", () => {
         method: "POST",
         url: "/v1/payments",
         headers: KEY_AUTH,
-        payload: validReport({ amount: "0.000000000000000001" }),
+        payload: signedReport({ amount: "0.000000000000000001" }),
       });
 
       expect(payment.create.mock.calls[0][0].data.amount).toBe(
@@ -1164,7 +1208,7 @@ describe("payment routes", () => {
         method: "POST",
         url: "/v1/payments",
         headers: KEY_AUTH,
-        payload: validReport({ amount: 0.01 }),
+        payload: signedReport({ amount: 0.01 }),
       });
 
       expect(res.statusCode).toBe(400);
@@ -1179,8 +1223,8 @@ describe("payment routes", () => {
         method: "POST",
         url: "/v1/payments",
         headers: KEY_AUTH,
-        payload: validReport({
-          recipientAddress: validReport().payerAddress,
+        payload: signedReport({
+          recipientAddress: signedReport().payerAddress,
         }),
       });
 
@@ -1197,7 +1241,7 @@ describe("payment routes", () => {
         method: "POST",
         url: "/v1/payments",
         headers: KEY_AUTH,
-        payload: validReport({ status: "FAILED" }),
+        payload: signedReport({ status: "FAILED" }),
       });
 
       expect(res.statusCode).toBe(400);
@@ -1213,7 +1257,7 @@ describe("payment routes", () => {
         method: "POST",
         url: "/v1/payments",
         headers: KEY_AUTH,
-        payload: validReport({ status: "PENDING" }),
+        payload: signedReport({ status: "PENDING" }),
       });
       expect(payment.create.mock.calls[0][0].data.settledAt).toBeNull();
 
@@ -1222,7 +1266,7 @@ describe("payment routes", () => {
         method: "POST",
         url: "/v1/payments",
         headers: KEY_AUTH,
-        payload: validReport({ status: "SETTLED" }),
+        payload: signedReport({ status: "SETTLED" }),
       });
       expect(payment.create.mock.calls[0][0].data.settledAt).toBeInstanceOf(
         Date,
@@ -1239,7 +1283,7 @@ describe("payment routes", () => {
         method: "POST",
         url: "/v1/payments",
         headers: KEY_AUTH,
-        payload: validReport(),
+        payload: signedReport(),
       });
 
       expect(res.statusCode).toBe(400);
@@ -1262,7 +1306,7 @@ describe("payment routes", () => {
         method: "POST",
         url: "/v1/payments",
         headers: KEY_AUTH,
-        payload: validReport({ listingSlug: "someone-elses" }),
+        payload: signedReport({ listingSlug: "someone-elses" }),
       });
 
       expect(res.statusCode).toBe(400);
@@ -1279,7 +1323,7 @@ describe("payment routes", () => {
         method: "POST",
         url: "/v1/payments",
         headers: KEY_AUTH,
-        payload: validReport({ listingSlug: "credit-limits" }),
+        payload: signedReport({ listingSlug: "credit-limits" }),
       });
 
       expect(apiListing.findFirst.mock.calls[0][0].where).toMatchObject({
@@ -1303,7 +1347,7 @@ describe("payment routes", () => {
         method: "POST",
         url: "/v1/payments",
         headers: KEY_AUTH,
-        payload: validReport(),
+        payload: signedReport(),
       });
 
       expect(apiListing.findFirst).not.toHaveBeenCalled();
@@ -1323,7 +1367,7 @@ describe("payment routes", () => {
         method: "POST",
         url: "/v1/payments",
         headers: KEY_AUTH,
-        payload: validReport({ listingSlug: "other-listing" }),
+        payload: signedReport({ listingSlug: "other-listing" }),
       });
 
       expect(res.statusCode).toBe(400);
@@ -1344,7 +1388,7 @@ describe("payment routes", () => {
         method: "POST",
         url: "/v1/payments",
         headers: KEY_AUTH,
-        payload: validReport(),
+        payload: signedReport(),
       });
 
       expect(agent.findFirst).not.toHaveBeenCalled();
@@ -1360,7 +1404,7 @@ describe("payment routes", () => {
         method: "POST",
         url: "/v1/payments",
         headers: KEY_AUTH,
-        payload: validReport(),
+        payload: signedReport(),
       });
 
       expect(apiKey.update).toHaveBeenCalledWith(
@@ -1377,7 +1421,7 @@ describe("payment routes", () => {
         method: "POST",
         url: "/v1/payments",
         headers: KEY_AUTH,
-        payload: validReport(),
+        payload: signedReport(),
       });
 
       expect(res.statusCode).toBe(201);
@@ -1395,7 +1439,7 @@ describe("payment routes", () => {
         method: "POST",
         url: "/v1/payments",
         headers: KEY_AUTH,
-        payload: validReport({ network: "BASE" }),
+        payload: signedReport({ network: "BASE" }),
       });
 
       expect(res.statusCode).toBe(403);
@@ -1415,7 +1459,7 @@ describe("payment routes", () => {
         method: "POST",
         url: "/v1/payments",
         headers: KEY_AUTH,
-        payload: validReport(),
+        payload: signedReport(),
       });
 
       expect(res.statusCode).toBe(403);
@@ -1436,7 +1480,7 @@ describe("payment routes", () => {
         method: "POST",
         url: "/v1/payments",
         headers: AUTH,
-        payload: validReport(),
+        payload: signedReport(),
       });
 
       expect(res.statusCode).toBe(401);
@@ -1656,6 +1700,60 @@ describe("payment routes", () => {
 
       expect(res.statusCode).toBe(503);
       expect(res.json().error).toBe("core_unavailable");
+    });
+
+    it("refuses a non-failed payment with 503 when core is not configured", async () => {
+      getCoreClient.mockResolvedValue(null);
+
+      for (const status of ["SETTLED", "PENDING"]) {
+        const res = await report({ ...(await signedReceipt()), status });
+
+        expect(res.statusCode).toBe(503);
+        expect(res.json().error).toBe("core_unavailable");
+      }
+      expect(payment.create).not.toHaveBeenCalled();
+      expect(payment.updateMany).not.toHaveBeenCalled();
+      expect(countReportedPayment).not.toHaveBeenCalled();
+      expect(redeemPaymentBenefits).not.toHaveBeenCalled();
+    });
+
+    it("still records a failed payment when core is not configured", async () => {
+      getCoreClient.mockResolvedValue(null);
+
+      const res = await report({ status: "FAILED", failureReason: "declined" });
+
+      expect(res.statusCode).toBe(201);
+      expect(payment.create).toHaveBeenCalledTimes(1);
+    });
+
+    it("answers 503 instead of hanging when core does not answer", async () => {
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      try {
+        getSupportedTokens.mockReturnValue(new Promise(() => {}));
+        const receipt = await signedReceipt({
+          asset: CHECKSUMMED,
+          amount: 1_500_000n,
+        });
+
+        const pending = report({
+          ...receipt,
+          assetAddress: CHECKSUMMED,
+          amount: "1.5",
+        });
+        let settled: Awaited<typeof pending> | undefined;
+        void pending.then((res) => {
+          settled = res;
+        });
+        for (let step = 0; step < 20 && !settled; step += 1) {
+          await vi.advanceTimersByTimeAsync(1_000);
+        }
+        const res = await pending;
+
+        expect(res.statusCode).toBe(503);
+        expect(payment.create).not.toHaveBeenCalled();
+      } finally {
+        vi.useRealTimers();
+      }
     });
 
     it("stores a failed payment's base-unit amount in display units when it carries a receipt", async () => {
