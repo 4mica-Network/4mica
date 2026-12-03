@@ -873,6 +873,28 @@ describe("payment routes", () => {
       await instance.close();
     });
 
+    it("stores one spelling of a reqId however it is padded", async () => {
+      const instance = await app();
+
+      for (const reqId of ["0x00abc123", `0x${"0".repeat(58)}abc123`]) {
+        await instance.inject({
+          method: "POST",
+          url: "/v1/payments",
+          headers: KEY_AUTH,
+          payload: signedReport({ reqId }),
+        });
+      }
+
+      expect(
+        payment.findUnique.mock.calls.map(
+          (call) => call[0].where.organizationId_reqId.reqId,
+        ),
+      ).toEqual(["0xabc123", "0xabc123"]);
+      expect(payment.create.mock.calls[0][0].data.reqId).toBe("0xabc123");
+
+      await instance.close();
+    });
+
     it("lower-cases the addresses it stores", async () => {
       const instance = await app();
 
