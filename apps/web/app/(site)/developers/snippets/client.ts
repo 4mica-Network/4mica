@@ -1,15 +1,14 @@
-import { FourMicaEvmScheme } from "@4mica/x402/client";
-import { wrapFetchWithPaymentFromConfig } from "@x402/fetch";
-import { privateKeyToAccount } from "viem/accounts";
+import { FourMica } from "@4mica/sdk";
 
-// 1. Create your account
-const account = privateKeyToAccount("0xYourPrivateKey");
-// 2. Register the 4Mica credit scheme
-const scheme = await FourMicaEvmScheme.create(account);
-// 3. Wrap your existing fetch. That's it.
-const fetchWithPayment = wrapFetchWithPaymentFromConfig(fetch, {
-  schemes: [{ network: "eip155:84532", client: scheme }],
+// 1. Connect your wallet
+await using client = await FourMica.connect({
+  privateKey: process.env.PRIVATE_KEY,
+  network: "base-sepolia",
 });
+// 2. Deposit collateral once. Gasless.
+await client.deposit("5 USDC");
+// 3. Pay per request, on credit. That's it.
+const response = await client.fetch("https://api.example.com/data");
 
-// Now every request is credit-based. No gas, no chain.
-const response = await fetchWithPayment("https://api.example.com/data");
+// What was paid for that response
+console.log(client.paymentFor(response));

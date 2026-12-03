@@ -64,6 +64,7 @@ export default function DevelopersPage() {
             >
               {content.supportedNetworks.testnets}
             </a>
+            . {content.supportedNetworks.comingSoon}
           </p>
         </section>
 

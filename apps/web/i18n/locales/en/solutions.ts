@@ -778,7 +778,7 @@ export const solutions: SolutionContent[] = [
       {
         question: "Which chains can this support?",
         answer:
-          "The architecture is designed for EVM-compatible settlement layers, with Ethereum, Base, and emerging rollups as natural targets.",
+          "4Mica is live on Base, and Ethereum mainnet is coming soon. The architecture is designed for EVM-compatible settlement layers, so other rollups can follow.",
       },
     ],
   },

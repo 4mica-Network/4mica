@@ -26,8 +26,8 @@ export default function CodeSamplesPanel({ html }: { html: CodeHtml }) {
               3 lines to enable credit-based payments
             </h2>
             <p className="section-lead mt-1 max-w-xl">
-              Works with your existing HTTP client. No contract changes. No new
-              wallet. Fully x402-compatible.
+              Connect, deposit once, then call fetch as you already do. No
+              contract changes. Fully x402-compatible.
             </p>
           </div>
 
@@ -110,10 +110,9 @@ export default function CodeSamplesPanel({ html }: { html: CodeHtml }) {
                   Available now in{" "}
                   <span className="font-semibold text-ink-body">
                     TypeScript
-                  </span>{" "}
-                  & <span className="font-semibold text-ink-body">Python</span>{" "}
-                  · <span className="font-semibold text-ink-body">Rust</span>{" "}
-                  coming soon
+                  </span>
+                  , <span className="font-semibold text-ink-body">Python</span>{" "}
+                  & <span className="font-semibold text-ink-body">Rust</span>
                 </span>
               </div>
             </div>

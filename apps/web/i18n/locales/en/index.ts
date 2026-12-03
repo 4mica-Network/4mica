@@ -132,7 +132,7 @@ export const en = {
       {
         question: "Is 4Mica live on mainnet?",
         answer:
-          "Yes. Base (eip155:8453) is the production network. Base Sepolia (eip155:84532) is the development network. We recommend building against Base Sepolia first and moving to mainnet once your flows are tested.",
+          "Yes. Base (eip155:8453) is the production network, and Ethereum mainnet is coming soon. Base Sepolia (eip155:84532) and Ethereum Sepolia (eip155:11155111) are the test networks. We recommend building against Base Sepolia first and moving to mainnet once your flows are tested.",
       },
       {
         question: "How can facilitators integrate 4Mica?",
@@ -826,7 +826,8 @@ await client.settlement.claim(cycleId).gasless().send();
     supportedOn: "Multi-chain. Live on",
     supportedNetworks: {
       base: "Base Mainnet",
-      testnets: "Base Sepolia testnet",
+      testnets: "Base Sepolia and Ethereum Sepolia testnets",
+      comingSoon: "Ethereum mainnet coming soon.",
     },
   },
   pricing: {
@@ -1195,7 +1196,7 @@ await client.settlement.claim(cycleId).gasless().send();
       {
         label: "Status",
         icon: "ri-pulse-line",
-        value: "Production-ready pilot deployments",
+        value: "Live on Base mainnet",
       },
     ],
     roadmap: {
@@ -1235,8 +1236,7 @@ await client.settlement.claim(cycleId).gasless().send();
         {
           quarter: "Q2 2026",
           title: "Regulatory compliance",
-          description:
-            "Achieve compliance with financial regulations and prepare for the mainnet launch",
+          description: "Achieve compliance with financial regulations",
           done: false,
         },
         {
