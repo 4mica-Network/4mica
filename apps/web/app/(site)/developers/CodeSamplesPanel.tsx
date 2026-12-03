@@ -1,5 +1,6 @@
 "use client";
 
+import { links } from "@4mica/url";
 import SectionBackdrop from "@components/SectionBackdrop";
 import { useState } from "react";
 
@@ -23,7 +24,7 @@ export default function CodeSamplesPanel({ html }: { html: CodeHtml }) {
           <div className="mb-10">
             <p className="section-kicker">Integration</p>
             <h2 className="section-title mt-2 font-normal">
-              3 lines to enable credit-based payments
+              Three calls to enable credit-based payments
             </h2>
             <p className="section-lead mt-1 max-w-xl">
               Connect, deposit once, then call fetch as you already do. No
@@ -104,15 +105,25 @@ export default function CodeSamplesPanel({ html }: { html: CodeHtml }) {
               <i className="ri-code-box-line shrink-0 text-2xl text-ink-strong" />
               <div className="flex flex-col">
                 <span className="font-medium text-ink-strong">
-                  SDKs are available
+                  SDKs in TypeScript, Python, and Rust
                 </span>
                 <span className="font-light text-ink-muted">
-                  Available now in{" "}
+                  The samples above are{" "}
                   <span className="font-semibold text-ink-body">
                     TypeScript
-                  </span>
-                  , <span className="font-semibold text-ink-body">Python</span>{" "}
-                  & <span className="font-semibold text-ink-body">Rust</span>
+                  </span>{" "}
+                  and{" "}
+                  <span className="font-semibold text-ink-body">Python</span>.
+                  The Rust SDK is in the{" "}
+                  <a
+                    href={`${links.docs}/sdks/rust/overview`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="font-semibold text-ink-body underline-offset-2 hover:underline"
+                  >
+                    docs
+                  </a>
+                  .
                 </span>
               </div>
             </div>

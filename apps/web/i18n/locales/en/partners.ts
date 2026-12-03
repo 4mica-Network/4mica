@@ -32,7 +32,7 @@ export const partners = {
       {
         icon: "ri-plug-line",
         title: "Add payments without rebuilding",
-        desc: "4Mica works with x402-compatible clients and servers, so you can add it to your existing HTTP stack instead of building new payment infrastructure.",
+        desc: "4Mica is a scheme for x402 clients and servers, so you register it in your existing HTTP stack instead of building new payment infrastructure.",
       },
       {
         icon: "ri-scales-3-line",
@@ -58,7 +58,7 @@ export const partners = {
         title: "Integrate 4Mica into your product",
         desc: "For platforms, agent frameworks, and API providers adding credit-backed payments to their products.",
         points: [
-          "Client and server SDKs in TypeScript and Python",
+          "SDKs in TypeScript, Python, and Rust, with server middleware for Express, FastAPI, and Flask",
           "Wrap the fetch client or middleware you already use",
           "Integration review and joint launch support",
         ],
@@ -74,8 +74,8 @@ export const partners = {
         title: "Route payments through the credit layer",
         desc: "For facilitators, wallets, and infrastructure providers that want to clear agent payments in cycles instead of settling each request on-chain.",
         points: [
-          "Facilitator endpoints for verification, settlement, and BLS certificates",
-          "Support for Base and Ethereum networks",
+          "Facilitator endpoints for verification, settlement, and signed guarantee receipts",
+          "Live on Base, with Base Sepolia and Ethereum Sepolia testnets",
           "Shared operational runbooks and status reporting",
         ],
         cta: "Talk to the team",
@@ -116,7 +116,7 @@ export const partners = {
       {
         icon: "ri-tools-line",
         title: "Technical onboarding",
-        desc: "An architecture review, an integration walkthrough, and help planning your first clearing cycle.",
+        desc: "An architecture review, an integration walkthrough, and help planning your first settlement cycle.",
       },
       {
         icon: "ri-megaphone-line",
@@ -152,7 +152,7 @@ export const partners = {
         title: "Ship the integration",
         points: [
           "Architecture review and a walkthrough of the x402 flow",
-          "Client and server SDKs in TypeScript and Python",
+          "SDKs in TypeScript, Python, and Rust, with server middleware for Express, FastAPI, and Flask",
           "Funded testnet flows for testing settlement",
         ],
       },
@@ -199,12 +199,12 @@ export const partners = {
         logo: "/assets/aligned_layer_logo.png",
         tag: "API monetization",
         challenge:
-          "Aligned's verification costs about $0.019 per task, while on-chain payment gas cost about $0.14. The payment cost was roughly eight times the cost of the service.",
+          "Aligned's verification costs about $0.019 per task, while on-chain payment gas cost about $0.14. The payment cost was more than seven times the cost of the service.",
         outcome:
           "4Mica authorizes each payment off-chain and settles net balances once per cycle, reducing the settlement cost relative to the service.",
-        stat: { value: "8×", label: "payment gas versus service cost" },
+        stat: { value: "7×", label: "payment gas versus service cost" },
         href: "/solution",
-        cta: "Read the case study",
+        cta: "See the problem and the fix",
       },
     ],
     invite: {
@@ -279,8 +279,8 @@ export const partners = {
       },
       {
         icon: "ri-compass-3-line",
-        title: "Explore the ecosystem",
-        desc: "See the protocols and networks working with 4Mica.",
+        title: "Partner programs",
+        desc: "Compare the technology, infrastructure, and ecosystem programs.",
         cta: "View programs",
         href: "#programs",
         external: false,
@@ -316,7 +316,7 @@ export const partners = {
       {
         question: "How long does an integration take?",
         answer:
-          "It depends on your stack and deployment requirements. The core flow is small: sign a guarantee, authorize the request against a limit, and settle the clearing cycle. We define the scope before work begins.",
+          "It depends on your stack and deployment requirements. The core flow is small: sign a guarantee, authorize the request against a limit, and settle the cycle. We define the scope before work begins.",
       },
       {
         question: "How do commercial terms work?",

@@ -24,12 +24,12 @@ export default function TeamsSection() {
         <SilkTower className="mx-auto mb-8 h-44 w-90 text-overlay" />
 
         <div className="mx-auto max-w-2xl text-center">
-          <p className="section-kicker">Customers</p>
+          <p className="section-kicker">Partners</p>
           <h2 className="section-title mt-2 font-normal">
             Teams building on 4Mica
           </h2>
           <p className="section-lead mx-auto mt-1 max-w-xl">
-            Trusted by fast-growing companies around the world.
+            Protocols and networks working with us.
           </p>
         </div>
 
@@ -39,7 +39,7 @@ export default function TeamsSection() {
               href="/pricing"
               className="inline-flex h-10 items-center justify-center gap-1.5 whitespace-nowrap rounded-md bg-ink-strong px-4 py-2 font-semibold text-md text-surface-deep transition-colors duration-200 hover:bg-ink-strong/90"
             >
-              Get started
+              See pricing
               <motion.span
                 aria-hidden="true"
                 className="inline-flex"

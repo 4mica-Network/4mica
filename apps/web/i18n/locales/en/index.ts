@@ -13,7 +13,7 @@ export const en = {
       chatWithUs: "Chat with us",
       starOnGithub: "Star on GitHub",
       meetTheTeam: "Meet the team",
-      viewOpenRoles: "View open roles",
+      buildWithUs: "Build with us",
     },
     a11y: {
       toggleMobileMenu: "Toggle mobile menu",
@@ -39,10 +39,9 @@ export const en = {
     apiChangelog: "API changelog",
     apiChangelogDescription: "Releases and updates",
     librariesAndSdks: "Libraries and SDKs",
-    librariesAndSdksDescription: "TypeScript and Python",
+    librariesAndSdksDescription: "TypeScript, Python, and Rust",
     blog: "Blog",
     blogDescription: "Engineering notes and product updates",
-    partners: "Partners",
   },
   footer: {
     sections: {
@@ -60,7 +59,7 @@ export const en = {
     },
     company: {
       about: "About",
-      jobs: "Jobs",
+      jobs: "Careers",
       team: "Team",
       partners: "Partners",
       roadmap: "Roadmap",
@@ -68,11 +67,9 @@ export const en = {
     },
     support: {
       getSupport: "Get support",
-      managedSupportPlans: "Managed support plans",
     },
     resources: {
       blog: "Blog",
-      licences: "Licences",
       restrictedBusinesses: "Prohibited and restricted businesses",
       sitemap: "Sitemap",
       privacy: "Privacy",
@@ -91,7 +88,7 @@ export const en = {
       titleConnector: "for",
       titleLine2: "the agentic economy",
       subtitle:
-        "4Mica gives agents one place to pay on credit, earn yield, and settle on any chain, in any asset, without per-transaction fees or locked capital.",
+        "4Mica gives agents one place to pay on credit, earn yield on their collateral, and settle net on-chain, without a transfer or a gas fee for every request.",
     },
     faqs: [
       {
@@ -102,17 +99,17 @@ export const en = {
       {
         question: "What assets does 4Mica support?",
         answer:
-          "ETH and the ERC-20 tokens enabled by the active Core deployment. USDC and USDT are the defaults where enabled, and operators can configure others. A route only accepts the asset it advertises, so check the deployment's token list before going live.",
+          "ETH and the stablecoins each deployment lists. USDC and USDT are the defaults where enabled. A route only accepts the asset it advertises, so check the network's token list before going live.",
       },
       {
         question: "How does yield work?",
         answer:
-          "Configured stablecoin collateral is supplied to Aave, and the protocol holds the interest-bearing aTokens. Collateral keeps accruing while capacity is reserved for guarantees, and the yield belongs to the collateral position — the payer — not the seller. Yield is variable and not guaranteed, so verify the current deployment configuration before depositing production funds.",
+          "Stablecoin collateral sits in the Treasury contract, which supplies it to Aave v3. It keeps accruing while it is reserved for guarantees, and the yield belongs to the payer's position, net of a protocol yield fee where one is set, not to the seller. ETH collateral earns nothing. Yield is variable and not guaranteed, so check the deployment before depositing production funds.",
       },
       {
         question: "What is a clearing layer?",
         answer:
-          "It is the layer between authorising a payment and moving money. Instead of a transfer per request, buyers sign collateral-backed guarantees that are batched into clearing cycles. A cycle accepts guarantees, closes, computes net positions, and commits those positions on-chain — the same job a clearing house does for traditional payments.",
+          "It is the layer between authorising a payment and moving money. Instead of a transfer per request, buyers sign collateral-backed guarantees that are grouped into settlement cycles. A cycle accepts guarantees, closes, computes one net position per participant, and commits those positions on-chain — the same job a clearing house does for traditional payments.",
       },
       {
         question: "How is 4Mica different from standard x402?",
@@ -127,7 +124,7 @@ export const en = {
       {
         question: "How does 4Mica reduce settlement costs?",
         answer:
-          "Authorisation is separated from settlement. For each request, there is an off-chain signature and a Core verification — no chain write, no gas. Payable guarantees then enter a clearing cycle and settle as net positions: 40 outgoing and 27 incoming guarantees become a single net debit of 13, so one movement replaces 67. Netting changes settlement movement, not payment history — every individual record stays intact.",
+          "Authorisation is separated from settlement. For each request, there is an off-chain signature and a check by 4Mica core — no chain write, no gas. Guarantees then settle as net positions when their cycle closes: if you signed 40 USDC of guarantees and were paid 27 USDC, you pay one net debit of 13 USDC, however many requests that covered. Netting changes settlement movement, not payment history — every individual record stays intact.",
       },
       {
         question: "Is 4Mica live on mainnet?",
@@ -137,57 +134,27 @@ export const en = {
       {
         question: "How can facilitators integrate 4Mica?",
         answer:
-          "Existing x402 facilitators add the 4mica-credit scheme to their /supported response, call Core from their settle logic to submit guarantees and return the BLS certificate, validate both V1 and V2 guarantee structures, and use CAIP-2 network identifiers. You can also point sellers at the hosted facilitator instead of running your own.",
+          "Existing x402 facilitators add the 4mica-credit scheme to their /supported response, call 4Mica core from their settle logic to submit the signed payment and return the guarantee receipt, pass a route's validation requirement through when it sets one, and use CAIP-2 network identifiers. You can also point sellers at the hosted facilitator instead of running your own.",
       },
       {
         question: "What is a payment guarantee?",
         answer:
-          "The buyer's signed commitment to pay a specific amount to a specific recipient. It binds payer, recipient, amount, asset, request ID, and timestamp, and travels with the request. Core verifies the signature and available collateral, then issues a BLS certificate — that certificate is what proves the guarantee was accepted.",
+          "The buyer's signed commitment to pay a specific amount to a specific recipient. It binds payer, recipient, amount, asset, settlement cycle, request ID, and timestamp, and travels with the request. 4Mica core verifies the signature, checks that the guarantee is backed in full, and returns a signed guarantee receipt — that receipt is what proves the guarantee was accepted.",
       },
       {
         question: "When does settlement happen?",
         answer:
-          "Guarantees enter clearing cycles configured per deployment. A cycle accepts guarantees, closes, computes net positions, commits them on-chain, and opens the payment and finality windows. Check your deployment's parameters rather than assuming a fixed schedule.",
+          "Cycles run for 24 hours by default. When a cycle ends, core computes one net position per participant, commits the positions on-chain, and opens a payment window for debtors to pay and creditors to claim. The windows are deployment parameters and the testnets run shorter ones, so read the deadlines the SDK reports rather than hard-coding a schedule.",
       },
       {
         question: "How are disputes handled?",
         answer:
-          "V1 guarantees become payable once Core verifies them. V2 guarantees wait on a validation condition — a registry, validator, score threshold, and job hash committed in the signature — so payment is bound to an objectively verifiable outcome. 4Mica records signatures, certificates, lifecycle state, and settlement evidence; subjective quality, retries, and refunds stay a product policy decision.",
+          "A plain guarantee is payable as soon as core accepts it. A validated guarantee names a validator, a subject, and a deadline in the signed payload and becomes payable only if that validator approves in time: a rejection marks it disputed, an unanswered deadline cancels it, and both release the payer's collateral. 4Mica records signatures, receipts, lifecycle state, and settlement evidence; subjective quality, retries, and refunds stay a product policy decision.",
       },
       {
         question: "How do withdrawals work?",
         answer:
-          "Withdrawals are request-and-finalize with a delay in between. Finalization requires the configured grace period to pass and no obligations preventing it, so check open guarantees before withdrawing collateral. Durations are deployment parameters, not fixed constants.",
-      },
-    ],
-    useCases: [
-      {
-        icon: "ri-robot-line",
-        kicker: "AI Agents",
-        title: "Agents pay APIs on credit, settle once",
-        desc: "An AI agent calls dozens of endpoints per task: data feeds, inference, storage. No account setup, no API keys. It pays on credit from one pool and settles net exposure once per epoch.",
-        tags: ["No account setup", "Instant onboarding", "Auto-settlement"],
-      },
-      {
-        icon: "ri-exchange-line",
-        kicker: "Agentic Commerce",
-        title: "Agent-to-agent micropayments at scale",
-        desc: "When agents transact with each other at high frequency, on-chain settlement per call is unworkable. 4Mica natively nets bilateral flows and collapses them into one settlement.",
-        tags: ["Agent-to-agent", "Bilateral netting", "High-frequency"],
-      },
-      {
-        icon: "ri-code-box-line",
-        kicker: "API Monetisation",
-        title: "Accept payments with one line of code",
-        desc: "Add 4Mica middleware and charge per HTTP request. It works with any x402-compatible client. No SDK on the client side, no KYC, no credits to manage. Money moves at the speed of the internet.",
-        tags: ["x402-compatible", "Any HTTP client", "Zero friction"],
-      },
-      {
-        icon: "ri-bank-line",
-        kicker: "Financial Infrastructure",
-        title: "Clearing house for on-chain apps",
-        desc: "Build a payment rail that aggregates millions of micro-transfers, earns yield on float, and settles net positions on-chain. It uses the same primitive as banks, but without requiring permission.",
-        tags: ["Yield on float", "Programmable disputes", "Non-custodial"],
+          "Withdrawals are request-and-finalize with a grace period in between. Finalization requires the grace period to pass and no obligations preventing it, so check open guarantees before withdrawing collateral. The grace period is set per deployment, and the SDK reports when a pending withdrawal is ready.",
       },
     ],
     steps: [
@@ -195,41 +162,38 @@ export const en = {
         num: "01",
         badge: "Deposit",
         title: "Deposit collateral once",
-        desc: "Funds go into Aave and earn yield. A single collateral deposit covers all credit.",
+        desc: "Stablecoin collateral is supplied to Aave and earns yield. One deposit backs payments to every seller on that network.",
         layer: 2,
         caption:
           "Collateral is deposited once and keeps earning yield underneath.",
-        code: `// Gasless: sign an EIP-3009 authorization,
+        code: `// Gasless: sign an authorization,
 // the facilitator submits it and pays the gas
-await client.deposit.of(usdc, 1_000_000_000n).send(); // 1,000 USDC`,
+await client.deposit("1000 USDC");`,
       },
       {
         num: "02",
         badge: "Spend",
         title: "Spend on credit: instant, off-chain",
-        desc: "The agent signs an EIP-712 guarantee claim and receives BLS-signed credit. No gas, no chain transaction. Verified in milliseconds.",
+        desc: "The agent signs an EIP-712 guarantee and 4Mica core returns a signed receipt. No gas, no chain transaction. Verified in milliseconds.",
         layer: 0,
         caption:
           "Each request pays over x402 with a signed guarantee. Nothing touches the chain.",
-        code: `// Scoped to the active cycle, with a random reqId
-const flow = X402Flow.fromClient(client);
-const payment = await flow.signPaymentV2(paymentRequired, accepted);
+        code: `// Answers the 402 with a signed guarantee and retries
+const response = await client.fetch("https://api.example.com/data");
 
-await fetch("https://api.example.com/data", {
-  headers: { "PAYMENT-SIGNATURE": payment.header },
-});
+console.log(client.paymentFor(response));
 // HTTP 200 OK. No gas, no chain write.`,
       },
       {
         num: "03",
         badge: "Netting",
         title: "Netting across the cycle",
-        desc: "Every 24 hours the cycle closes. Bilateral flows collapse into one net position per participant.",
+        desc: "The cycle closes every 24 hours by default. Everything a participant owes and is owed collapses into one net position.",
         layer: 1,
         caption:
           "4Mica nets the cycle: 55 guarantees become one position per participant.",
-        code: `// Cycle closes every 24 hours, netting begins
-// Bilateral edges this cycle:
+        code: `// The cycle closes (every 24 hours by default), netting begins
+// Flows this cycle:
 Alice → Bob:  800 USDC  (40 guarantees)
 Bob → Alice:  300 USDC  (15 guarantees)
 // net_debit[Alice]  = max(800 - 300, 0) = 500 USDC
@@ -240,18 +204,15 @@ Bob → Alice:  300 USDC  (15 guarantees)
         num: "04",
         badge: "Settle",
         title: "Settle on-chain with one net payment",
-        desc: "Net debtors pay once. Creditors claim once. Defaults are covered by vault collateral.",
+        desc: "Net debtors pay once. Creditors claim once. A missed payment is taken from the debtor's collateral.",
         layer: 3,
         caption:
           "One net payment settles on-chain. Collateral covers any default.",
-        code: `// Debtor pays its net position: 500 USDC, not 800.
-// Core supplies the amount and the Merkle proof.
-await client.settlement.pay(cycleId).gasless().send();
+        code: `// Pays what the wallet owes and claims what it is owed.
+// Alice pays her net position: 500 USDC, not 800. Gasless.
+const results = await client.settle();
 
-// Creditor claims its net credit. Claims sign nothing.
-await client.settlement.claim(cycleId).gasless().send();
-
-// 55 off-chain payments → 1 on-chain settlement`,
+// 55 off-chain payments → 1 net payment on-chain`,
       },
     ],
     layers: [
@@ -263,7 +224,7 @@ await client.settlement.claim(cycleId).gasless().send();
     agenticPayments: {
       kicker: "Agentic payments",
       title: "Every request is a payment. Not every payment needs the chain.",
-      actors: ["Agent", "API", "4Mica Core", "Base"],
+      actors: ["Agent", "API", "4Mica core", "Base"],
       flows: [
         {
           id: "x402",
@@ -337,15 +298,15 @@ await client.settlement.claim(cycleId).gasless().send();
             {
               from: 1,
               to: 2,
-              label: "Verify the guarantee",
-              desc: "The API asks 4Mica Core to check the guarantee against the agent's credit.",
+              label: "Submit the guarantee",
+              desc: "Through its facilitator, the API submits the guarantee, and 4Mica core checks that it is backed in full.",
             },
             {
               from: 2,
               to: 1,
-              label: "BLS certificate",
+              label: "Signed receipt",
               brand: true,
-              desc: "Core answers in milliseconds with a BLS certificate the API can trust.",
+              desc: "Core answers in milliseconds with a signed receipt the API can trust.",
             },
             {
               from: 1,
@@ -377,33 +338,25 @@ await client.settlement.claim(cycleId).gasless().send();
       next: "Click the diagram to continue",
       replay: "Click to replay",
       stats: [
-        { from: "55", to: "1", label: "on-chain transactions per cycle" },
+        { from: "55", to: "1", label: "on-chain payments per cycle" },
         { from: "~1 s", to: "ms", label: "to authorise a request" },
         { from: "0%", to: "~5%", label: "APY on the collateral" },
       ],
     },
-    stats: [
-      { value: "1 tx", label: "per settlement" },
-      { value: "~0", label: "gas per call" },
-      { value: "APY", label: "on collateral" },
-    ],
     primitives: [
       {
         name: "x402",
         role: "Payment protocol",
-        desc: "4Mica adds a credit layer to the x402 HTTP payment standard. Any x402-compatible client works out of the box.",
         icon: "ri-global-line",
       },
       {
         name: "Aave",
         role: "Yield layer",
-        desc: "All collateral routes directly to Aave. Deposits continuously earn a variable APY, allowing your payment infrastructure to generate returns.",
         icon: "ri-plant-line",
       },
       {
-        name: "Ethereum / Base",
+        name: "Base",
         role: "Settlement layer",
-        desc: "Net positions settle on-chain via EVM-compatible contracts. One transaction per settlement window, cryptographically enforced.",
         icon: "ri-links-line",
       },
     ],
@@ -411,7 +364,7 @@ await client.settlement.claim(cycleId).gasless().send();
       {
         icon: "ri-lock-line",
         label: "Non-custodial",
-        desc: "You own your collateral. 4Mica never holds funds.",
+        desc: "Collateral sits in the Treasury contract, not in a 4Mica account.",
       },
       {
         icon: "ri-code-s-slash-line",
@@ -445,14 +398,19 @@ await client.settlement.claim(cycleId).gasless().send();
       ],
       mica: [
         {
-          label: "Capital deployed in Aave vault",
+          label: "Collateral supplied to Aave",
           value: "$10,000 USDC",
-          note: "non-custodial · withdraw anytime",
+          note: "non-custodial · withdraw after a grace period",
         },
         {
           label: "Yield earned over 1 year",
           value: "+$500 USDC",
           note: "~5% Aave USDC APY",
+        },
+        {
+          label: "4Mica fee",
+          value: "$50 USDC",
+          note: "0.5% of the 10k USDC that settles",
         },
         {
           label: "Gas fees",
@@ -462,7 +420,7 @@ await client.settlement.claim(cycleId).gasless().send();
         {
           label: "Time waiting for finality",
           value: "2.7 hours",
-          note: "10ms BLS signature + verification per request",
+          note: "10 ms signature check per request",
         },
       ],
     },
@@ -479,10 +437,9 @@ await client.settlement.claim(cycleId).gasless().send();
       stackLead:
         "Collateral earns at the bottom, credit clears in the middle, and only net positions reach the chain.",
       howItWorksProtocolNote:
-        "Same x402 protocol. Same HTTP clients. Works with any x402 facilitator.",
+        "Same x402 protocol. Same HTTP clients. Works with any facilitator that registers the 4mica-credit scheme.",
       replaceTransactions: "Replace thousands of transactions",
       oneSettlement: "one net settlement per cycle",
-      includedKicker: "Included",
       x402Eyebrow: "x402",
       x402Subtitle: "per-transaction settlement",
       micaEyebrow: "With 4Mica",
@@ -496,11 +453,6 @@ await client.settlement.claim(cycleId).gasless().send();
       faqTitle: "Common questions",
       faqSupportPrompt: "Something else on your mind?",
       contactUs: "Contact us",
-      finalCtaKicker: "Start building",
-      finalCtaTitle: "Stop paying per transaction.",
-      finalCtaLead:
-        "Batch thousands of payments, settle once, and let your collateral earn yield while your agents scale.",
-      viewSource: "View Source",
       blogKicker: "Blog",
       blogTitle: "Latest from the blog",
       blogLead:
@@ -510,160 +462,14 @@ await client.settlement.claim(cycleId).gasless().send();
   },
   sharedContent: {
     sections: {
-      community: {
-        kicker: "Community",
-        title: "Build the agentic payments standard",
-        lead: "We are building in public with developers who ship infra. Join the discussion, open issues, and help shape the protocol.",
-        joinCommunity: "Join Community",
-      },
-      security: {
-        kicker: "Security",
-        title: "Plain UX, hard guarantees",
-        lead: "The protocol is designed so that trust is enforced by math and contracts, not by 4Mica.",
-        cardTitle: "Non-custodial by design",
-        cardLead:
-          "Your collateral is in Aave. Your guarantees are on-chain. 4Mica is the coordination layer. It cannot move your funds.",
-      },
-      benefits: {
-        kicker: "Benefits",
-        title: "Built for developers who ship fast",
-        lead: "Start with plain UX. Add verifiable credit guarantees when you are ready.",
-      },
-      howItWorks: {
-        kicker: "How it works",
-        title: "Three steps to instant spend",
-        lead: "Plain flow first, with cryptographic guarantees underneath",
-      },
-      about: {
-        kicker: "About us",
-        title: "The credit layer for instant, on-chain commerce",
-        lead: "4Mica is the credit and clearing layer for x402 payments: agents pay on credit against collateral, requests clear instantly, and balances settle net on-chain. We help teams monetise APIs and agentic commerce without forcing users to pre-fund every request.",
-        learnMore: "Learn more",
-      },
-      team: {
-        title: "Meet our team",
-        lead: "Leading experts in cryptography, blockchain, and payment infrastructure",
-      },
-      useCases: {
-        kicker: "Use cases",
-        title: "Built for the scale you need",
-        lead: "Built for x402 facilitators first, then the API providers and agent frameworks behind them. 4Mica runs the credit and clearing layer.",
-      },
       ecosystem: {
         kicker: "Ecosystem",
         title: "Built on primitives you already trust",
         lead: "4Mica is not a new protocol stack. It is a credit layer on top of production infrastructure.",
       },
     },
-    benefits: [
-      "Users spend now and settle every 24 hours",
-      "No prefunding or prepaid balances for customers",
-      "Every charge is backed by on-chain collateral",
-      "BLS-signed guarantees prevent replay and double-spending",
-      "Default assets: ETH, USDC, USDT with versioned guarantees",
-    ],
-    companyLinks: {
-      mission: "4Mica Mission",
-      team: "Team",
-      roadmap: "Roadmap",
-    },
-    primaryLinks: {
-      pricing: "Pricing",
-      solution: "Solution",
-    },
-    hooks: {
-      starOnGithub: "Star on GitHub",
-      buildWithUs: "Build with us",
-      requestEarlyAccess: "Request early access",
-    },
-    aboutCards: [
-      {
-        title: "4Mica Mission",
-        description:
-          "Mission, product focus, and how 4Mica unlocks credit-backed payments",
-      },
-      {
-        title: "Team",
-        description:
-          "Meet the founders building the payment layer for instant commerce",
-      },
-      {
-        title: "Roadmap",
-        description:
-          "Track delivery milestones for the credit layer and network rollout",
-      },
-    ],
-    securityPoints: [
-      {
-        icon: "ri-safe-line",
-        label: "Collateral stays in Aave",
-        desc: "Deposits go directly to Aave, not to 4Mica. Users can withdraw at any time. 4Mica never holds funds.",
-        color: "rgb(74 222 128)",
-      },
-      {
-        icon: "ri-fingerprint-line",
-        label: "BLS-signed guarantees",
-        desc: "Every payment is backed by an EIP-712-signed guarantee with domain separation. Cryptographic proof exists for every spend.",
-        color: "rgb(var(--brand))",
-      },
-      {
-        icon: "ri-shield-check-line",
-        label: "On-chain enforcement",
-        desc: "If a payer defaults, recipients claim collateral directly from the contract. No trusted intermediary. No custodian risk.",
-        color: "#c084fc",
-      },
-      {
-        icon: "ri-git-branch-line",
-        label: "AccessManaged + Pausable",
-        desc: "Role-based access control, emergency pause, and reentrancy guards on all critical contract flows.",
-        color: "rgb(var(--color-warning))",
-      },
-    ],
-    teamMembers: [
-      {
-        name: "Akash Madhusudan",
-        role: "CEO & Co-Founder",
-        image: "/assets/akash.jpg",
-        imagePosition: "50% 18%",
-        bio: "Spent a decade solving real problems across banking, AI, and cryptography to build 4Mica",
-      },
-      {
-        name: "Mairon Mahzoun",
-        role: "CTO & Co-Founder",
-        image: "/assets/mairon.jpg",
-        imagePosition: "50% 20%",
-        bio: "Everyone talks about AI and Web3. Few understand money. 4Mica exists because I grew tired of watching the Web3 community claim it had solved payments. It didn't. So I decided to.",
-      },
-      {
-        name: "Tomer Ashur",
-        role: "Co-Founder",
-        image: "/assets/tomer.png",
-        imagePosition: "50% 15%",
-        bio: "Cryptography savant, former professor, former captain, now leading the instant transaction layer for Commerce 2.0",
-      },
-    ],
-    steps: [
-      {
-        step: "01",
-        title: "Deposit collateral once",
-        description:
-          "One collateral position backs credit across every service an agent pays",
-      },
-      {
-        step: "02",
-        title: "User spends on credit",
-        description: "Users sign guarantees per request with no prefunding",
-      },
-      {
-        step: "03",
-        title: "Settle net, once per cycle",
-        description:
-          "Payable guarantees enter a clearing cycle and settle as net positions on-chain",
-      },
-    ],
   },
   careers: {
-    seoTitle: "Careers | Build Agent Payment Infrastructure",
     kicker: "Careers",
     title: "Build with us",
     lead: "We're not actively hiring right now — but we always welcome contributions and collaboration with builders who care about instant, on-chain commerce.",
@@ -694,9 +500,6 @@ await client.settlement.claim(cycleId).gasless().send();
     benefitsTitle: "Perks & benefits",
     benefitsLead:
       "The support and resources to do your best work — wherever in the world you happen to be.",
-    cultureKicker: "Team notes",
-    cultureTitle: "Voices from the team",
-    cultureLead: "Notes from the team on what it's like to build here.",
     values: [
       {
         title: "Relentless",
@@ -774,48 +577,6 @@ await client.settlement.claim(cycleId).gasless().send();
         desc: "Get $200 USD a month for a gym membership, new shoes, or the world's largest smoothie.",
       },
     ],
-    testimonials: [
-      {
-        id: "priya-protocol",
-        quote:
-          "The bar for correctness is high here — we move real money, and everyone treats it that way.",
-        name: "Priya S.",
-        role: "Protocol Engineer",
-        avatar: "PS",
-      },
-      {
-        id: "daniel-backend",
-        quote:
-          "I shipped to mainnet in my first month. There's real trust here, and you can own big problems from day one.",
-        name: "Daniel V.",
-        role: "Backend Engineer",
-        avatar: "DV",
-      },
-      {
-        id: "lena-research",
-        quote:
-          "Research and product sit at the same table. Ideas move quickly from a whiteboard proof to production.",
-        name: "Lena K.",
-        role: "Cryptography Researcher",
-        avatar: "LK",
-      },
-      {
-        id: "marco-product",
-        quote:
-          "Remote-first, but tight-knit. We disagree openly, decide quickly, and keep building.",
-        name: "Marco T.",
-        role: "Product",
-        avatar: "MT",
-      },
-      {
-        id: "sofia-security",
-        quote:
-          "Every line of the protocol is auditable, and so is every decision. That clarity is rare.",
-        name: "Sofia R.",
-        role: "Security Engineer",
-        avatar: "SR",
-      },
-    ],
   },
   developers: {
     kicker: "Developers",
@@ -823,18 +584,28 @@ await client.settlement.claim(cycleId).gasless().send();
     lead: "Deposit once, pay per request on credit, and settle net on-chain. Below is the SDK code an agent runs, and what it saves.",
     primaryCta: "Read the docs",
     secondaryCta: "View on GitHub",
-    supportedOn: "Multi-chain. Live on",
+    supportedOn: "Live on",
+    testnetsLabel: "Testnets:",
     supportedNetworks: {
-      base: "Base Mainnet",
-      testnets: "Base Sepolia and Ethereum Sepolia testnets",
+      base: "Base mainnet",
+      baseSepolia: "Base Sepolia",
+      ethereumSepolia: "Ethereum Sepolia",
       comingSoon: "Ethereum mainnet coming soon.",
     },
+    facilitatorsLabel: "Hosted facilitators:",
+    facilitators: {
+      mainnet: "payment.4mica.io for Base",
+      testnet: "testnet.payment.4mica.io for both testnets",
+    },
+    cliNote:
+      "Prefer a terminal? The 4mica CLI deposits, pays, and settles from the command line.",
+    cliCta: "CLI docs",
   },
   pricing: {
     seo: {
       title: "Pricing for x402 API Payments | 4Mica",
       description:
-        "4Mica costs from 0.5% of settled volume. Build free on testnets, pay only when a cycle settles, and keep the yield your collateral earns.",
+        "4Mica costs 0.5% of net settled volume, and less at scale. Build free on testnets, pay only when a cycle settles, and keep the yield your collateral earns.",
       keywords: [
         "4Mica pricing",
         "x402 pricing",
@@ -848,10 +619,10 @@ await client.settlement.claim(cycleId).gasless().send();
       imageAlt: "4Mica pricing for x402 API payments",
     },
     kicker: "Pricing",
-    title: "From 0.5% of what settles",
+    title: "0.5% of what settles",
     lead: "You are not charged per request, per retry, or per guarantee that never settles. Build free on testnets, pay when a cycle settles on mainnet, and keep the yield your collateral earns.",
     collateralNote:
-      "Your collateral stays under protocol control and keeps earning while it backs payments. 4Mica never holds your funds.",
+      "Your collateral sits in the Treasury contract, not in a 4Mica account, and stablecoins keep earning while they back payments.",
 
     cta: {
       primary: "Start building",
@@ -862,7 +633,7 @@ await client.settlement.claim(cycleId).gasless().send();
     audience: {
       kicker: "Who this is for",
       title: "Who pays the rate",
-      lead: "Whoever settles the volume pays the rate.",
+      lead: "Whoever holds the clearing relationship with 4Mica pays the rate.",
       primaryBadge: "Primary",
       cards: [
         {
@@ -870,8 +641,8 @@ await client.settlement.claim(cycleId).gasless().send();
           label: "Facilitators",
           primary: true,
           title: "You clear the volume",
-          desc: "Every seller behind your endpoint nets into your cycles. You pay the rate on what settles, and gas once per cycle instead of once per call.",
-          driver: "0.5% of settled volume · gas per cycle",
+          desc: "Every seller behind your endpoint nets into your cycles. You pay the rate on what settles, and the gas you sponsor is per cycle instead of per call.",
+          driver: "0.5% of net settled volume · gas per cycle",
           href: "/solutions/facilitators",
         },
         {
@@ -886,13 +657,13 @@ await client.settlement.claim(cycleId).gasless().send();
           icon: "ri-flow-chart",
           label: "Agent frameworks",
           title: "You fund the credit",
-          desc: "Post the collateral and set each agent's limits. Your cost tracks what you hold and what your agents clear.",
-          driver: "Collateral held · volume cleared",
+          desc: "Post the collateral and set each agent's limits. You pay the rate only when you hold the clearing relationship yourself; otherwise the facilitator or provider your agents pay through does.",
+          driver: "Collateral you post",
           href: "/solutions/agent-frameworks",
         },
       ],
       agentsNote:
-        "Agents never pay. An agent spends against its operator's collateral, inside the limits the operator sets, so the bill goes to the operator.",
+        "Agents never pay the fee. An agent spends against its operator's collateral, inside the limits the operator sets, and the fee goes to whoever holds the clearing relationship.",
     },
 
     model: {
@@ -912,13 +683,13 @@ await client.settlement.claim(cycleId).gasless().send();
         },
         {
           icon: "ri-gas-station-line",
-          title: "Pay gas once per cycle",
-          desc: "Authorisation stays off-chain. Double your traffic and your gas bill barely moves, because cadence sets the number of writes.",
+          title: "Gas once per cycle, not per call",
+          desc: "Authorisation stays off-chain, so only cycle settlement reaches the chain. The hosted facilitator sponsors that gas, and doubling your traffic does not double the writes.",
         },
         {
           icon: "ri-seedling-line",
           title: "Keep the yield",
-          desc: "Your stablecoin collateral earns while it backs open guarantees, and that yield accrues to your position.",
+          desc: "Your stablecoin collateral earns while it backs open guarantees, and that yield accrues to your position, net of a protocol yield fee where one is set.",
         },
       ],
     },
@@ -937,7 +708,7 @@ await client.settlement.claim(cycleId).gasless().send();
         {
           order: "02",
           title: "The cycle nets",
-          desc: "When the cycle closes, what you and your counterparty owe each other cancels out. One net position remains.",
+          desc: "When the cycle closes, what you owe and what you are owed across all your counterparties cancels out. One net position remains.",
         },
         {
           order: "03",
@@ -947,8 +718,8 @@ await client.settlement.claim(cycleId).gasless().send();
       ],
       notes: [
         "Netting shrinks the fee base. Offsetting flows cancel before anything moves.",
-        "0.5% is the starting rate. It steps down as your settled volume grows, and we confirm your rate in writing before you go live.",
-        "Network gas is separate. You pay it once per cycle.",
+        "0.5% is the standard rate. Lower rates are agreed by volume, and we confirm your rate in writing before you go live.",
+        "Network gas is separate from the fee. The hosted facilitator sponsors it for deposits, withdrawals, and cycle settlement.",
       ],
     },
 
@@ -961,7 +732,7 @@ await client.settlement.claim(cycleId).gasless().send();
       inputs: {
         requests: "Paid requests per month",
         price: "Average price per request",
-        cadence: "Settlement cadence",
+        cadence: "Settlement cadence (daily by default)",
         rate: "Your rate",
         gas: "Gas per on-chain settlement",
         collateral: "Collateral deposited",
@@ -977,7 +748,7 @@ await client.settlement.claim(cycleId).gasless().send();
         volume: "Payment volume",
         onchain: "On-chain settlements",
         gas: "Network gas",
-        fee: "Fee",
+        fee: "Fee on net settled volume",
         yield: "Yield on collateral",
         total: "Net monthly cost",
       },
@@ -991,7 +762,7 @@ await client.settlement.claim(cycleId).gasless().send();
         breakeven: "Break-even volume",
       },
       disclaimer:
-        "Illustrative, not a quote. You control the rate, gas, and yield here. Gas moves with the chain, yield is variable, and we confirm your rate before you go live.",
+        "Illustrative, not a quote. It assumes none of your volume nets out, so the fee applies to all of it; offsetting flows lower it. Cycles run every 24 hours by default and other cadences are by agreement. Gas moves with the chain, yield is variable, and we confirm your rate before you go live.",
     },
 
     facilitators: {
@@ -999,20 +770,20 @@ await client.settlement.claim(cycleId).gasless().send();
       title: "Settle in cycles, not per request",
       lead: "Settle every request on-chain and you pay for every call. Settle in cycles and you pay for cycles.",
       example: {
-        title: "One cycle, two counterparties",
-        outgoing: "You owe them",
+        title: "One cycle, one net position",
+        outgoing: "You owe",
         outgoingValue: "$40,000",
-        incoming: "They owe you",
+        incoming: "You are owed",
         incomingValue: "$27,000",
         net: "One payment settles",
         netValue: "$13,000",
-        note: "Two balances, one movement. Your rate applies to the $13,000 that settles, not the $67,000 that changed hands. Netting changes what moves, not what is recorded — every guarantee stays auditable.",
+        note: "Two totals, one movement. Your rate applies to the $13,000 that settles, not the $67,000 that changed hands. Netting changes what moves, not what is recorded — every guarantee stays auditable.",
       },
       points: [
         {
           icon: "ri-git-merge-line",
           title: "Gas tracks cycles, not calls",
-          desc: "Double the requests through your facilitator and your settlement cost stays the same. Your cadence sets the number of writes.",
+          desc: "Double the requests through your facilitator and your settlement cost stays the same. The cycle sets the number of writes, and cycles run every 24 hours by default.",
         },
         {
           icon: "ri-scales-3-line",
@@ -1035,7 +806,7 @@ await client.settlement.claim(cycleId).gasless().send();
         {
           icon: "ri-bank-line",
           title: "Supplied to Aave",
-          desc: "Your configured stablecoin collateral goes into Aave's lending markets, and the protocol holds the interest-bearing aTokens.",
+          desc: "Stablecoin collateral sits in the Treasury contract, which supplies it to Aave v3. ETH collateral earns nothing.",
         },
         {
           icon: "ri-lock-unlock-line",
@@ -1045,7 +816,7 @@ await client.settlement.claim(cycleId).gasless().send();
         {
           icon: "ri-user-star-line",
           title: "The yield is yours",
-          desc: "Yield accrues to your collateral position, not to the seller you pay. It offsets the cost of holding the capital.",
+          desc: "Yield accrues to your collateral position, net of a protocol yield fee where one is set, not to the seller you pay. It offsets the cost of holding the capital.",
         },
         {
           icon: "ri-error-warning-line",
@@ -1060,10 +831,10 @@ await client.settlement.claim(cycleId).gasless().send();
       title: "Your rate drops as you grow",
       lead: "Facilitators, marketplaces, and networks settling at scale get an individual rate rather than the standard 0.5%.",
       points: [
-        "A rate below 0.5% that steps down as your settled volume grows",
+        "A rate below 0.5%, stepping down as your settled volume grows",
         "A lower rate in exchange for a volume commitment",
-        "Yield-sharing on the collateral you post",
-        "Cadence and cycle windows tuned to your flow",
+        "Agreed yield terms on the collateral you post",
+        "A settlement cadence and cycle windows agreed for your flow",
         "Dedicated support, custom SLAs, and a security review",
       ],
       cta: "Talk about volume pricing",
@@ -1075,12 +846,12 @@ await client.settlement.claim(cycleId).gasless().send();
       {
         question: "What does 4Mica cost?",
         answer:
-          "0.5% of the volume that settles in a cycle, plus network gas on the settlement transaction. Testnets are free. Your rate drops as your settled volume grows.",
+          "0.5% of the net volume that settles in a cycle. Testnets are free, and lower rates are agreed as your settled volume grows. Network gas is separate, and the hosted facilitator sponsors it.",
       },
       {
         question: "Who pays the fee?",
         answer:
-          "Whoever holds the clearing relationship: the facilitator for volume routed through their endpoint, or the provider clearing directly. We put it in writing before you go live. Agents never carry it — their operator does.",
+          "Whoever holds the clearing relationship with 4Mica: the facilitator for volume routed through their endpoint, or the provider clearing directly. We put it in writing before you go live. Agents never carry it.",
       },
       {
         question: "Am I charged per request?",
@@ -1095,12 +866,12 @@ await client.settlement.claim(cycleId).gasless().send();
       {
         question: "Who pays the gas?",
         answer:
-          "You do, on the settlement transaction and on collateral actions like deposits and withdrawals. Because you settle once per cycle, gas stops scaling with your traffic.",
+          "The hosted facilitator does, for ERC-20 deposits, withdrawals, and cycle payments and claims on the networks it serves. You pay gas yourself when you deposit native ETH, choose the self-funded route, or run your own facilitator. Either way settlement happens once per cycle, so gas stops scaling with your traffic.",
       },
       {
         question: "Does yield reduce my fee?",
         answer:
-          "No, they are separate. Yield accrues to your collateral and offsets the cost of holding capital. The fee applies to settled volume. The calculator shows both, so you can see the net.",
+          "No, they are separate. Yield accrues to your stablecoin collateral and offsets the cost of holding capital. The fee applies to net settled volume. The calculator shows both, so you can see the net.",
       },
       {
         question: "Is there a free tier for production?",
@@ -1117,7 +888,7 @@ await client.settlement.claim(cycleId).gasless().send();
       {
         icon: "ri-bank-line",
         title: "Non-custodial collateral",
-        desc: "Your collateral stays in protocol contracts and backs your open obligations.",
+        desc: "Your collateral stays in the Treasury contract and backs your open obligations.",
       },
       {
         icon: "ri-exchange-dollar-line",
@@ -1132,7 +903,7 @@ await client.settlement.claim(cycleId).gasless().send();
       {
         icon: "ri-code-box-line",
         title: "SDK-first integration",
-        desc: "TypeScript and Python clients over x402-compatible HTTP flows.",
+        desc: "TypeScript, Python, and Rust SDKs and a CLI over x402-compatible HTTP flows.",
       },
     ],
   },
@@ -1141,11 +912,11 @@ await client.settlement.claim(cycleId).gasless().send();
     title: "Our mission",
     whyWeExist: "Why we exist",
     missionStrong:
-      "4Mica is a lightweight overlay that enables services to extend cryptographically backed lines of credit across any blockchain.",
+      "4Mica is a lightweight overlay that enables services to extend cryptographically backed lines of credit, starting on Base.",
     missionBody:
       "Acting as a credit layer for instant, low-friction settlements and guaranteed fair exchange, 4Mica fixes Web3's inefficient pre-funded model and makes programmable credit accessible to all.",
     companyInfoTitle: "Company information",
-    founderTitle: "A few words from the founders",
+    founderTitle: "A few words from our CEO and CTO",
     founderLead: "Why we started 4Mica and what we believe in.",
     founderQuote:
       "We started 4Mica to make programmable credit effortless. Just like APIs connect the web, we believe value should flow with the same clarity between agents.",
@@ -1162,13 +933,13 @@ await client.settlement.claim(cycleId).gasless().send();
         title: "Guaranteed settlement",
         icon: "ri-shield-check-line",
         description:
-          "BLS-certified guarantees and enforceable claims keep every payment auditable and recoverable.",
+          "Signed guarantee receipts and collateral-backed settlement keep every payment auditable and recoverable.",
       },
       {
-        title: "Cross-chain ready",
+        title: "Live on Base",
         icon: "ri-links-line",
         description:
-          "Support Ethereum, Solana, and emerging rollups with the same credit rails.",
+          "Production runs on Base mainnet, with Base Sepolia and Ethereum Sepolia for testing. Ethereum mainnet is coming soon.",
       },
       {
         title: "Built for production",
@@ -1186,7 +957,7 @@ await client.settlement.claim(cycleId).gasless().send();
       {
         label: "Core product",
         icon: "ri-stack-line",
-        value: "Guarantees, clearing cycles, settlement APIs",
+        value: "Guarantees, settlement cycles, settlement APIs",
       },
       {
         label: "Integrations",
@@ -1216,28 +987,20 @@ await client.settlement.claim(cycleId).gasless().send();
           quarter: "Q3 2025",
           title: "Alpha release",
           description:
-            "Alpha release on Ethereum and Solana with credit capabilities for agents and APIs",
+            "Alpha release with credit capabilities for agents and APIs",
           done: true,
         },
         {
           quarter: "Q4 2025",
-          title: "Strategic partnerships",
-          description:
-            "Partnerships with AI platforms and DeFi companies to enhance ecosystem integration",
+          title: "Ecosystem partnerships",
+          description: "First protocols and networks start building with 4Mica",
           done: true,
         },
         {
           quarter: "Q1 2026",
           title: "Beta release",
-          description:
-            "Beta release on Ethereum and Solana, with support for retail payments",
+          description: "Beta release of credit-backed x402 payments on testnet",
           done: true,
-        },
-        {
-          quarter: "Q2 2026",
-          title: "Regulatory compliance",
-          description: "Achieve compliance with financial regulations",
-          done: false,
         },
         {
           quarter: "Q4 2026",
@@ -1247,10 +1010,16 @@ await client.settlement.claim(cycleId).gasless().send();
           done: true,
         },
         {
+          quarter: "Ongoing",
+          title: "Regulatory compliance",
+          description: "Work towards compliance with financial regulations",
+          done: false,
+        },
+        {
           quarter: "2027",
           title: "Multi-chain expansion",
           description:
-            "Multi-chain support, cross-chain credit, and off-ramping to fiat",
+            "More networks, cross-chain credit, and off-ramping to fiat",
           done: false,
         },
       ],
@@ -1311,7 +1080,6 @@ await client.settlement.claim(cycleId).gasless().send();
   legal: {
     defaultKicker: "Legal",
     lastUpdated: "Last updated:",
-    tableOfContents: "Table of contents",
   },
   blog: {
     heading: "The 4Mica blog: x402, agentic payments, and settlement",
@@ -1320,9 +1088,6 @@ await client.settlement.claim(cycleId).gasless().send();
     empty: "No posts yet — check back soon.",
     emptyCategory: "No posts in this category yet.",
     backToBlog: "All posts",
-    author: "Written by",
-    published: "Published",
-    tags: "Tags",
     readPost: "Read post",
   },
   seo: {
@@ -1351,9 +1116,8 @@ await client.settlement.claim(cycleId).gasless().send();
         "Explore collaboration and contribution opportunities with 4Mica as we build credit-backed payment infrastructure for Web3 commerce.",
       keywords: [
         "4Mica careers",
-        "Web3 jobs",
-        "agent payment jobs",
-        "payment infrastructure careers",
+        "open source contribution",
+        "payment infrastructure",
         "blockchain engineering",
         "open source collaboration",
       ],
@@ -1368,7 +1132,7 @@ await client.settlement.claim(cycleId).gasless().send();
         "x402 developers",
         "x402 integration",
         "agent payments SDK",
-        "BLS guarantees",
+        "guarantee receipts",
         "net settlement",
       ],
       imageAlt: "4Mica developers: x402 credit and clearing in code",
