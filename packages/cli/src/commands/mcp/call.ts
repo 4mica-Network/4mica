@@ -1,6 +1,5 @@
 import type { McpToolClient } from "@4mica/sdk";
-import type { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
+import type { CallToolResult, Client } from "@modelcontextprotocol/client";
 import { Args, Flags } from "@oclif/core";
 import {
   connectMcp,
@@ -132,7 +131,7 @@ export default class McpCall extends NetworkCommand {
         async (client) => {
           const answer = await waiting(`Paying ${args.tool}`, () =>
             client
-              .callTool(replaying(mcp, first, url.href), call, { timeout })
+              .callTool(replaying(mcp, first, url.href, timeout), call)
               .catch((error: unknown) => {
                 if (paymentRequestIn(error)) return error;
                 throw error;
@@ -206,10 +205,15 @@ export default class McpCall extends NetworkCommand {
 }
 
 /** Replays `first` once, and records a payment before the call that carries it. */
-function replaying(mcp: Client, first: unknown, url: string): McpToolClient {
+function replaying(
+  mcp: Client,
+  first: unknown,
+  url: string,
+  timeout: number,
+): McpToolClient {
   let replay: unknown = first;
   return {
-    callTool(params, resultSchema, options) {
+    callTool(params) {
       if (replay !== undefined) {
         const answer = replay;
         replay = undefined;
@@ -219,11 +223,7 @@ function replaying(mcp: Client, first: unknown, url: string): McpToolClient {
       }
       const payment = params._meta?.[PAYMENT_META];
       if (payment) recordPayment(parseSignedPayment(payment, url));
-      return mcp.callTool(
-        params,
-        resultSchema as undefined,
-        options as { timeout?: number },
-      );
+      return mcp.callTool(params, { timeout });
     },
   };
 }
@@ -237,9 +237,10 @@ async function callTool(
   timeoutSecs: number,
 ): Promise<unknown> {
   try {
-    return await mcp.callTool({ name, arguments: toolArgs }, undefined, {
-      timeout: timeoutSecs * 1000,
-    });
+    return await mcp.callTool(
+      { name, arguments: toolArgs },
+      { timeout: timeoutSecs * 1000 },
+    );
   } catch (error) {
     if (paymentRequestIn(error)) return error;
     throw mcpError(error, url.origin, timeoutSecs, [

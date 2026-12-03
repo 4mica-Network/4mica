@@ -17,11 +17,7 @@ export interface McpToolResult {
 
 /** An MCP client that can call tools, such as the MCP SDK's `Client`. */
 export interface McpToolClient {
-  callTool(
-    params: McpToolCall,
-    resultSchema?: unknown,
-    options?: unknown,
-  ): Promise<unknown>;
+  callTool(params: McpToolCall): Promise<unknown>;
 }
 
 /** A JSON-RPC payment error, kept as an answer instead of thrown. */
