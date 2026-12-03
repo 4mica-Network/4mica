@@ -330,6 +330,13 @@ export const createUser = async (actor: ScimActor, input: UserInput) => {
     throw uniqueness(input.email);
   }
 
+  const domain = input.email.split("@")[1]?.toLowerCase();
+  if (!domain || !(await isVerifiedDomain(actor.orgId, domain))) {
+    throw invalidValue(
+      "userName must be an email on one of this organization's verified domains.",
+    );
+  }
+
   const clerkUser = await clerkUserFor(input);
   const user = await loadUser({
     clerkUserId: clerkUser.id,

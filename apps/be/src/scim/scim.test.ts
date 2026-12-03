@@ -103,6 +103,13 @@ const seedWorld = () => {
   ) as [Row];
 };
 
+const verifyAcme = () =>
+  db.seed("organizationDomain", {
+    organizationId: orgA.id,
+    domain: "acme.com",
+    verifiedAt: new Date(),
+  });
+
 const seedMember = (
   orgId: unknown,
   email: string,
@@ -457,6 +464,7 @@ describe("Okta provisioning flow", () => {
   };
 
   it("creates, deactivates and reactivates a user", async () => {
+    verifyAcme();
     const lookup = await scim(
       "GET",
       `/Users?filter=${encodeURIComponent('userName eq "ada@acme.com"')}&startIndex=1&count=100`,
@@ -546,7 +554,31 @@ describe("Okta provisioning flow", () => {
     expect(audits("scim.user.reactivated")).toHaveLength(1);
   });
 
+  it("refuses to provision an email outside the organization's verified domains", async () => {
+    db.seed(
+      "organizationDomain",
+      { organizationId: orgA.id, domain: "acme.com", verifiedAt: null },
+      { organizationId: orgB.id, domain: "globex.com", verifiedAt: new Date() },
+    );
+
+    for (const userName of ["victim@acme.com", "victim@globex.com"]) {
+      const res = await scim("POST", "/Users", {
+        schemas: ["urn:ietf:params:scim:schemas:core:2.0:User"],
+        userName,
+      });
+
+      expect(res.statusCode).toBe(400);
+      expect(res.json()).toMatchObject({ scimType: "invalidValue" });
+    }
+    expect(clerkApi.getUserList).not.toHaveBeenCalled();
+    expect(clerkApi.createUser).not.toHaveBeenCalled();
+    expect(
+      db.rows("membership").filter((row) => row.organizationId === orgA.id),
+    ).toHaveLength(0);
+  });
+
   it("links an existing Clerk user instead of creating one", async () => {
+    verifyAcme();
     clerkApi.getUserList.mockResolvedValue({
       data: [clerkUser("user_existing", "ada@acme.com")],
       totalCount: 1,
@@ -596,6 +628,7 @@ describe("Okta provisioning flow", () => {
   });
 
   it("answers a Clerk refusal with invalidValue and stores nothing", async () => {
+    verifyAcme();
     clerkApi.createUser.mockRejectedValue(
       Object.assign(new Error("bad"), {
         status: 422,
@@ -873,6 +906,7 @@ describe("group to role mapping", () => {
   });
 
   it("applies the mapping to users provisioned after joining a group", async () => {
+    verifyAcme();
     const admins = await group("Admins", { role: "ADMIN", priority: 10 });
     const ada = (
       await scim("POST", "/Users", { userName: "ada@acme.com" })
