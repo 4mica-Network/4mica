@@ -1,4 +1,5 @@
-import type { ApiKeyScope, EnvironmentKind } from "@4mica/db";
+import type { ApiKeyScope, EnvironmentKind, PaymentNetwork } from "@4mica/db";
+import { environmentForNetwork } from "@4mica/rules";
 import { appLogger } from "@logger/index";
 import { ipAllowed } from "@utils/ip-allowlist";
 import { hashSecret } from "@utils/secrets";
@@ -211,4 +212,20 @@ export const requireApiKeyScope = (
   }
 
   return request.apiKey;
+};
+
+export const requireKeyNetwork = (
+  reply: FastifyReply,
+  key: Pick<ApiKeyContext, "environment">,
+  network: PaymentNetwork,
+): boolean => {
+  if (environmentForNetwork(network) === key.environment) {
+    return true;
+  }
+  reply.code(403).send({
+    error: "environment_mismatch",
+    message: `This key belongs to ${key.environment === "PRODUCTION" ? "production" : "sandbox"} and cannot be used on ${network}.`,
+    issues: [{ path: "network", message: "is outside the key's environment" }],
+  });
+  return false;
 };

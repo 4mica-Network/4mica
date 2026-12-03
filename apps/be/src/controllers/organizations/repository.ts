@@ -482,7 +482,7 @@ export const transferOwnership = (
   prisma.$transaction(async (tx) => {
     await lockOwners(tx, orgId);
     const from = await findMember(tx, orgId, fromUserId);
-    if (!from || from.role !== "OWNER" || from.suspendedAt) {
+    if (from?.role !== "OWNER" || from.suspendedAt) {
       return { ok: false, reason: "owner_only" };
     }
     const target = await findMember(tx, orgId, toUserId);

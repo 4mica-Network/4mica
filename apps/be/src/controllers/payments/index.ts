@@ -1,11 +1,7 @@
-import {
-  environmentForNetwork,
-  findPaymentAsset,
-  PAYMENT_NETWORKS,
-} from "@4mica/rules";
+import { findPaymentAsset, PAYMENT_NETWORKS } from "@4mica/rules";
 import { GuaranteeReceipt } from "@4mica/sdk";
 import { toDisplayAmount } from "@4mica/sdk/app";
-import { requireApiKeyScope } from "@auth/api-key";
+import { requireApiKeyScope, requireKeyNetwork } from "@auth/api-key";
 import { requestedEnvironment } from "@auth/environment";
 import { redeemPaymentBenefits } from "@controllers/customers/repository";
 import { MAX_OFFSET } from "@controllers/schema-primitives";
@@ -223,14 +219,8 @@ export const reportPaymentHandler: RouteHandler = async (request, reply) => {
 
   const data = parsed.data;
 
-  if (environmentForNetwork(data.network) !== key.environment) {
-    return reply.code(403).send({
-      error: "environment_mismatch",
-      message: `This key belongs to ${key.environment === "PRODUCTION" ? "production" : "sandbox"} and cannot report a payment on ${data.network}.`,
-      issues: [
-        { path: "network", message: "is outside the key's environment" },
-      ],
-    });
+  if (!requireKeyNetwork(reply, key, data.network)) {
+    return reply;
   }
 
   if (data.payerAddress === data.recipientAddress) {

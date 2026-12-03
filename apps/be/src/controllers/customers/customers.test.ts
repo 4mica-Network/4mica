@@ -2499,6 +2499,34 @@ describe("customer routes", () => {
       await instance.close();
     });
 
+    it("refuses a sandbox key asking about a production network", async () => {
+      const instance = await app();
+      const response = await instance.inject(resolve({ network: "BASE" }));
+
+      expect(response.statusCode).toBe(403);
+      expect(response.json()).toMatchObject({
+        error: "environment_mismatch",
+        issues: [{ path: "network" }],
+      });
+      expect(customerPaymentIdentity.findFirst).not.toHaveBeenCalled();
+
+      await instance.close();
+    });
+
+    it("refuses a production key asking about a testnet", async () => {
+      apiKey.findUnique.mockResolvedValue(
+        storedKey({ environment: { kind: "PRODUCTION" } }),
+      );
+      const instance = await app();
+      const response = await instance.inject(resolve({}));
+
+      expect(response.statusCode).toBe(403);
+      expect(response.json().error).toBe("environment_mismatch");
+      expect(customerPaymentIdentity.findFirst).not.toHaveBeenCalled();
+
+      await instance.close();
+    });
+
     it("refuses a key without the CUSTOMERS_READ scope", async () => {
       apiKey.findUnique.mockResolvedValue(
         storedKey({ scopes: ["PAYMENTS_WRITE"] }),

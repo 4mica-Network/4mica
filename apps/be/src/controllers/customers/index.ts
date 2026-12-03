@@ -1,4 +1,4 @@
-import { requireApiKeyScope } from "@auth/api-key";
+import { requireApiKeyScope, requireKeyNetwork } from "@auth/api-key";
 import { MAX_OFFSET } from "@controllers/schema-primitives";
 import {
   audit,
@@ -834,6 +834,9 @@ export const resolveCustomerHandler: RouteHandler = async (request, reply) => {
 
   const { payerAddress, network, amount, assetAddress, couponCode } =
     parsed.data;
+  if (!requireKeyNetwork(reply, key, network)) {
+    return reply;
+  }
   const resolved = await resolveCustomerForPayer(
     { orgId },
     network,
