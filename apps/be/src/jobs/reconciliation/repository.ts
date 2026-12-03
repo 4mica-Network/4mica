@@ -1,4 +1,4 @@
-import { prisma } from "@4mica/db";
+import { type Prisma, prisma } from "@4mica/db";
 import {
   REPORTED_PAYMENT_SELECT,
   type ReportedPayment,
@@ -15,23 +15,52 @@ export const duePayments = async (
     select: REPORTED_PAYMENT_SELECT,
   });
 
+const REDEMPTION_GRACE_MS = 60_000;
+
+const unredeemed = (now: Date): Prisma.PaymentWhereInput => ({
+  status: "SETTLED",
+  redeemedAt: null,
+  OR: [{ couponCode: { not: null } }, { creditApplied: { not: null } }],
+  updatedAt: { lte: new Date(now.getTime() - REDEMPTION_GRACE_MS) },
+});
+
+export interface DueRedemption {
+  id: string;
+  organizationId: string;
+}
+
+export const dueRedemptions = (
+  now: Date,
+  limit: number,
+): Promise<DueRedemption[]> =>
+  prisma.payment.findMany({
+    where: unredeemed(now),
+    orderBy: [{ updatedAt: "asc" }, { id: "asc" }],
+    take: limit,
+    select: { id: true, organizationId: true },
+  });
+
 export interface ReconciliationBacklog {
   pending: number;
   unresolved: number;
   oldestPendingSeconds: number | null;
   oldestUnresolvedSeconds: number | null;
+  unredeemed: number;
 }
 
 export const reconciliationBacklog = async (
   now: Date,
 ): Promise<ReconciliationBacklog> => {
-  const rows = await prisma.payment.groupBy({
-    by: ["reconciliationState"],
-    where: { reconciliationState: { in: ["PENDING", "UNRESOLVED"] } },
-    _count: { _all: true },
-    _min: { createdAt: true },
-    orderBy: { reconciliationState: "asc" },
-  });
+  const [rows, unredeemedCount] = await Promise.all([
+    prisma.payment.groupBy({
+      by: ["reconciliationState"],
+      where: { reconciliationState: { in: ["PENDING", "UNRESOLVED"] } },
+      _count: { _all: true },
+      _min: { createdAt: true },
+      orderBy: { reconciliationState: "asc" },
+    }),
+    prisma.payment.count({ where: unredeemed(now) }),
+  ]);
   const of = (state: "PENDING" | "UNRESOLVED") => {
     const row = rows.find((entry) => entry.reconciliationState === state);
     const oldest = row?._min?.createdAt ?? null;
@@ -49,5 +78,6 @@ export const reconciliationBacklog = async (
     unresolved: unresolved.count,
     oldestPendingSeconds: pending.age,
     oldestUnresolvedSeconds: unresolved.age,
+    unredeemed: unredeemedCount,
   };
 };

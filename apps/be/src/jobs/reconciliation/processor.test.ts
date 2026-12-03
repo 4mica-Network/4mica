@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const { db } = vi.hoisted(() => ({
   db: {
-    payment: { findMany: vi.fn(), groupBy: vi.fn() },
+    payment: { findMany: vi.fn(), groupBy: vi.fn(), count: vi.fn() },
   },
 }));
 
@@ -29,8 +29,11 @@ const payment = (id: string) => ({
 describe("payment reconciliation sweep", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    db.payment.findMany.mockResolvedValue([payment("a"), payment("b")]);
+    db.payment.findMany
+      .mockResolvedValueOnce([payment("a"), payment("b")])
+      .mockResolvedValue([]);
     db.payment.groupBy.mockResolvedValue([]);
+    db.payment.count.mockResolvedValue(0);
   });
 
   it("retries only pending payments that are due, oldest first", async () => {
@@ -101,6 +104,7 @@ describe("payment reconciliation sweep", () => {
       unresolved: 1,
       oldestPendingSeconds: 90,
       oldestUnresolvedSeconds: 7200,
+      unredeemed: 0,
     });
     expect(logger.warn).toHaveBeenCalledWith(
       "reconciliation: backlog",
@@ -124,5 +128,54 @@ describe("payment reconciliation sweep", () => {
     });
 
     expect(reconcile).toHaveBeenCalledTimes(1);
+  });
+
+  it("retries benefit redemption for settled payments left unredeemed", async () => {
+    db.payment.findMany
+      .mockReset()
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([
+        { id: "p1", organizationId: "org1" },
+        { id: "p2", organizationId: "org2" },
+        { id: "p3", organizationId: "org3" },
+      ]);
+    db.payment.count.mockResolvedValue(1);
+    const redeem = vi
+      .fn()
+      .mockResolvedValueOnce({ paymentId: "p1" })
+      .mockRejectedValueOnce(new Error("could not serialize access"))
+      .mockResolvedValueOnce(null);
+
+    const summary = await runReconciliation({
+      logger,
+      now: () => NOW,
+      reconcile: vi.fn(),
+      redeem,
+    });
+
+    expect(db.payment.findMany.mock.calls[1]?.[0]).toMatchObject({
+      where: {
+        status: "SETTLED",
+        redeemedAt: null,
+        OR: [{ couponCode: { not: null } }, { creditApplied: { not: null } }],
+        updatedAt: { lte: new Date(NOW.getTime() - 60_000) },
+      },
+      orderBy: [{ updatedAt: "asc" }, { id: "asc" }],
+    });
+    expect(redeem.mock.calls).toEqual([
+      ["org1", "p1"],
+      ["org2", "p2"],
+      ["org3", "p3"],
+    ]);
+    expect(summary).toMatchObject({ redeemed: 1, redemptionFailed: 1 });
+    expect(summary.backlog.unredeemed).toBe(1);
+    expect(logger.error).toHaveBeenCalledWith(
+      "reconciliation: benefit redemption failed",
+      expect.objectContaining({ paymentId: "p2" }),
+    );
+    expect(logger.warn).toHaveBeenCalledWith(
+      "reconciliation: backlog",
+      expect.objectContaining({ unredeemed: 1, redemptionFailed: 1 }),
+    );
   });
 });

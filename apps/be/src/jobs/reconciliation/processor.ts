@@ -1,4 +1,5 @@
 import type { EmailClient } from "@4mica/email-client";
+import { redeemPaymentBenefits } from "@controllers/customers/repository";
 import {
   type CountOutcome,
   countReportedPayment,
@@ -6,6 +7,7 @@ import {
 } from "@controllers/spend/count";
 import {
   duePayments,
+  dueRedemptions,
   type ReconciliationBacklog,
   reconciliationBacklog,
 } from "./repository";
@@ -27,9 +29,12 @@ export interface ReconciliationDeps {
     email: EmailClient | null,
     now: Date,
   ) => Promise<CountOutcome>;
+  redeem?: (orgId: string, paymentId: string) => Promise<unknown>;
 }
 
 export type ReconciliationSummary = Record<CountOutcome, number> & {
+  redeemed: number;
+  redemptionFailed: number;
   backlog: ReconciliationBacklog;
 };
 
@@ -61,13 +66,38 @@ export const runReconciliation = async (
     }
   }
 
+  const redeem = deps.redeem ?? redeemPaymentBenefits;
+  let redeemed = 0;
+  let redemptionFailed = 0;
+  for (const due of await dueRedemptions(now(), deps.batch ?? BATCH)) {
+    if (shouldStop()) {
+      break;
+    }
+    try {
+      if (await redeem(due.organizationId, due.id)) {
+        redeemed++;
+      }
+    } catch (error) {
+      redemptionFailed++;
+      deps.logger.error("reconciliation: benefit redemption failed", {
+        paymentId: due.id,
+        error,
+      });
+    }
+  }
+
   const backlog = await reconciliationBacklog(now());
-  const log = backlog.unresolved > 0 ? deps.logger.warn : deps.logger.info;
+  const log =
+    backlog.unresolved > 0 || backlog.unredeemed > 0
+      ? deps.logger.warn
+      : deps.logger.info;
   log.call(deps.logger, "reconciliation: backlog", {
     metric: "payment_reconciliation_backlog",
     ...counts,
+    redeemed,
+    redemptionFailed,
     ...backlog,
   });
 
-  return { ...counts, backlog };
+  return { ...counts, redeemed, redemptionFailed, backlog };
 };
