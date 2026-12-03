@@ -178,7 +178,7 @@ def test_create_payment_payload_v2_rejects_unknown_network_without_rpc():
     scheme = StubScheme("0x" + "1" * 64)
     req = PaymentRequirements(
         scheme="4mica-credit",
-        network="eip155:1",
+        network="eip155:137",
         asset="0xabc",
         amount="1",
         pay_to="0xdef",

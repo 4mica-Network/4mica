@@ -10,6 +10,7 @@ from typing import Dict, List
 SUPPORTED_NETWORKS: List[str] = ["eip155:84532", "eip155:11155111", "eip155:8453"]
 
 DEFAULT_RPC_URLS: Dict[str, str] = {
+    "eip155:1": "https://ethereum.api.4mica.io",
     "eip155:11155111": "https://ethereum.sepolia.api.4mica.io",
     "eip155:84532": "https://base.sepolia.api.4mica.io",
     "eip155:8453": "https://base.api.4mica.io",

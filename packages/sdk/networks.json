@@ -4,8 +4,18 @@
     "chainId": 8453,
     "label": "Base",
     "rpcUrl": "https://base.api.4mica.io/",
-    "facilitatorUrl": null,
+    "facilitatorUrl": "https://payment.4mica.io/",
     "explorerUrl": "https://basescan.org",
+    "nativeSymbol": "ETH",
+    "testnet": false
+  },
+  "ethereum": {
+    "caip2": "eip155:1",
+    "chainId": 1,
+    "label": "Ethereum",
+    "rpcUrl": "https://ethereum.api.4mica.io/",
+    "facilitatorUrl": null,
+    "explorerUrl": "https://etherscan.io",
     "nativeSymbol": "ETH",
     "testnet": false
   },

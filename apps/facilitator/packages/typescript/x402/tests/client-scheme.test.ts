@@ -291,8 +291,8 @@ describe('FourMicaEvmScheme always signs through core', () => {
     })
 
     await expect(
-      scheme.createPaymentPayload(2, { ...BASE, network: 'eip155:1' } as never)
-    ).rejects.toThrow('No core API URL known for network eip155:1')
+      scheme.createPaymentPayload(2, { ...BASE, network: 'eip155:137' } as never)
+    ).rejects.toThrow('No core API URL known for network eip155:137')
     expect(connect).not.toHaveBeenCalled()
   })
 })

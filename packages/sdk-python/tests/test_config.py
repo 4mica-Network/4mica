@@ -12,7 +12,7 @@ def test_defaults_enable_siwe_auth():
     assert cfg.auth is not None
     assert cfg.auth.auth_url == DEFAULT_RPC_URL
     assert cfg.auth.refresh_margin_secs == 60
-    assert cfg.facilitator_url is None
+    assert cfg.facilitator_url == "https://payment.4mica.io/"
 
 
 def test_disable_auth_runs_unauthenticated():
@@ -107,6 +107,8 @@ def test_network_brings_its_hosted_facilitator():
     cfg = ConfigBuilder().network("ethereum-sepolia").wallet_private_key(KEY).build()
     assert cfg.facilitator_url == "https://testnet.payment.4mica.io/"
     cfg = ConfigBuilder().network("base").wallet_private_key(KEY).build()
+    assert cfg.facilitator_url == "https://payment.4mica.io/"
+    cfg = ConfigBuilder().network("ethereum").wallet_private_key(KEY).build()
     assert cfg.facilitator_url is None
 
 

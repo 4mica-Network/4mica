@@ -130,8 +130,8 @@ validators it whitelists, listed in `/core/public-params` as `validators`.
 The SDK requires a signer and can use sensible defaults for the rest:
 
 - `signer` (**required**): Any `alloy::signers::Signer` (typically `PrivateKeySigner` from a hex private key). On-chain methods require a signer that also implements `TxSigner<Signature>`.
-- `rpc_url` (optional): URL of the 4Mica RPC server. Defaults to `https://ethereum.sepolia.api.4mica.io/`; override for local development.
-- `network` (optional): select a hosted network with the `Network` enum.
+- `rpc_url` (optional): URL of the 4Mica RPC server. Defaults to Base mainnet, `https://base.api.4mica.io/`; override for local development.
+- `network` (optional): select a hosted network with the `Network` enum (`Base`, `Ethereum`, `BaseSepolia`, `EthereumSepolia`); it also sets that network's hosted facilitator.
 - `credentials` (optional): how API calls authenticate — `Credentials::Siwe` (the default: sign in with the configured signer), `Credentials::Bearer(token)`, or `Credentials::None`.
 
 Hosted networks:
@@ -185,7 +185,7 @@ itself; pass it to `Client::connect(config)` later.
 
 - `4MICA_WALLET_PRIVATE_KEY` (required)
 - `4MICA_NETWORK` (optional; shorthand or CAIP-2 id; takes precedence over `4MICA_RPC_URL`)
-- `4MICA_RPC_URL` (optional; defaults to `https://ethereum.sepolia.api.4mica.io/`)
+- `4MICA_RPC_URL` (optional; defaults to `https://base.api.4mica.io/`)
 - `4MICA_ETHEREUM_HTTP_RPC_URL` (optional)
 - `4MICA_CONTRACT_ADDRESS` (optional)
 - `4MICA_FACILITATOR_URL` (optional)

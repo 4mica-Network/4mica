@@ -40,7 +40,7 @@ TypeScript SDK.
 
 | Call | What it does |
 |---|---|
-| `await FourMica.connect(...)` | `private_key=` or `signer=`; `network=` defaults to `base-sepolia`, and `rpc_url=` names a self-hosted core. With no key or signer, the whole configuration is read from `FOURMICA_*`. |
+| `await FourMica.connect(...)` | `private_key=` or `signer=`; `network=` defaults to `base` (Base mainnet, real funds), and `rpc_url=` names a self-hosted core. With no key or signer, the whole configuration is read from `FOURMICA_*`. |
 | `await client.deposit("5 USDC")` | Deposits collateral and waits until core counts it. `gas="self"` sends the wallet's own transaction; `wait="mined"` returns without waiting. |
 | `await client.balance("USDC")` | `total`, `locked` and `available` as decimal strings, with base units under `raw`. Without an asset: every asset held, keyed by symbol. |
 | `await client.fetch(url, method="GET", **kwargs)` | An `httpx` request that pays a 4Mica 402 within the spend limits and retries once. `client.payment_for(response)` says what was paid. |

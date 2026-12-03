@@ -43,14 +43,16 @@ Node.js 18+ is required.
 
 ## Networks
 
-| Shorthand          | CAIP-2            | Core API URL                              |
-| ------------------ | ----------------- | ----------------------------------------- |
-| `base`             | `eip155:8453`     | `https://base.api.4mica.io/`             |
-| `ethereum-sepolia` | `eip155:11155111` | `https://ethereum.sepolia.api.4mica.io/` |
-| `base-sepolia`     | `eip155:84532`    | `https://base.sepolia.api.4mica.io/`     |
+| Shorthand          | CAIP-2            | Core API URL                             | Hosted facilitator                  |
+| ------------------ | ----------------- | ---------------------------------------- | ----------------------------------- |
+| `base`             | `eip155:8453`     | `https://base.api.4mica.io/`             | `https://payment.4mica.io/`         |
+| `ethereum`         | `eip155:1`        | `https://ethereum.api.4mica.io/`         | none yet (self-funded)              |
+| `base-sepolia`     | `eip155:84532`    | `https://base.sepolia.api.4mica.io/`     | `https://testnet.payment.4mica.io/` |
+| `ethereum-sepolia` | `eip155:11155111` | `https://ethereum.sepolia.api.4mica.io/` | `https://testnet.payment.4mica.io/` |
 
-The default network is Ethereum Sepolia. Use `.network()` or the `4MICA_NETWORK` environment
-variable to switch networks.
+The default network is Base mainnet (`base`), so real funds. Use `.network()` or the
+`FOURMICA_NETWORK` environment variable to switch networks. A network brings its hosted
+facilitator unless you pass `facilitatorUrl`, or `rpcUrl` for a self-hosted core.
 
 ```ts
 import { NETWORKS } from '@4mica/sdk';
@@ -64,7 +66,7 @@ console.log(NETWORKS['base'].rpcUrl); // "https://base.api.4mica.io/"
 The SDK requires a signing key and can use sensible defaults for the rest:
 
 - `walletPrivateKey` (**required** unless `signer` is provided): private key used for signing
-- `network` (optional): select a network by shorthand or CAIP-2 id. Defaults to `ethereum-sepolia`.
+- `network` (optional): select a network by shorthand or CAIP-2 id. Defaults to `base`.
 - `rpcUrl` (optional): override the core API URL directly (for self-hosted deployments).
 - `ethereumHttpRpcUrl` (optional): Ethereum JSON-RPC endpoint; fetched from core if omitted
 - `contractAddress` (optional): Treasury contract address; fetched from core if omitted
@@ -85,7 +87,7 @@ import { Client, ConfigBuilder } from '@4mica/sdk';
 
 async function main() {
   const cfg = new ConfigBuilder()
-    .network('base-sepolia') // the default; or "base"
+    .network('base-sepolia') // or "base" (the default), "ethereum", "ethereum-sepolia"
     .walletPrivateKey('0x...')
     .build();
 

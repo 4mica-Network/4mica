@@ -4,6 +4,9 @@
 
 ### Added
 
+- An `ethereum` preset: Ethereum mainnet (`eip155:1`), core at
+  `https://ethereum.api.4mica.io/`. It has no hosted facilitator yet, so
+  everything on it is self-funded.
 - The package ships `py.typed`, so type checkers read its annotations; it
   passes `mypy --strict`.
 - **`FourMica`**: a short way in, matching `FourMica` in the TypeScript SDK.
@@ -88,6 +91,14 @@
   `GracePeriodNotElapsedError` are now exported from the package root.
 
 ### Changed
+
+- **The default network is Base mainnet.** `FourMica.connect()` and
+  `ConfigBuilder` with no network named now connect to `base`
+  (`https://base.api.4mica.io/`) and its facilitator,
+  `https://payment.4mica.io/`, so funds are real. Name `base-sepolia` or
+  `ethereum-sepolia` to stay on a testnet.
+- The `base` preset now brings the hosted mainnet facilitator,
+  `https://payment.4mica.io/`.
 
 - The SDK no longer sets `SSL_CERT_FILE` and `REQUESTS_CA_BUNDLE` in the
   process environment. The chain provider gets certifi's bundle directly.
