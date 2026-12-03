@@ -73,9 +73,13 @@ class FakeEth:
         balance=0,
         send=None,
         receipt=None,
+        base_fee=None,
+        tip=1,
     ) -> None:
         self._chain_id = chain_id
         self._gas_price = gas_price
+        self._base_fee = base_fee
+        self._tip = tip
         self.nonce = nonce
         self.balance = balance
         self.sent: list = []
@@ -101,6 +105,22 @@ class FakeEth:
             return self._gas_price
 
         return read()
+
+    @property
+    def max_priority_fee(self):
+        async def read():
+            if isinstance(self._tip, Exception):
+                raise self._tip
+            return self._tip
+
+        return read()
+
+    async def get_block(self, block):
+        if isinstance(self._base_fee, Exception):
+            raise self._base_fee
+        if self._base_fee is None:
+            return {"number": 1}
+        return {"number": 1, "baseFeePerGas": self._base_fee}
 
     async def get_transaction_count(self, address, block=None):
         self.count_blocks.append(block)
@@ -742,6 +762,30 @@ async def test_an_unreadable_gas_price_leaves_pricing_to_the_node(error):
     wire(gateway, FakeEth(gas_price=error))
     tx = await gateway._prepare_tx(FakeFunc())
     assert "gasPrice" not in tx
+    assert tx["gas"] == 25_200
+
+
+async def test_a_chain_with_a_base_fee_is_offered_twice_that_fee_plus_the_tip():
+    gateway = make_gateway()
+    wire(gateway, FakeEth(base_fee=788, tip=2, gas_price=790))
+    tx = await gateway._prepare_tx(FakeFunc())
+    assert "gasPrice" not in tx
+    assert tx["maxPriorityFeePerGas"] == 2
+    assert tx["maxFeePerGas"] == 1_578
+
+
+@pytest.mark.parametrize(
+    "node",
+    [
+        {"base_fee": ValueError("no block")},
+        {"base_fee": 788, "tip": aiohttp.ClientConnectionError("down")},
+    ],
+)
+async def test_unreadable_fees_leave_pricing_to_the_node(node):
+    gateway = make_gateway()
+    wire(gateway, FakeEth(**node))
+    tx = await gateway._prepare_tx(FakeFunc())
+    assert not {"gasPrice", "maxFeePerGas", "maxPriorityFeePerGas"} & tx.keys()
     assert tx["gas"] == 25_200
 
 

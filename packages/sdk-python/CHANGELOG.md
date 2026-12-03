@@ -149,6 +149,21 @@
   `reverted: ERC20: transfer amount exceeds allowance`, where it was the
   exception's raw tuple. Aave's numeric reasons are spelled out, e.g.
   `reverted: 51 (Aave: supply cap exceeded)`.
+- Self-funded transactions on a chain with a base fee are priced as EIP-1559
+  transactions that offer up to twice the current base fee plus the node's
+  suggested tip; the chain still charges only the base fee and the tip.
+  Before, they offered exactly the node's current gas price, so a base fee
+  that rose before the transaction was mined left it pending, the call raised
+  `TransactionOutcomeUnknownError` after 60 seconds, and every later
+  transaction from the wallet queued behind it. A chain without a base fee is
+  priced as before.
+- The facilitator is given 120 seconds to answer, up from 30, and 10 seconds
+  to accept the connection. A wallet's first gasless deposit makes the
+  facilitator send two transactions and wait for both; on Ethereum's 12-second
+  blocks that could pass 30 seconds and raise `OutcomeUnknownError` for a
+  deposit that went through. An error from `httpx` that carries no text, as a
+  read timeout does, now names its type: `facilitator request failed:
+  ReadTimeout`.
 - Integers above `2**256 - 1`, negative ones and `True`/`False` are refused
   wherever a u256 is read, including deposit and withdrawal amounts, where
   a negative amount is now an `InvalidParamsError` rather than

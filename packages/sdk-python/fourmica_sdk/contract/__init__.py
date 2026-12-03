@@ -51,6 +51,7 @@ _DEFAULT_WAIT = TxReceiptWaitOptions()
 _JSON_RPC_INTERNAL_ERROR = -32603
 _SELECTOR_HEX_LENGTH = 8
 _GAS_HEADROOM = 1.2
+_BASE_FEE_HEADROOM = 2
 _FALLBACK_GAS_LIMIT = 300_000
 _PINNED_READ_WINDOW_SECS = 30
 _PINNED_READ_ATTEMPTS = 3
@@ -311,9 +312,19 @@ class ContractGateway:
             base["gas"] = int(estimate * _GAS_HEADROOM)
         except _NODE_ERRORS:
             base["gas"] = _FALLBACK_GAS_LIMIT
-        with contextlib.suppress(*_NODE_ERRORS):
-            base["gasPrice"] = await self.w3.eth.gas_price
+        await self._price(base)
         return base
+
+    async def _price(self, tx: TxParams) -> None:
+        with contextlib.suppress(*_NODE_ERRORS):
+            block = await self.w3.eth.get_block("latest")
+            base_fee = block.get("baseFeePerGas")
+            if base_fee is None:
+                tx["gasPrice"] = await self.w3.eth.gas_price
+                return
+            tip = await self.w3.eth.max_priority_fee
+            tx["maxPriorityFeePerGas"] = tip
+            tx["maxFeePerGas"] = Wei(base_fee * _BASE_FEE_HEADROOM + tip)
 
     async def _build_tx(self, func: AsyncContractFunction, tx: TxParams) -> TxParams:
         built: object = func.build_transaction(tx)

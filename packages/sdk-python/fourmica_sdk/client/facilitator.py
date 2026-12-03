@@ -56,6 +56,12 @@ NAMES_THE_PAYMENT = NAMES_THE_CLAIM | frozenset(
     }
 )
 
+FACILITATOR_TIMEOUT = httpx.Timeout(120.0, connect=10.0)
+
+
+def _describe(exc: Exception) -> str:
+    return str(exc) or type(exc).__name__
+
 
 class Facilitator:
     def __init__(
@@ -64,11 +70,8 @@ class Facilitator:
         client: httpx.AsyncClient | None = None,
         network: str | None = None,
     ) -> None:
-        # `network` is the CAIP-2 id (`eip155:<chain_id>`) sent with every
-        # request. A facilitator serving several networks routes on it; without
-        # it, it falls back to its first configured network.
         self._base_url = base_url
-        self._client = client or httpx.AsyncClient(timeout=30.0)
+        self._client = client or httpx.AsyncClient(timeout=FACILITATOR_TIMEOUT)
         self._network = network
 
     def is_configured(self) -> bool:
@@ -94,10 +97,12 @@ class Facilitator:
             httpx.UnsupportedProtocol,
         ) as exc:
             raise SponsorshipTransportError(
-                f"facilitator request failed: {exc}"
+                f"facilitator request failed: {_describe(exc)}"
             ) from exc
         except httpx.HTTPError as exc:
-            raise OutcomeUnknownError(f"facilitator request failed: {exc}") from exc
+            raise OutcomeUnknownError(
+                f"facilitator request failed: {_describe(exc)}"
+            ) from exc
 
         if not response.is_success:
             message = f"facilitator returned {response.status_code}: {response.text}"

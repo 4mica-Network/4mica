@@ -129,6 +129,36 @@ async def test_a_request_that_may_have_landed_is_an_unknown_outcome(error):
         await facilitator(fail).post("deposit", {})
 
 
+async def test_a_timeout_that_carries_no_text_is_named_in_the_error():
+    def fail(request: httpx.Request) -> httpx.Response:
+        raise httpx.ReadTimeout("", request=request)
+
+    with pytest.raises(
+        OutcomeUnknownError, match=r"^facilitator request failed: ReadTimeout$"
+    ):
+        await facilitator(fail).post("deposit", {})
+
+
+async def test_a_refused_connection_that_carries_no_text_is_named_in_the_error():
+    def refuse(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectTimeout("", request=request)
+
+    with pytest.raises(
+        SponsorshipTransportError,
+        match=r"^facilitator request failed: ConnectTimeout$",
+    ):
+        await facilitator(refuse).post("deposit", {})
+
+
+async def test_the_default_client_waits_for_a_deposit_that_takes_two_transactions():
+    client = Facilitator("https://facilitator.example")
+    try:
+        timeout = client._client.timeout
+        assert (timeout.connect, timeout.read) == (10.0, 120.0)
+    finally:
+        await client.aclose()
+
+
 @pytest.mark.parametrize("status", [400, 401, 403, 404, 409, 422, 429, 499])
 async def test_a_client_error_status_is_a_transport_error_with_the_body(status):
     response = httpx.Response(status, text="nope")
