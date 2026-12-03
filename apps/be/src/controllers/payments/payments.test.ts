@@ -1542,6 +1542,7 @@ describe("payment routes", () => {
       getCoreClient.mockResolvedValue({
         payment: { verifyGuarantee },
         rpc: { getSupportedTokens },
+        publicParams: { chainId: 84532 },
       });
       verifyGuarantee.mockImplementation((receipt: GuaranteeReceipt) =>
         verifyGuaranteeReceipt(receipt, REGISTRY, OPERATOR.address),
@@ -1700,6 +1701,63 @@ describe("payment routes", () => {
 
       expect(res.statusCode).toBe(503);
       expect(res.json().error).toBe("core_unavailable");
+    });
+
+    it("refuses a receipt core signed on another chain than the reported network", async () => {
+      const res = await report({
+        ...(await signedReceipt()),
+        network: "ETHEREUM_SEPOLIA",
+      });
+
+      expect(res.statusCode).toBe(422);
+      expect(res.json()).toMatchObject({
+        error: "invalid_guarantee",
+        issues: [{ path: "network" }],
+      });
+      expect(verifyGuarantee).not.toHaveBeenCalled();
+      expect(getSupportedTokens).not.toHaveBeenCalled();
+      expect(payment.create).not.toHaveBeenCalled();
+    });
+
+    it("refuses a production report verified by a testnet core", async () => {
+      apiKey.findUnique.mockResolvedValue(
+        storedKey({
+          environment: { kind: "PRODUCTION" },
+          environmentId: "019fce62-0000-7000-8000-0000000000e2",
+        }),
+      );
+
+      const res = await report({ ...(await signedReceipt()), network: "BASE" });
+
+      expect(res.statusCode).toBe(422);
+      expect(res.json().issues[0].path).toBe("network");
+      expect(payment.create).not.toHaveBeenCalled();
+    });
+
+    it("refuses a sandbox key reporting a production network before asking core", async () => {
+      const res = await report({ ...(await signedReceipt()), network: "BASE" });
+
+      expect(res.statusCode).toBe(403);
+      expect(res.json().error).toBe("environment_mismatch");
+      expect(getCoreClient).not.toHaveBeenCalled();
+    });
+
+    it("reads token decimals only from the core of the reported network", async () => {
+      getCoreClient.mockResolvedValue({
+        payment: { verifyGuarantee },
+        rpc: { getSupportedTokens },
+        publicParams: { chainId: 11155111 },
+      });
+
+      const res = await report({
+        ...(await signedReceipt({ asset: CHECKSUMMED, amount: 1_500_000n })),
+        assetAddress: CHECKSUMMED,
+        amount: "1.5",
+      });
+
+      expect(res.statusCode).toBe(422);
+      expect(res.json().issues[0].path).toBe("network");
+      expect(getSupportedTokens).not.toHaveBeenCalled();
     });
 
     it("refuses a non-failed payment with 503 when core is not configured", async () => {

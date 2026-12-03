@@ -152,6 +152,10 @@ const checkGuarantee = async (
     };
   }
 
+  if (core.publicParams.chainId !== PAYMENT_NETWORKS[data.network].chainId) {
+    return { kind: "mismatch", path: "network" };
+  }
+
   // `guaranteeClaims` carries the receipt hex and `guaranteeSignature` the
   // operator's ECDSA signature over it; the names predate the receipt format.
   const guarantee = await core.payment
