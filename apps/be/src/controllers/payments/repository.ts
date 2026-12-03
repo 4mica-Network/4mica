@@ -382,6 +382,8 @@ const DETAIL_FIELDS = [
   "creditApplied",
 ] as const;
 
+const COUNTED_FIELDS = ["status", "amount"] as const;
+
 type PaymentStatus = ReportPaymentInput["status"];
 
 const canMove = (from: PaymentStatus, to: PaymentStatus): boolean =>
@@ -560,6 +562,9 @@ export const reportPayment = async (
       if (data.status === "SETTLED") {
         update.settledAt = reportedSettledAt ?? new Date();
       }
+    }
+
+    if (COUNTED_FIELDS.some((field) => field in update)) {
       update.reconciliationState = "PENDING";
       update.reconcileAttempts = 0;
       update.reconcileAfter = new Date();

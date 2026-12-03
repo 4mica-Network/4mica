@@ -1868,6 +1868,49 @@ describe("payment routes", () => {
       });
     });
 
+    it("re-queues reconciliation when a verified report corrects a settled row's amount", async () => {
+      payment.findUnique
+        .mockResolvedValueOnce(
+          existingPayment({ amount: { toFixed: () => "10000000000000000" } }),
+        )
+        .mockResolvedValueOnce(storedPayment());
+
+      const res = await report({
+        ...(await signedReceipt({ amount: 10_000_000_000_000_000n })),
+        amount: "0.01",
+      });
+
+      expect(res.statusCode).toBe(200);
+      const data = payment.updateMany.mock.calls[0][0].data;
+      expect(data).toMatchObject({
+        amount: "0.01",
+        reconciliationState: "PENDING",
+        reconcileAttempts: 0,
+        reconcileError: null,
+      });
+      expect(data).not.toHaveProperty("status");
+      expect(data.reconcileAfter).toBeInstanceOf(Date);
+    });
+
+    it("leaves reconciliation alone when a report only fills in details", async () => {
+      const receipt = await signedReceipt();
+      payment.findUnique
+        .mockResolvedValueOnce(
+          existingPayment({
+            ...receipt,
+            amount: { toFixed: () => "0.00000000000001" },
+          }),
+        )
+        .mockResolvedValueOnce(storedPayment());
+
+      const res = await report({ ...receipt, txHash: "0xfeed" });
+
+      expect(res.statusCode).toBe(200);
+      expect(payment.updateMany.mock.calls[0][0].data).toEqual({
+        txHash: "0xfeed",
+      });
+    });
+
     it("still refuses a different amount once units are accounted for", async () => {
       payment.findUnique.mockResolvedValueOnce(
         existingPayment({ status: "PENDING" }),
