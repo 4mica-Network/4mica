@@ -1,402 +1,253 @@
 ---
 title: "Security"
-description: "How 4Mica protects payment guarantees, collateral, settlement, and the trust boundaries around agent payments."
+description: "How 4Mica protects payment guarantees, collateral, and settlement, and what stays the integrator's job."
 ---
 
-4Mica security is built around one principle: a payment should only be accepted
-when a wallet authorized the exact obligation, Core verified it, collateral can
-back it, and settlement rules can enforce the outcome.
+A payment is accepted only when the payer's wallet signed that exact
+obligation, 4Mica core verified it, and collateral is reserved behind it.
+Settlement is then enforced by contracts, not by a promise.
 
-That is different from trusting a hosted payment service to keep an internal
-balance correct. In 4Mica, the important security questions are explicit:
-
-> Who signed this payment, what did they sign, what collateral backs it, which
-> service verified it, and what happens if settlement does not complete?
-
-This page explains the security model, the trust boundaries, and the practical
-things users and builders need to protect.
+This page covers what the protocol protects, where the trust boundaries are,
+and what buyers and sellers still have to do themselves.
 
 ## What 4Mica secures
 
-4Mica focuses on payment integrity and collateral-backed settlement.
-
 <Columns cols={2}>
   <Card title="Authorization" icon="signature">
-    The payer signs structured payment claims. Core verifies that the signature
-    matches the submitted fields.
+    The payer signs a structured EIP-712 payment authorization. Core verifies
+    the signature against the submitted fields.
   </Card>
   <Card title="Replay resistance" icon="refresh-cw-off">
-    Each guarantee uses a unique request identity so the same signed payment
-    cannot be accepted repeatedly as new spend.
+    Each guarantee carries a random request ID. Core refuses a second
+    guarantee with the same identity.
   </Card>
   <Card title="Collateral enforcement" icon="shield-check">
-    Core checks available capacity before accepting a guarantee and locks
-    exposure for unresolved obligations.
+    Core reserves full backing for the amount before it issues the guarantee.
   </Card>
-  <Card title="Settlement finality" icon="check-check">
-    Payable guarantees move through clearing, settlement, and default coverage
-    instead of depending on informal promises.
+  <Card title="Settlement" icon="check-check">
+    Guarantees are netted per cycle. A debtor that does not pay is covered
+    from its collateral.
   </Card>
 </Columns>
 
-The protocol is not trying to decide whether an agent made a good purchase,
-whether a seller's output is useful, or whether a task should have been
-allowed. Those decisions belong to application policy, reputation, validation,
-and user controls.
+The protocol does not decide whether an agent made a good purchase, whether a
+seller's output is useful, or whether a task should have been allowed. That is
+application policy.
 
-## The security layers
-
-4Mica security is layered. No single component should be treated as the whole
-system.
+## The layers
 
 ```mermaid
 flowchart TB
     A[Buyer policy] --> B[Wallet signer]
-    B --> C[Structured guarantee]
-    C --> D[Facilitator verification]
-    D --> E[4Mica Core acceptance]
-    E --> F[Collateral lock]
-    F --> G[Netting and settlement]
-    G --> H[Normal payment or default coverage]
+    B --> C[Signed payment]
+    C --> D[Facilitator /verify]
+    D --> E[Core accepts via /settle]
+    E --> F[Collateral reserved]
+    F --> G[Netting and cycle settlement]
+    G --> H[Paid, or covered from collateral]
 ```
 
-Each layer answers a different question:
-
-| Layer | Security question |
+| Layer | Question it answers |
 | --- | --- |
 | Buyer policy | Should this agent be allowed to sign this payment? |
-| Wallet signer | Did the payer authorize this exact request? |
-| Payment requirements | Did the seller publish clear amount, asset, network, and recipient terms? |
-| Facilitator | Is the x402 payload structurally valid and ready to submit? |
-| Core | Is the signature valid, version accepted, request unique, and collateral sufficient? |
-| Contracts | Can collateral, settlement, withdrawal, and default rules be enforced? |
-| Monitoring | Did the lifecycle resolve as expected? |
+| Wallet signer | Did the payer authorize this exact payment? |
+| Payment requirements | What amount, asset, network, and recipient did the seller ask for? |
+| Facilitator | Does the signed payment match those requirements? |
+| Core | Is the signature valid, the request ID unused, the cycle current, and the collateral sufficient? |
+| Contracts | Can deposits, withdrawals, cycle settlement, and default coverage be enforced? |
 
-A secure integration keeps these responsibilities separate. For example, Core
-can verify a signature and collateral, but it cannot know whether your agent
-should have trusted that seller for this task.
+Core can verify a signature and collateral. It cannot know whether your agent
+should have trusted that seller.
 
 ## Wallet and signer security
 
-The wallet is the root payment identity. The signer is the authority that can
-approve guarantees and other wallet actions.
-
-Protecting the signer is necessary, but not sufficient. A perfectly protected
-key can still authorize bad payments if the application sends it unsafe signing
+Whoever can use the signer can create obligations for the wallet. A
+well-protected key still signs bad payments if the application sends it unsafe
 requests.
 
-Good signer security includes:
-
-- use dedicated wallets for agents instead of reusing a personal or treasury
-  wallet
-- separate production, staging, and test wallets
-- place policy checks before the signing service
-- limit who or what can request signatures
-- keep private keys in a secure wallet, HSM, managed key service, or isolated
-  signing service
-- avoid exporting private keys into application logs, CI jobs, notebooks, or
-  local scripts
-- rotate signers when access changes or compromise is suspected
-- maintain an emergency stop path that disables signing quickly
+- Use a dedicated wallet per agent, not a personal or treasury wallet.
+- Keep production and test wallets separate.
+- Put policy checks in front of the signer.
+- Keep keys in a wallet, HSM, or managed key service, and out of logs, CI
+  jobs, notebooks, and model context.
+- Have a way to stop signing quickly.
 
 <Warning>
-Never give a hosted facilitator or resource server unrestricted access to the
-payer's private key. If a third party can sign arbitrary payments for the
-wallet, you have recreated custodial risk at the signer layer.
+Never give a facilitator or a resource server the payer's private key. A third
+party that can sign for the wallet is a custodian.
 </Warning>
 
-Read [wallet](./wallet) for the relationship between agent, wallet, signer,
-policy, and collateral.
+Read [wallet](./wallet) for how agent, wallet, signer, policy, and collateral
+relate.
 
 ## What the payer signs
 
-4Mica uses structured signing so the payer authorizes specific payment fields,
-not an ambiguous human-readable string.
-
-A guarantee binds values such as:
-
 | Field | Why it matters |
 | --- | --- |
-| Payer wallet | Identifies who authorized the obligation. |
-| Recipient wallet | Prevents the payment from being redirected after signing. |
-| Request ID | Makes the guarantee unique and replay-resistant. |
-| Amount | Prevents the seller or facilitator from raising the price after signing. |
-| Asset address | Prevents substitution of an unexpected token. |
-| Timestamp | Helps bound freshness and lifecycle timing. |
-| Guarantee version | Determines which lifecycle rules apply. |
-| Validation policy | For V2, defines the outcome evidence required before payment. |
+| Payer address | Identifies who owes the obligation |
+| Recipient address | The payment cannot be redirected after signing |
+| Amount | Nobody can raise the price after signing |
+| Asset address | Nobody can substitute another token |
+| Settlement cycle | Fixes the cycle the guarantee settles in |
+| Request ID | Makes the guarantee unique |
+| Timestamp | Core refuses stale and future-dated payments |
+| Validation requirement | For a validated guarantee, names the validator and what it must approve |
 
-Core verifies the submitted fields against the signature. If someone changes
-the amount, recipient, asset, request ID, or signed validation policy, the
-signature no longer authorizes that payment.
-
-This protects payment integrity. It does not prove that the seller is
-trustworthy or that the price is fair. Buyer policy must still make that
-decision before signing.
+The signature is over the ClearingHouse's EIP-712 domain, so a payment signed
+for one network's deployment is not valid on another.
 
 ## Replay and duplicate protection
 
-Micropayments create many signed payloads. Replay protection is therefore
-essential.
+Core refuses a guarantee whose request identity it has already seen, so a
+captured payment cannot be submitted again as new spend. It also refuses a
+payment whose timestamp is stale.
 
-Every guarantee needs a unique request identity before the payer signs. Core
-derives or checks the guarantee identity from the signed values and rejects
-duplicate identities. This prevents a valid signed payload from being submitted
-again as a separate new payment.
-
-Integrations should also protect against application-level replay:
+The seller's application still needs its own protection:
 
 | Control | Purpose |
 | --- | --- |
-| Unique `req_id` per payment | Prevents duplicate protocol guarantees. |
-| Idempotent request handling | Prevents duplicate delivery when clients retry. |
-| Short validity windows | Reduces usefulness of stale signed payloads. |
-| Route and price binding | Prevents a payment meant for one resource from being reused elsewhere. |
-| Stored payment records | Lets you detect repeated payloads or suspicious retries. |
+| Idempotent handlers | A client retry does not produce duplicate work |
+| Stored payment records | Lets you detect repeated payloads |
 
-Replay protection is both protocol-level and application-level. Core can reject
-duplicate guarantee identities, but the seller still needs safe retry and
-delivery behavior around its own resource.
+A signed payment names the recipient, amount, and asset, not the route. Two
+routes with the same price and `payTo` accept the same kind of payment, so do
+not rely on the payment to tell you which resource was bought.
 
 ## Collateral security
 
-Collateral makes accepted guarantees economically meaningful.
-
-Before Core accepts a guarantee, it checks whether the payer has enough
-available capacity under the active collateral rules. After acceptance, capacity
-is locked so the same collateral cannot back unlimited unresolved obligations.
+Core accepts a guarantee only when the payer can back it in full, and reserves
+that backing when it does. The backing is the payer's available collateral,
+plus payable guarantees the payer has already received in the same cycle and
+asset. The same collateral cannot back two guarantees.
 
 ```mermaid
 flowchart LR
-    A[Payer deposits collateral] --> B[Core recognizes capacity]
-    B --> C[Payer signs guarantee]
-    C --> D[Core verifies signature and capacity]
-    D --> E[Capacity locked]
-    E --> F[Settlement or default coverage]
+    A[Payer deposits collateral] --> B[Core counts it as available]
+    B --> C[Payer signs a payment]
+    C --> D[Core verifies signature and collateral]
+    D --> E[Amount reserved]
+    E --> F[Released at settlement, or taken to cover a default]
 ```
 
-This protects sellers during the delay between request-time acceptance and
-final settlement. If the debtor fails to pay an eligible net position by the
-deadline, locked collateral can cover the claim according to protocol rules.
+This protects the seller between request-time acceptance and cycle
+settlement. Limits to keep in mind:
 
-Collateral security also has limits:
+- reserved collateral cannot back new payments until its guarantee settles,
+  is cancelled, or is disputed
+- a withdrawal takes a grace period
+- stablecoin collateral supplied to Aave carries Aave's contract and liquidity
+  risk
+- collateral is not an application budget; set spend limits separately
 
-- collateral can be locked while obligations remain unresolved
-- withdrawal may be delayed by open guarantees, settlement, validation, or
-  default exposure
-- supported assets and collateral ratios can vary by deployment
-- yield integrations such as Aave introduce smart-contract, liquidity,
-  governance, and asset risks
-- collateral capacity is not the same as a buyer's application budget
+Read [settlements](./settlements) and
+[no custodial risk](./no-custodial-risk).
 
-Read [collateral ratios](./collateral-ratios), [settlements](./settlements),
-and [no custodial risk](./no-custodial-risk) for the collateral and ownership
-model.
+## Contract security
 
-## Contract and protocol security
-
-4Mica uses contracts and protocol rules to enforce collateral, withdrawals,
-settlement, and default coverage.
-
-Critical contract flows should be designed around:
-
-| Control | Why it matters |
+| Control | In the contracts |
 | --- | --- |
-| Access control | Limits who can update sensitive configuration or execute privileged actions. |
-| Pausing or emergency controls | Gives operators a way to stop high-risk flows during an incident. |
-| Reentrancy protection | Reduces risk when contracts transfer value or call external contracts. |
-| Allowlisted validation registries | Prevents arbitrary V2 validators from becoming payment authorities. |
-| Asset allowlists | Limits collateral to assets the deployment intends to support. |
-| Withdrawal checks | Prevents collateral from leaving while it secures obligations. |
-| Event emission | Gives Core, webhooks, and observers an auditable lifecycle trail. |
+| Access control | Privileged functions are role-gated through an access manager |
+| Pause | The `Treasury` can be paused, which stops deposits and withdrawals |
+| Reentrancy guards | On the functions that move value |
+| Bounded seizure | A default is covered only up to what the payer signed; the `ClearingHouse` checks the payer's signatures on-chain |
+| Asset allowlist | The `Treasury` accepts only the assets the deployment lists |
+| Grace period | A withdrawal cannot finalize before its grace period ends |
 
-Contracts reduce reliance on private ledgers, but they introduce smart-contract
-risk. Users should still understand which deployment, network, contract
-addresses, supported assets, and external protocols they rely on.
-
-Use [`GET /core/public-params`](/api-reference/operator/public-params) and
-[`GET /core/tokens`](/api-reference/operator/tokens) to discover active
-configuration instead of hard-coding assumptions.
+Contracts replace a private ledger with public rules, and add smart-contract
+risk. Read the active addresses and assets from
+[`GET /core/public-params`](/api-reference/operator/public-params) and
+[`GET /core/tokens`](/api-reference/operator/tokens) instead of hard-coding
+them.
 
 ## Facilitator trust boundary
 
-The facilitator makes x402 practical for sellers. It verifies payment payloads
-and submits accepted guarantees to Core.
-
 A facilitator can:
 
-- check whether a payment payload is structurally valid
-- verify that fields match the payment requirements
-- submit a guarantee to Core for acceptance
-- return a certificate or settlement response
-- help the seller avoid implementing all protocol calls directly
+- check that a signed payment matches the payment requirements
+- submit the payment to core and return the guarantee receipt
+- submit sponsored deposits, withdrawals, and cycle payments
 
-A facilitator should not be able to:
+A facilitator cannot:
 
 - change a signed amount or recipient without invalidating the signature
-- create a valid payment without the payer's signer
-- withdraw the payer's collateral to an arbitrary address
-- decide that a V2 guarantee is payable without satisfying lifecycle rules
+- create a payment without the payer's signer
+- send a payer's collateral to another address
+- make a validated guarantee payable; the validator's verdict does that
 
-Sellers should configure trusted facilitator URLs and treat facilitator
-responses as payment evidence only after verification succeeds. Buyers should
-still verify the seller's payment requirements before signing.
+Sellers should use a facilitator they trust to report honestly, since the
+middleware releases a response on its `/settle` result. A seller that wants to
+check for itself can verify the receipt's signature against core's guarantee
+signer.
 
-## Buyer security responsibilities
+## Buyer responsibilities
 
-4Mica verifies payment mechanics. The buyer must verify intent.
-
-Before signing, the buyer should check:
+4Mica verifies the payment. The buyer verifies intent. Before signing, check:
 
 <AccordionGroup>
   <Accordion title="Seller identity">
-    Confirm the domain, route, reputation, and `payTo` address match the seller
-    the agent intended to use.
+    The domain, route, and `payTo` address belong to the seller the agent
+    meant to use.
   </Accordion>
-  <Accordion title="Amount and unit">
-    Confirm the price is within per-request, per-task, and time-window budgets.
+  <Accordion title="Amount">
+    The price is within the limits you set. The SDK enforces a per-payment
+    limit, a running total, and an allowed `payTo` list.
   </Accordion>
   <Accordion title="Asset and network">
-    Sign only for assets and networks the wallet policy allows.
+    Sign only for the assets and networks the wallet is meant to use.
   </Accordion>
-  <Accordion title="Task context">
-    Confirm the paid resource is actually needed for the current task.
-  </Accordion>
-  <Accordion title="Validation policy">
-    For V2, confirm the validation registry, validator, score, tag, and subject
-    match the buyer's intended conditions.
-  </Accordion>
-  <Accordion title="Freshness and duplicate handling">
-    Use unique request IDs and reject stale or suspicious retries.
+  <Accordion title="Validation requirement">
+    For a validated guarantee, the validator, subject, and deadline are the
+    ones you intended.
   </Accordion>
 </AccordionGroup>
 
 See [trust and verification](/buyer/trust-and-verification) and
-[safety and permissions](/buyer/safety-and-permissions) for buyer-side controls.
+[safety and permissions](/buyer/safety-and-permissions).
 
-## Seller security responsibilities
+## Seller responsibilities
 
-The seller must keep unpaid traffic cheap and only serve paid work after a valid
-payment decision.
+- Return the 402 before doing any work.
+- Let the middleware hold the response until `/settle` succeeds, or call
+  `/settle` yourself before starting expensive work. See
+  [verify vs settle](./how-x402-works#verify-vs-settle).
+- Store the guarantee receipt.
+- Make handlers idempotent.
+- Rate limit unpaid and invalid requests.
+- Keep secrets and request bodies out of payment logs.
 
-Before serving protected content, the seller should:
-
-- return payment requirements before doing expensive work
-- verify that the payment payload matches the route, amount, asset, network,
-  and `payTo`
-- call the facilitator verify or settle path according to the route's risk
-- persist the certificate or receipt
-- make delivery idempotent so retries do not produce unintended duplicate work
-- rate limit unpaid and invalid requests
-- log payment and delivery records without leaking secrets
-
-<Warning>
-Do not run the expensive part of the task just to decide whether payment is
-required. The unpaid edge should stay cheap.
-</Warning>
-
-See [seller risk and abuse prevention](/seller/risk-and-abuse-prevention) for
-route-level abuse controls.
-
-## Webhook and event security
-
-Webhooks and events are useful for lifecycle updates, but they should be treated
-as untrusted until verified.
-
-Secure webhook handling means:
-
-| Requirement | Reason |
-| --- | --- |
-| Verify the raw body | JSON parsing can change bytes and break signature verification. |
-| Check signature and timestamp | Confirms the event came from the configured sender and is fresh. |
-| Store event IDs | Prevents replayed or retried events from applying twice. |
-| Use HTTPS | Protects delivery in transit. |
-| Keep secrets out of logs | Prevents accidental credential disclosure. |
-| Queue after verification | Keeps webhook responses fast and processing reliable. |
-
-Never trust a wallet address, amount, event type, or transaction hash from a
-webhook before verification succeeds.
-
-Read [webhook security](/webhooks/security) for event verification details.
+See [risk and abuse prevention](/seller/risk-and-abuse-prevention).
 
 ## What 4Mica does not secure for you
 
-4Mica can make payment acceptance and settlement safer, but it does not remove
-every risk around autonomous software.
-
-It does not automatically decide:
-
 - whether a seller is legitimate
-- whether an agent should buy a resource
-- whether a price is reasonable
-- whether a model output or data result is correct
-- whether a user gave the agent enough authority
-- whether private application data should be sent to a seller
-- whether a smart contract or external protocol has zero risk
-- whether a production key was stored safely by your organization
-
-That separation is healthy. Payment infrastructure should enforce payment
-rules. Application policy should decide intent, access, data sharing, and
-business risk.
+- whether an agent should buy a resource, or at what price
+- whether an output is correct
+- what data an agent sends to a seller
+- how your organization stores its keys
 
 ## Incident response
 
-Every production integration should have a stop path before something goes
-wrong.
-
 <Steps>
-  <Step title="Pause new signing">
-    Disable the agent, signer, or policy path that can create new guarantees.
+  <Step title="Stop signing">
+    Disable the agent or the signing path that can create new guarantees.
   </Step>
-  <Step title="Preserve evidence">
-    Keep request IDs, guarantee IDs, certificates, wallet addresses, route
-    names, timestamps, logs, and webhook event IDs.
+  <Step title="Keep the evidence">
+    Request IDs, guarantee receipts, wallet addresses, routes, timestamps, and
+    logs.
   </Step>
   <Step title="Check open obligations">
-    Review pending validation, active cycles, net debits, net credits,
-    settlement windows, and withdrawal constraints.
+    Guarantees pending validation, the current cycle's position, and any net
+    debit still to pay.
   </Step>
   <Step title="Rotate credentials">
-    Rotate compromised API keys, webhook secrets, signer access, and any
-    service credentials involved.
+    Replace compromised keys and service credentials. For an ordinary wallet,
+    a new key means a new address and a new deposit.
   </Step>
-  <Step title="Withdraw safely">
-    Withdraw only collateral that is eligible after open obligations are
-    resolved.
+  <Step title="Withdraw">
+    Request a withdrawal of the collateral. It can be finalized after the
+    grace period.
   </Step>
 </Steps>
 
-Fast shutdown should not depend on deleting the whole wallet or breaking every
-service. Scope keys, agents, and policies so you can stop one unsafe path while
-keeping the rest of the system understandable.
-
-## Security checklist
-
-Use this checklist before moving real value:
-
-<AccordionGroup>
-  <Accordion title="Wallets and keys">
-    Use dedicated wallets, protect signers, separate environments, rotate keys
-    when access changes, and avoid broad shared private keys.
-  </Accordion>
-  <Accordion title="Buyer policy">
-    Enforce seller allowlists, price limits, task budgets, asset restrictions,
-    network restrictions, and approval thresholds before signing.
-  </Accordion>
-  <Accordion title="Payment requirements">
-    Check amount, asset, network, `payTo`, route, timeout, and scheme before a
-    payer signs or a seller accepts.
-  </Accordion>
-  <Accordion title="Replay protection">
-    Use unique request IDs, store processed guarantees, make delivery
-    idempotent, and reject stale payloads.
-  </Accordion>
-  <Accordion title="Collateral and settlement">
-    Monitor available capacity, locked exposure, cycles, payment windows,
-    defaults, and withdrawal eligibility.
-  </Accordion>
-  <Accordion title="Webhooks and logs">
-    Verify webhook signatures, deduplicate event IDs, avoid logging secrets,
-    and keep enough records for reconciliation.
-  </Accordion>
-</AccordionGroup>
+Guarantees the wallet already signed stay valid. Stopping the signer only
+prevents new ones.

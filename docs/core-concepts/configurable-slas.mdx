@@ -1,585 +1,168 @@
 ---
 title: "Configurable SLAs"
-description: "How V2 guarantees bind payment to objective, machine-verifiable service outcomes."
+description: "How a validated guarantee makes payment depend on a validator's verdict."
 ---
 
-A service-level agreement, or SLA, defines what must be true for work to count
-as successful. In 4Mica, a configurable SLA can be attached to a V2 payment
-guarantee so payment depends on validation evidence rather than delivery alone.
+A service-level agreement, or SLA, defines what must be true for work to count as delivered.
+In 4Mica you express one as a **validation requirement** on a payment guarantee: the guarantee becomes payable only after a validator the two parties agreed on approves it, before a deadline.
 
-The payer does not merely sign an amount and recipient. The payer also signs the
-validation policy that identifies:
-
-- where the validation result must be published
-- who is allowed to validate the work
-- which job and payment the result belongs to
-- which score and result tag are acceptable
-
-Core checks this policy before issuing the guarantee. The guarantee begins in
-`PENDING_VALIDATION`, and the signed conditions cannot be changed afterward
-without invalidating the payer's authorization.
+A guarantee with a validation requirement is called a validated guarantee. Everything else about it is the same as a plain guarantee: the payer signs it, 4Mica core reserves collateral for it, and it settles in its cycle.
 
 <Note>
-A configurable SLA is strongest when success can be described objectively and
-checked by software. It does not make every subjective promise automatically
-enforceable.
+  An SLA is as strong as its validator. 4Mica enforces the verdict; it does not judge the work.
 </Note>
 
-## Why payment needs an outcome layer
+## Plain or validated
 
-A normal payment authorization answers a narrow question:
-
-> Did this payer authorize this amount, asset, and recipient?
-
-That is sufficient when the parties agree that the obligation should become
-payable immediately. It is not always sufficient for autonomous work.
-
-An agent may be buying a dataset, generated artifact, completed workflow,
-verified computation, model evaluation, or time-sensitive response. In those
-cases, the buyer may want the payment decision to depend on evidence about the
-result.
-
-Without a validation policy, the payment system can prove authorization and
-settlement but cannot determine whether:
-
-- the requested job was completed
-- the output belongs to the correct request
-- a required evaluator approved it
-- a measurable quality threshold was reached
-- a required result category was published
-
-V2 adds that outcome layer. It connects a payment guarantee to a specific
-validation result while preserving the signed payment terms.
-
-## V1 payment versus a V2 SLA
-
-V1 and V2 guarantees use the same collateral-backed payment foundation. The
-difference is when the obligation becomes payable.
-
-| Question | V1 guarantee | V2 guarantee with an SLA |
+| Question | Plain guarantee | Validated guarantee |
 | --- | --- | --- |
-| What does the payer sign? | Payment terms | Payment terms and validation policy |
-| State after Core accepts it | `FINALIZED_PAYABLE` | `PENDING_VALIDATION` |
-| External validation required | No | Yes |
-| Enters netting immediately | Yes, if the cycle is open | No |
-| Best fit | Agreed or immediately payable work | Work with an objective acceptance condition |
+| What does the payer sign? | Payment terms | Payment terms and a validation requirement |
+| Status when core accepts it | `FINALIZED_PAYABLE` | `PENDING_VALIDATION` |
+| Collateral reserved | Yes | Yes |
+| Can end without payment | No | Yes, if rejected or not approved in time |
+| Best fit | Agreed prices, payable on acceptance | Work with an acceptance condition software can check |
 
-Use V1 when payment acceptance should not depend on an external result. Use V2
-when a validator must confirm the agreed outcome before the validation-gated
-payment path can succeed.
+Use a plain guarantee when payment should not depend on an external result.
 
-The complete state model is described in
-[transaction lifecycle](./transaction-lifecycle).
+## The validation requirement
 
-## How a configurable SLA works
+| Field | Meaning |
+| --- | --- |
+| `validator` | The validator's id. It must match an entry in core's allowlist exactly. |
+| `subject` | A 32-byte hash of what must be validated. It must be unique per guarantee, or one verdict could satisfy two payments. |
+| `deadline` | Optional. Unix seconds by which approval must arrive. |
+| `params` | Optional. The acceptance policy, in the format the validator's adapter defines. |
 
-The SLA is agreed before the payer signs. This prevents either side from
-changing the success criteria after work has started.
+The payer signs the requirement together with the payment, so neither side can change the terms after work starts.
+
+In x402 the seller puts it in the payment requirements as `extra.validation`, and the SDKs attach it before signing. With the SDK directly, attach a `ValidationRequirement` to the payload; see [client operations](/sdks/typescript/client-operations).
+
+## Validators
+
+Each deployment allowlists its validators. [`GET /core/public-params`](/api-reference/operator/public-params) lists them as `validators`. Core refuses a requirement that names any other validator.
+
+Core reaches each validator through an adapter, which decides what the id means, how `params` is read, and what counts as approval.
+
+### ERC-8004 validation registries
+
+Core ships an adapter for <Tooltip headline="ERC-8004" tip="A draft Ethereum proposal for discovering, identifying, and evaluating autonomous agents through on-chain registries.">ERC-8004</Tooltip> validation registries:
+
+| Part | Value |
+| --- | --- |
+| `validator` | The registry as a CAIP-10 account id: `eip155:<chainId>:<registryAddress>`. |
+| `subject` | The ERC-8004 request hash. |
+| `params` | `abi.encode(address validator, uint256 agentId, uint8 minScore, string tag)`. |
+
+The registry's result is approved when all of these hold:
+
+- its score is at least `minScore` (1 to 100)
+- it was published by the `validator` address
+- it carries the `agentId`
+- its tag equals `tag`, or `tag` is empty
+
+A published result that fails any of them is a rejection. No published result is still pending.
+
+## How a validated guarantee resolves
 
 ```mermaid
 sequenceDiagram
     participant Seller
     participant Payer
-    participant Core as 4Mica Core
+    participant Core as 4Mica core
     participant Validator
-    participant Registry as Validation Registry
 
-    Seller->>Payer: Payment terms and validation requirements
-    Payer->>Payer: Review price, validator, score, tag, and job
-    Payer-->>Seller: Signed V2 payment request
-    Seller->>Core: Submit signed V2 guarantee
-    Core->>Core: Verify signature, policy, registry, chain, and collateral
-    Core-->>Seller: BLS certificate [PENDING_VALIDATION]
-    Seller->>Seller: Perform and record the work
-    Validator->>Registry: Publish result for the agreed subject and job
-    Registry-->>Registry: Store validator, score, tag, and status
-    alt Result satisfies the signed policy
-        Core->>Core: Guarantee can follow an eligible payment path
-    else Result does not satisfy the policy
-        Core->>Core: Payment condition is not met
-    else No usable result is published
-        Core->>Core: Guarantee remains unresolved until lifecycle action
+    Seller-->>Payer: Payment requirements with a validation requirement
+    Payer-->>Seller: Signed payment request
+    Seller->>Core: Submit the request
+    Core->>Core: Check validator allowlist, deadline, signature, collateral
+    Core-->>Seller: Guarantee receipt [PENDING_VALIDATION]
+    Seller->>Seller: Do the work
+    Validator->>Validator: Publish a verdict for the subject
+    loop Until resolved
+        Core->>Validator: Read the verdict
+    end
+    alt Approved before the deadline
+        Core->>Core: FINALIZED_PAYABLE
+    else Rejected
+        Core->>Core: DISPUTED, collateral released
+    else Still pending at the deadline
+        Core->>Core: CANCELLED, collateral released
     end
 ```
 
-The validation registry does not rewrite the agreement. It publishes evidence.
-The protocol compares that evidence with the policy the payer already signed.
+| Verdict | Result | Payer's collateral |
+| --- | --- | --- |
+| Approved before the deadline | `FINALIZED_PAYABLE`. It nets and settles in its cycle. | Stays reserved until settlement |
+| Rejected | `DISPUTED`. It is not paid. | Released |
+| Still pending at the deadline | `CANCELLED`. It is not paid. | Released |
 
-## The validation policy
+Core resolves these on its own. Neither party files a dispute or cancels by hand.
 
-A V2 policy contains several independent checks. Together, they answer where
-the evidence comes from, who produced it, what it refers to, and what result is
-good enough.
+A validator that cannot be reached counts as pending, never as a rejection. Only the validator's own answer can reject.
 
-| Field | What it binds |
-| --- | --- |
-| `validation_registry_address` | Registry contract that must contain the result |
-| `validation_chain_id` | Network on which that registry must exist |
-| `validator_address` | Wallet expected to publish or own the validation result |
-| `validator_agent_id` | Expected validator agent identity |
-| `validation_subject_hash` | Payment or work subject being evaluated |
-| `validation_request_hash` | Canonical commitment to the validation request |
-| `job_hash` | Specific job, task, or artifact covered by the SLA |
-| `min_validation_score` | Lowest acceptable score from 1 through 100 |
-| `required_validation_tag` | Required result category or policy label |
+## The deadline
 
-Every field has a different purpose. A high score alone is not enough if it was
-published by the wrong validator, for the wrong job, on the wrong network, or
-with the wrong result tag.
+There is always a deadline.
 
-### Registry and network
+- Core enforces the earlier of the payer's `deadline` and the cycle's resolution cutoff. It may tighten a deadline, never extend it.
+- A requirement with no `deadline` uses the resolution cutoff.
+- A `deadline` already in the past is refused. A deployment can also require a minimum window between issuance and the deadline.
 
-`validation_registry_address` identifies the contract that acts as the source
-of validation evidence. Core accepts only registries trusted by the active
-deployment.
+A validated guarantee is therefore never carried into the next cycle. Approval that arrives after the deadline does not count: the guarantee is cancelled.
 
-`validation_chain_id` prevents evidence from a similarly addressed contract on
-another network from satisfying the policy. It must match the Core deployment's
-chain.
-
-The active network and registry allowlist are available from
-[`GET /core/public-params`](/api-reference/operator/public-params). A proposed
-registry that is not in `trusted_validation_registries` is rejected before
-collateral is locked.
-
-<Warning>
-Do not assume that a registry accepted on one 4Mica deployment is accepted on
-another. Read the public parameters for the exact network and operator you use.
-</Warning>
-
-### Validator identity
-
-`validator_address` and `validator_agent_id` identify the evaluator whose
-result the payer accepts.
-
-This matters because two validators can inspect the same work and reach
-different conclusions. Selecting the validator is therefore part of the
-economic agreement, not an implementation detail.
-
-A validator may be:
-
-- an independent evaluation agent
-- a deterministic verification service
-- an application-specific assessor
-- a registry-recognized reviewer
-- a system that checks an on-chain or cryptographic outcome
-
-The payer should understand the validator's methodology and trust assumptions
-before signing. An allowlisted registry proves where a result came from; it
-does not guarantee that every validator is equally reliable.
-
-### Subject, request, and job binding
-
-Hashes connect validation evidence to the exact work covered by the payment.
-They prevent a successful result for one task from being reused for another.
-
-| Binding | Purpose |
-| --- | --- |
-| `validation_subject_hash` | Identifies the subject whose result can affect payment |
-| `validation_request_hash` | Commits to the canonical validation request |
-| `job_hash` | Connects the SLA to a particular job or artifact |
-
-The application should construct these values deterministically. Both sides
-must derive the same hashes from the same inputs, and the validator must
-evaluate that same subject.
-
-Useful job inputs can include a request identifier, normalized task
-description, input commitment, output commitment, seller identity, model or
-agent version, and completion criteria. Avoid including secrets directly in a
-public hash input when the original value has low entropy and could be guessed.
-
-### Score threshold
-
-`min_validation_score` defines the lowest acceptable score from 1 through 100.
-The meaning of that score comes from the validator's published methodology.
-
-A score of 90 is useful only when everyone knows what is being measured. It
-might represent accuracy, policy compliance, completeness, similarity,
-confidence, or a composite evaluation. The number alone does not define the
-metric.
-
-Good score policies state:
-
-- which evaluator produces the score
-- which rubric and version are used
-- whether the score is deterministic
-- how invalid or missing outputs are scored
-- whether the threshold is inclusive
-- whether evaluation can be reproduced
-
-If a binary pass or fail is sufficient, use a clear result tag rather than
-inventing unnecessary numerical precision.
-
-### Required result tag
-
-`required_validation_tag` identifies an acceptable result category. Examples
-might include `completed`, `verified`, `policy-compliant`, or an
-application-defined versioned label.
-
-Tags should have stable, documented meanings. Prefer values such as
-`schema-valid-v2` over a generic value such as `good`. Versioning a tag is
-helpful when the evaluation rubric changes over time.
-
-The registry result must match both the required tag and the other signed
-conditions. A matching tag from the wrong validator does not satisfy the SLA.
-
-## What can be expressed as an SLA
-
-The best SLA conditions can be reduced to observable evidence.
-
-<Columns cols={2}>
-  <Card title="Strong candidates" icon="check">
-    Schema validity, required fields, cryptographic proofs, deterministic test
-    results, completion status, measurable accuracy, signed attestations, and
-    machine-observable delivery conditions.
-  </Card>
-  <Card title="Weak candidates" icon="triangle-exclamation">
-    Taste, usefulness, creativity, fairness, business value, or vague promises
-    such as "high quality" without an agreed evaluator and rubric.
-  </Card>
-</Columns>
-
-Some real-world promises can become machine-verifiable only after an
-application defines how they are measured.
-
-| Human promise | Possible objective representation |
-| --- | --- |
-| "Return valid JSON" | Validator parses the output against a versioned schema |
-| "Complete the workflow" | Validator checks all required workflow states |
-| "Respond within the target" | Trusted observer evaluates signed timestamps |
-| "Reach acceptable accuracy" | Named evaluator scores a fixed test set |
-| "Produce the requested artifact" | Validator compares the artifact hash and required properties |
-| "Use an approved model" | Attestation binds execution evidence to an allowed model version |
-
-The representation is part of the product contract. If the measurement does
-not capture what the buyer actually cares about, technically correct
-validation can still produce an unsatisfactory outcome.
-
-## An SLA is more than a score
-
-A robust policy answers five questions before payment:
-
-1. **What is being evaluated?** Define the job and subject precisely.
-2. **Who evaluates it?** Select a validator with an understood methodology.
-3. **Where is the result published?** Use a registry trusted by the deployment.
-4. **What counts as success?** Set an explicit score, tag, or both.
-5. **What happens if validation never resolves?** Define timeout, cancellation,
-   retry, support, and collateral expectations outside the score itself.
-
-The fifth question is easy to overlook. The V2 policy defines the evidence
-required for the payment path, but product-level rules still need to explain
-what the parties do when evidence is delayed, unavailable, or inconclusive.
-
-## SLA strength and trust
-
-Validation replaces one broad trust assumption with several narrower ones.
-
-```mermaid
-flowchart LR
-    A[Signed payment terms] --> B[Trusted registry]
-    B --> C[Selected validator]
-    C --> D[Evaluation method]
-    D --> E[Published result]
-    E --> F[Policy comparison]
-    F --> G[Payment outcome]
-```
-
-The result is only as meaningful as the full chain:
-
-- the payer understood the policy before signing
-- the registry is the intended contract on the intended network
-- the validator controls the expected identity
-- the evaluator measured the intended subject
-- the job and request hashes were constructed correctly
-- the score and tag have stable semantics
-- the lifecycle applies the result to the correct guarantee
-
-4Mica verifies protocol conditions. It cannot determine whether a poorly
-designed metric represents genuine customer value.
-
-## Buyer, seller, and validator responsibilities
-
-### Buyer
-
-The buyer authorizes both the payment and its validation conditions. Before
-signing, the buyer should check the amount, recipient, asset, registry,
-validator, job, threshold, and tag.
-
-The buyer should also decide whether the selected evaluator is independent
-enough for the value and risk of the task. For high-value work, a seller-owned
-validator may not provide the assurance the buyer expects.
-
-Buyer policy can limit approved registries, validators, SLA templates, score
-thresholds, task values, and maximum time that collateral may remain committed.
-See [trust and verification](/buyer/trust-and-verification) for the surrounding
-seller-selection decision.
-
-### Seller
-
-The seller proposes clear validation requirements, performs the work, preserves
-delivery evidence, and ensures the validator can evaluate the result.
-
-The seller should not treat an issued V2 certificate as immediately payable.
-It proves that Core accepted the collateral-backed guarantee and its signed
-policy. The guarantee still begins in `PENDING_VALIDATION`.
-
-For support and reconciliation, retain the request ID, guarantee ID, job hash,
-input and output commitments, timestamps, validator details, registry result,
-and settlement status. Privacy-sensitive systems can retain hashes and minimal
-metadata instead of full payloads.
-
-The distinction between payment evidence and delivery evidence is covered in
-[proof and disputes](/seller/proof-and-disputes).
-
-### Validator
-
-The validator applies the agreed method to the agreed subject and publishes a
-result that can be matched to the signed policy.
-
-A dependable validator should make its identity, scoring method, result
-semantics, expected response time, versioning policy, and failure behavior
-understandable. It should avoid producing ambiguous results that cannot be
-connected to a specific job.
-
-### 4Mica operator and Core
-
-The operator configures which validation registries the deployment trusts.
-Core checks the signed request, active network, registry allowlist, hashes,
-accepted guarantee version, and available collateral before issuing the V2
-certificate.
-
-Core enforces the protocol agreement. It does not write the seller's quality
-rubric, execute the job, or independently decide whether the output was useful.
-
-## Validation and the payment lifecycle
-
-Issuance, validation, and settlement are different events.
-
-<Steps>
-  <Step title="The parties agree on terms">
-    The seller presents the price and validation requirements. The payer reviews
-    and signs the complete V2 request.
-  </Step>
-  <Step title="Core accepts the guarantee">
-    Core verifies the signature, policy, registry, chain, request identity, and
-    collateral. If accepted, it returns a BLS certificate and stores the
-    guarantee as `PENDING_VALIDATION`.
-  </Step>
-  <Step title="The work is evaluated">
-    The selected validator checks the agreed subject and publishes a result to
-    the trusted registry.
-  </Step>
-  <Step title="The result is matched">
-    The validation path checks the validator identity, agent identity, subject,
-    job, score, tag, registry, and network against the signed policy.
-  </Step>
-  <Step title="The obligation resolves">
-    An eligible guarantee may become payable and follow net settlement, use a
-    supported validation remuneration path, or remain outside netting if it is
-    disputed, cancelled, or unresolved.
-  </Step>
-</Steps>
-
-Only guarantees in `FINALIZED_PAYABLE` enter bilateral netting. A V2 guarantee
-that remains `PENDING_VALIDATION`, `DISPUTED`, or `CANCELLED` is excluded from
-the cycle's payable obligations.
-
-Read [bilateral netting cycles](./bilateral-netting-cycles) for cycle
-eligibility and [settlements](./settlements) for the resulting payment states.
+By default the resolution cutoff is 6 hours after the cycle ends. Long-running work should be issued early in a cycle or split into payments that fit.
 
 ## Collateral while validation is pending
 
-Core locks capacity when it accepts the guarantee, before the validation
-outcome is known. This gives the seller economically meaningful payment
-evidence without making the obligation immediately payable.
+A `PENDING_VALIDATION` guarantee reserves the payer's collateral for its full amount, like any other guarantee. The payer cannot spend that collateral elsewhere, and the seller knows the money is there if the verdict is approval.
 
-Pending validation therefore has a cost for the payer: the reserved capacity
-cannot simultaneously back unlimited new guarantees or be withdrawn as if it
-were unused.
+See [collateral](/core-concepts/collateral-ratios).
 
-Long or unreliable validation processes can reduce available spending capacity.
-Buyers should account for:
+## Designing an SLA
 
-- expected validation duration
-- the number of concurrent pending jobs
-- the maximum value of each job
-- validator and registry availability
-- cancellation or resolution procedures
-- other guarantees and settlement obligations using the same collateral
+- **Choose a condition software can check.** A hash match, a test result, a score from a named evaluator. A subjective promise is not enforceable this way.
+- **Bind the subject to one job.** Derive `subject` from the request, so a verdict for one job cannot pay for another.
+- **Agree on the validator before signing.** The payer should check who the validator is and what its approval means.
+- **Leave time.** Set a deadline the validator can meet, inside the cycle's cutoff.
+- **Keep private data out.** `subject` is a hash, and `params` is sent to core with the request. Put commitments there, not content.
 
-This relationship is explained further in
-[collateral ratios](./collateral-ratios) and
-[deposits and withdrawals](./deposits-and-withdrawals).
+## Who does what
 
-## Latency, availability, and retries
-
-Traditional SLAs often focus on uptime and response time. These promises can be
-part of a V2 payment condition only when the validation system can verify them
-reliably.
-
-For example, a latency SLA needs an agreed clock, start event, completion event,
-and trusted observer. A seller's own unsigned timestamp is usually not enough
-to prove that a response met the deadline.
-
-Similarly:
-
-- availability needs a defined measurement window and observation source
-- retry limits need a stable request identity and idempotent behavior
-- partial completion needs a rubric or staged payment design
-- timeout handling needs an explicit product and lifecycle policy
-- refunds remain an application policy unless represented by an enforceable
-  payment or validation flow
-
-Do not place critical meaning in prose that the validator cannot observe.
-Either make the condition machine-checkable or state clearly that it belongs to
-support, refund, or commercial policy rather than protocol enforcement.
-
-## Designing an effective SLA
-
-Start with the buyer's actual acceptance question, then reduce it to the
-smallest reliable set of checks.
-
-| Design question | Good answer |
+| Party | Responsibility |
 | --- | --- |
-| What exact output is covered? | A versioned job description or content commitment |
-| How is the output connected to payment? | Stable subject, request, and job hashes |
-| Who may judge it? | A named validator address and agent identity |
-| How is success measured? | Published rubric with a score threshold or precise tag |
-| Where is evidence stored? | An allowlisted registry on the signed network |
-| What if no result arrives? | Defined timeout, cancellation, escalation, or retry policy |
-| What evidence is retained? | Payment, work, validation, and resolution records |
-
-Prefer one condition that directly measures success over many indirect
-conditions. Complex policies are harder to understand, reproduce, and resolve
-when something goes wrong.
-
-<Tip>
-Version the job schema, evaluator rubric, and result tags. Stable versions let
-both parties reconstruct what the signed SLA meant even after the service or
-validator evolves.
-</Tip>
-
-## Common SLA patterns
-
-<AccordionGroup>
-  <Accordion title="Deterministic computation">
-    Bind the payment to a job hash and require a validator to reproduce or
-    verify the computation. A pass tag may be clearer than a probabilistic
-    score when the result is exact.
-  </Accordion>
-  <Accordion title="Generated structured output">
-    Validate the output against a versioned schema and required fields. Keep
-    subjective usefulness separate unless a named evaluator and rubric can
-    measure it consistently.
-  </Accordion>
-  <Accordion title="Model or agent evaluation">
-    Name the evaluator, test set or evaluation commitment, rubric version,
-    minimum score, and acceptable tag. Consider evaluator variance before
-    selecting a narrow threshold.
-  </Accordion>
-  <Accordion title="Workflow completion">
-    Define the required stages and final artifact. Hash the workflow job and
-    require validation evidence that each mandatory completion condition was
-    reached.
-  </Accordion>
-  <Accordion title="Time-sensitive delivery">
-    Use a trusted observation method with explicit start and completion events.
-    Define clock assumptions and what happens when the observer or validator is
-    unavailable.
-  </Accordion>
-</AccordionGroup>
+| Buyer | Review the validator, the subject, and the deadline before signing. |
+| Seller | Advertise the requirement, do the work, and get the result to the validator in time. |
+| Validator | Publish a verdict for the subject. |
+| 4Mica core | Check the requirement at issuance, read the verdict, and move the guarantee. |
 
 ## Failure modes
 
-An SLA can fail because the work failed, but it can also fail because the
-agreement or evidence pipeline was designed incorrectly.
-
-| Failure | Effect |
+| What happens | Result |
 | --- | --- |
-| Registry is not allowlisted | Core rejects the V2 guarantee before issuance |
-| Validation chain is wrong | Policy does not match the active deployment |
-| Validator identity differs | Published result cannot satisfy the signed policy |
-| Subject or job hash differs | Evidence refers to different work |
-| Score is below the threshold | Validation condition is not met |
-| Required tag differs | Result category is unacceptable |
-| Result never arrives | Guarantee can remain pending until lifecycle resolution |
-| Rubric is ambiguous | Parties may disagree even though a result was published |
-| Validator is compromised | Incorrect evidence may appear valid under the selected trust model |
-| Sensitive inputs are exposed | Public evidence can create privacy or confidentiality risk |
-
-Monitoring should distinguish protocol rejection, unsuccessful work,
-unavailable validation, and policy mismatch. They need different responses.
-
-For a broader treatment of these risks, read
-[risk management](./risk-management#validation-and-sla-risk).
-
-## Privacy and data minimization
-
-Validation evidence may be visible beyond the buyer and seller, especially when
-stored in an on-chain registry. Do not publish confidential prompts, customer
-records, proprietary outputs, credentials, or personal data merely to make an
-SLA verifiable.
-
-Prefer commitments and minimal metadata:
-
-- hash the normalized job or artifact
-- retain the original data in an access-controlled system
-- publish only the result fields required by the policy
-- avoid low-entropy hashes that reveal guessable private values
-- document who can access supporting evidence
-- keep retention periods proportional to audit and dispute needs
-
-A hash proves that retained data matches a commitment. It does not by itself
-prove that the hidden data was correct or safe.
+| The validator never answers | `CANCELLED` at the deadline. The seller is not paid for that guarantee. |
+| The validator answers about a different subject | Ignored. The guarantee stays pending and is cancelled at the deadline. |
+| The validator approves after the deadline | `CANCELLED`. |
+| The validator is removed from the allowlist while a guarantee is pending | The guarantee becomes `FINALIZED_PAYABLE`, since nothing gates it any more. |
+| The requirement names an unknown validator | Refused at issuance. |
 
 ## Frequently asked questions
 
 <AccordionGroup>
-  <Accordion title="Does V2 guarantee that the output is high quality?">
-    No. V2 guarantees that the signed validation conditions are enforced. The
-    quality of the outcome still depends on whether the selected validator,
-    rubric, score, and tag measure what the buyer actually values.
+  <Accordion title="Can I use my own validator?">
+    Only one on the deployment's allowlist. Check `validators` in public params.
   </Accordion>
-  <Accordion title="Can the SLA be changed after the payer signs?">
-    No. The validation policy is part of the signed V2 request. Changing the
-    registry, validator, hashes, threshold, or tag changes the authorized
-    request and causes signature or policy verification to fail.
+  <Accordion title="Is there a timeout?">
+    Yes. The payer's deadline or the cycle's resolution cutoff, whichever is earlier.
   </Accordion>
-  <Accordion title="Who chooses the validator?">
-    The payment requirements propose the validator and the payer accepts that
-    choice by signing. The registry must also be trusted by the active 4Mica
-    deployment.
+  <Accordion title="Who pays if the validator rejects?">
+    Nobody. The guarantee is `DISPUTED`, and the payer's collateral is released.
   </Accordion>
-  <Accordion title="Is an issued V2 guarantee already payable?">
-    Not by default. It begins in `PENDING_VALIDATION`. It must follow the
-    applicable validation and lifecycle rules before it can enter a payable or
-    validation-based remuneration path.
+  <Accordion title="Can the terms change after signing?">
+    No. The requirement is part of what the payer signed.
   </Accordion>
-  <Accordion title="What happens when validation fails?">
-    A result that does not match the signed policy cannot satisfy the validation
-    condition. The guarantee remains outside normal payable netting unless
-    another permitted lifecycle action resolves it.
-  </Accordion>
-  <Accordion title="What happens when the validator never responds?">
-    The payment condition remains unresolved until the applicable cancellation,
-    dispute, timeout, or other lifecycle process acts. Product terms should
-    explain this behavior before the payer signs because collateral capacity can
-    remain reserved while validation is pending.
-  </Accordion>
-  <Accordion title="Can an SLA enforce refunds?">
-    Not automatically. V2 can make a payment path depend on validation
-    evidence. Refunds, credits, retries, and support remedies need explicit
-    application policy or a separate enforceable flow.
-  </Accordion>
-  <Accordion title="Can I use several validators?">
-    The signed policy fields identify the expected validation source for the
-    guarantee. More complex multi-evaluator logic must be represented by a
-    validator or registry design whose published result can still be checked
-    against that policy.
-  </Accordion>
-  <Accordion title="Does the validation registry hold the payer's funds?">
-    No. The registry supplies outcome evidence. Collateral and payment
-    obligations follow the 4Mica contract and settlement lifecycle described in
-    [no custodial risk](./no-custodial-risk).
+  <Accordion title="Does a validated guarantee settle differently?">
+    No. Once approved it is netted and settled like any other guarantee in its cycle.
   </Accordion>
 </AccordionGroup>
+
+See [transaction lifecycle](/core-concepts/transaction-lifecycle#validated-guarantees), [settlements](/core-concepts/settlements), [proof and disputes](/seller/proof-and-disputes), and [trust and verification](/buyer/trust-and-verification).
