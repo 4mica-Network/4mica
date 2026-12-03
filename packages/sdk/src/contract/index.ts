@@ -10,9 +10,11 @@ import {
   HttpRequestError,
   http,
   InternalRpcError,
+  type NonceManager,
   RpcRequestError,
   TimeoutError,
 } from "viem";
+import { getTransactionCount } from "viem/actions";
 import { clearingHouseAbi } from "@/abi/clearinghouse";
 import { treasuryAbi } from "@/abi/treasury";
 import { getChain } from "@/chain";
@@ -67,6 +69,19 @@ function revertStr(value: unknown): string {
 
 function revertU256(value: unknown): bigint {
   return typeof value === "bigint" ? value : parseU256(String(value ?? 0));
+}
+
+const AAVE_REASONS: Record<string, string> = {
+  "26": "amount must be greater than zero",
+  "27": "reserve is inactive",
+  "28": "reserve is frozen",
+  "29": "reserve is paused",
+  "51": "supply cap exceeded",
+};
+
+function describeReason(reason: string): string {
+  const aave = AAVE_REASONS[reason];
+  return aave ? `${reason} (Aave: ${aave})` : reason;
 }
 
 /**
@@ -170,6 +185,11 @@ function decodeRevert(error: unknown, context: string): ContractError | null {
         revertStr(args[0]),
         revertStr(args[1]),
       );
+    case "Error":
+    case "Panic":
+      return new ContractError(
+        `${context}: reverted: ${describeReason(revert.reason ?? revertStr(args[0]))}`,
+      );
     case undefined:
       break;
     default:
@@ -266,9 +286,57 @@ function wrapViemError(
 const DEFAULT_CLEARING_GAS_LIMIT = 1_000_000n;
 const DEFAULT_RECEIPT_TIMEOUT_MS = 60_000;
 const DEFAULT_RECEIPT_POLLING_INTERVAL_MS = 2_000;
+const OWN_TX_WINDOW_MS = 15_000;
+const OWN_TX_ATTEMPTS = 3;
+const OWN_TX_RETRY_MS = 500;
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function revertedBeforeBroadcast(error: unknown): boolean {
+  if (!(error instanceof BaseError) || lostBroadcast(error)) return false;
+  const revert = error.walk(
+    (err) => err instanceof ContractFunctionRevertedError,
+  );
+  if (!(revert instanceof ContractFunctionRevertedError)) return false;
+  return (
+    revert.data !== undefined ||
+    revert.raw !== undefined ||
+    /execution reverted/i.test(revert.reason ?? "")
+  );
+}
+
+type TrackedNonces = NonceManager & { forget(): void };
+
+function trackedNonces(): TrackedNonces {
+  let next = 0;
+  let unconfirmed: number | undefined;
+  const get: NonceManager["get"] = async ({ address, client }) => {
+    const pending = await getTransactionCount(client, {
+      address,
+      blockTag: "pending",
+    });
+    return Math.max(pending, next);
+  };
+  return {
+    get,
+    async consume(parameters) {
+      const nonce = await get(parameters);
+      next = nonce + 1;
+      unconfirmed = nonce;
+      return nonce;
+    },
+    increment() {},
+    reset() {
+      if (unconfirmed !== undefined) next = unconfirmed;
+      unconfirmed = undefined;
+    },
+    forget() {
+      next = 0;
+      unconfirmed = undefined;
+    },
+  };
 }
 
 export class ContractGateway {
@@ -278,15 +346,19 @@ export class ContractGateway {
   private erc20Cache = new Map<string, Erc20Contract>();
   private clearingHouseCache = new Map<string, ClearingHouseContract>();
   private txQueue: Promise<void> = Promise.resolve();
+  private lastMinedAt = Number.NEGATIVE_INFINITY;
+  private readonly nonces: TrackedNonces;
 
   private constructor(
     publicClient: TPublicClient,
     walletClient: TWalletClient,
     contract: CoreContract,
+    nonces: TrackedNonces = trackedNonces(),
   ) {
     this.publicClient = publicClient;
     this.walletClient = walletClient;
     this.contract = contract;
+    this.nonces = nonces;
   }
 
   static async create(
@@ -309,9 +381,15 @@ export class ContractGateway {
       );
     }
 
+    const nonces = trackedNonces();
+    const account =
+      signer.type === "local" && !signer.nonceManager
+        ? { ...signer, nonceManager: nonces }
+        : signer;
+
     const walletClient = createWalletClient({
       transport: http(rpcUrl),
-      account: signer,
+      account,
       chain,
     });
 
@@ -324,7 +402,7 @@ export class ContractGateway {
       },
     });
 
-    return new ContractGateway(publicClient, walletClient, contract);
+    return new ContractGateway(publicClient, walletClient, contract, nonces);
   }
 
   private erc20(token: string): Erc20Contract {
@@ -357,12 +435,31 @@ export class ContractGateway {
 
   private enqueueTx<T>(fn: () => Promise<T>): Promise<T> {
     // Serialize transaction submissions to avoid nonce collisions.
-    const run = this.txQueue.then(fn, fn);
+    const submit = () => this.afterOwnTxs(fn);
+    const run = this.txQueue.then(submit, submit);
     this.txQueue = run.then(
       () => undefined,
       () => undefined,
     );
     return run;
+  }
+
+  private async afterOwnTxs<T>(fn: () => Promise<T>): Promise<T> {
+    for (let attempt = 1; ; attempt++) {
+      try {
+        return await fn();
+      } catch (error) {
+        const settling = Date.now() - this.lastMinedAt <= OWN_TX_WINDOW_MS;
+        if (
+          !settling ||
+          attempt >= OWN_TX_ATTEMPTS ||
+          !revertedBeforeBroadcast(error)
+        ) {
+          throw error;
+        }
+        await sleep(OWN_TX_RETRY_MS);
+      }
+    }
   }
 
   private splitWaitOptions(waitOptions?: TxReceiptWaitOptions): {
@@ -407,12 +504,14 @@ export class ContractGateway {
           : error instanceof Error
             ? error.message
             : String(error);
+      this.nonces.forget();
       throw new TransactionOutcomeUnknownError(
         `transaction ${hash} was sent, but its receipt was not seen ` +
           `(${reason}); it may still be mined`,
         { stage: "receipt", txHash: hash },
       );
     }
+    this.lastMinedAt = Date.now();
     if (receipt.status !== "success") {
       throw new RevertedOnChainError(hash);
     }

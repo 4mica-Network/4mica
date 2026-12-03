@@ -133,7 +133,7 @@ impl<S> ClientCtx<S> {
         let core_domain_separator =
             Self::resolve_core_domain_separator(&public_params, contract_address);
 
-        let facilitator = Facilitator::new(cfg.facilitator_url.clone());
+        let facilitator = Facilitator::new(cfg.facilitator_url.clone(), public_params.chain_id);
 
         Ok(Self(Arc::new(Inner {
             cfg,

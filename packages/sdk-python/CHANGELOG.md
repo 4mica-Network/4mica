@@ -134,6 +134,21 @@
   to the wrong chain and failed with `chain_unavailable`.
 - The `ethereum-sepolia` preset now brings the hosted testnet facilitator,
   `https://testnet.payment.4mica.io/`, as `base-sepolia` does.
+- Self-funded transactions hold up behind an RPC endpoint whose nodes do not
+  all see the same block, as a load-balanced public one does:
+  - A transaction's nonce is the higher of the node's pending count and one
+    past the last nonce this client saw mined. Before, a deposit sent right
+    after its approval could be refused with `nonce too low`. A send whose
+    outcome is unknown does not move the nonce on.
+  - For 30 seconds after one of the wallet's own transactions is mined, the
+    next one is simulated, and its gas estimated, at the block that mined it.
+    Before, a deposit could be refused with `transfer amount exceeds
+    allowance` by a node that had not caught up with the approval. A node that
+    does not have that block yet is asked three times, then read at its latest.
+- A revert that carries a reason is a `ContractError` that says it:
+  `reverted: ERC20: transfer amount exceeds allowance`, where it was the
+  exception's raw tuple. Aave's numeric reasons are spelled out, e.g.
+  `reverted: 51 (Aave: supply cap exceeded)`.
 - Integers above `2**256 - 1`, negative ones and `True`/`False` are refused
   wherever a u256 is read, including deposit and withdrawal amounts, where
   a negative amount is now an `InvalidParamsError` rather than

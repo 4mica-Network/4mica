@@ -1,6 +1,7 @@
 use crate::contract::Core4Mica;
 use alloy::contract as alloy_contract;
 use alloy::primitives::{Address, B256, Bytes, U256};
+use alloy::sol_types::{Revert, SolError};
 use anyhow::Error as AnyError;
 use reqwest::StatusCode;
 use rpc::{
@@ -167,7 +168,7 @@ pub enum WithdrawError {
     #[error(transparent)]
     Client(#[from] ClientError),
 
-    #[error("unknown revert (selector {selector:#x})")]
+    #[error("{}", describe_revert(*.selector, .data))]
     UnknownRevert { selector: u32, data: Vec<u8> },
     #[error("provider/transport error: {0}")]
     Transport(String),
@@ -252,7 +253,7 @@ pub enum DepositError {
     #[error(transparent)]
     Client(#[from] ClientError),
 
-    #[error("unknown revert (selector {selector:#x})")]
+    #[error("{}", describe_revert(*.selector, .data))]
     UnknownRevert { selector: u32, data: Vec<u8> },
     /// The facilitator never received the deposit, so it cannot have acted on it.
     #[error("provider/transport error: {0}")]
@@ -387,7 +388,7 @@ pub enum SettlementError {
     #[error("settlement transaction {tx_hash} reverted on-chain")]
     RevertedOnChain { tx_hash: B256 },
 
-    #[error("unknown revert (selector {selector:#x})")]
+    #[error("{}", describe_revert(*.selector, .data))]
     UnknownRevert { selector: u32, data: Vec<u8> },
     #[error("provider/transport error: {0}")]
     Transport(String),
@@ -474,7 +475,7 @@ pub enum AccountError {
     UnsupportedAsset(Address),
     #[error("failed to decode API response: {0}")]
     Decode(String),
-    #[error("unknown revert (selector {selector:#x})")]
+    #[error("{}", describe_revert(*.selector, .data))]
     UnknownRevert { selector: u32, data: Vec<u8> },
     #[error("provider/transport error: {0}")]
     Transport(String),
@@ -498,7 +499,7 @@ pub enum TokenError {
     #[error(transparent)]
     Client(#[from] ClientError),
 
-    #[error("unknown revert (selector {selector:#x})")]
+    #[error("{}", describe_revert(*.selector, .data))]
     UnknownRevert { selector: u32, data: Vec<u8> },
     #[error("provider/transport error: {0}")]
     Transport(String),
@@ -524,6 +525,27 @@ pub enum X402Error {
     Signing(#[from] PaymentError),
     #[error(transparent)]
     Http(#[from] reqwest::Error),
+}
+
+fn aave_reason(code: &str) -> Option<&'static str> {
+    match code {
+        "26" => Some("amount must be greater than zero"),
+        "27" => Some("reserve is inactive"),
+        "28" => Some("reserve is frozen"),
+        "29" => Some("reserve is paused"),
+        "51" => Some("supply cap exceeded"),
+        _ => None,
+    }
+}
+
+fn describe_revert(selector: u32, data: &[u8]) -> String {
+    let Ok(revert) = Revert::abi_decode(data) else {
+        return format!("unknown revert (selector {selector:#x})");
+    };
+    match aave_reason(&revert.reason) {
+        Some(aave) => format!("reverted: {} (Aave: {aave})", revert.reason),
+        None => format!("reverted: {}", revert.reason),
+    }
 }
 
 /// Minimal context for a revert we could decode from the contract call.
@@ -654,3 +676,50 @@ impl_from_alloy_error!(TokenError);
 impl_from_alloy_error!(AccountError, {
     Core4Mica::Core4MicaErrors::UnsupportedAsset(err) => Self::UnsupportedAsset(err.asset),
 });
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn reverted_with(reason: &str) -> DepositError {
+        let data = Revert::from(reason).abi_encode();
+        DepositError::UnknownRevert {
+            selector: u32::from_be_bytes([data[0], data[1], data[2], data[3]]),
+            data,
+        }
+    }
+
+    #[test]
+    fn a_revert_with_a_reason_is_reported_with_that_reason() {
+        assert_eq!(
+            reverted_with("ERC20: transfer amount exceeds allowance").to_string(),
+            "reverted: ERC20: transfer amount exceeds allowance"
+        );
+    }
+
+    #[test]
+    fn an_aave_reason_code_is_spelled_out() {
+        assert_eq!(
+            reverted_with("51").to_string(),
+            "reverted: 51 (Aave: supply cap exceeded)"
+        );
+        assert_eq!(
+            reverted_with("29").to_string(),
+            "reverted: 29 (Aave: reserve is paused)"
+        );
+    }
+
+    #[test]
+    fn a_revert_that_is_not_a_reason_string_keeps_its_selector() {
+        let error = WithdrawError::UnknownRevert {
+            selector: 0xdead_beef,
+            data: vec![0xde, 0xad, 0xbe, 0xef],
+        };
+        assert_eq!(error.to_string(), "unknown revert (selector 0xdeadbeef)");
+        let truncated = SettlementError::UnknownRevert {
+            selector: 0x08c3_79a0,
+            data: vec![0x08, 0xc3, 0x79, 0xa0],
+        };
+        assert_eq!(truncated.to_string(), "unknown revert (selector 0x8c379a0)");
+    }
+}
