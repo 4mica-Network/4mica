@@ -1,0 +1,78 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`mcp call > --dry-run > shows what the tool charges in 4mica credit, without a wallet > json shape: mcp call (dry run) 1`] = `
+{
+  "dryRun": "boolean",
+  "offers": [
+    {
+      "amountRaw": "string",
+      "asset": "string",
+      "network": "string",
+      "payTo": "string",
+    },
+  ],
+}
+`;
+
+exports[`mcp call > needs no wallet or core for a tool that charges nothing > json shape: mcp call 1`] = `
+{
+  "content": [
+    {
+      "text": "string",
+      "type": "string",
+    },
+  ],
+  "isError": "boolean",
+  "payment": "null",
+  "structuredContent": "null",
+}
+`;
+
+exports[`mcp call > pays within the limits and calls again with the payment in _meta > json shape: mcp call (paid) 1`] = `
+{
+  "content": [
+    {
+      "text": "string",
+      "type": "string",
+    },
+  ],
+  "isError": "boolean",
+  "payment": {
+    "amount": "string",
+    "amountRaw": "string",
+    "asset": {
+      "address": "string",
+      "decimals": "number",
+      "symbol": "string",
+    },
+    "network": "string",
+    "payTo": "string",
+    "protocol": "string",
+    "settled": "boolean",
+  },
+  "structuredContent": "null",
+}
+`;
+
+exports[`mcp tools > lists each tool with its arguments, optional ones marked > json shape: mcp tools 1`] = `
+{
+  "tools": [
+    {
+      "description": "string",
+      "inputSchema": {
+        "properties": {
+          "formats": {},
+          "url": {
+            "type": "string",
+          },
+        },
+        "required": [
+          "string",
+        ],
+        "type": "string",
+      },
+      "name": "string",
+    },
+  ],
+}
+`;

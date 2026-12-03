@@ -42,6 +42,7 @@ WALLET
 
 PAY
   fetch        request a url, paying it if it asks for payment
+  mcp          list and call an MCP server's tools, paying those that ask
   cycles       show the open settlement cycle for each asset
 
 SELL
@@ -376,6 +377,37 @@ that is how a url says what it charges. A url that charges nothing carries
 the request out, and its answer is printed as it would be without
 `--dry-run`. For anything but a GET it warns before sending.
 
+### MCP tools
+
+```bash
+4mica mcp tools https://seller.example/mcp                  # names, arguments, descriptions
+4mica mcp call https://seller.example/mcp crawl @args.json --dry-run   # what does it charge?
+4mica mcp call https://seller.example/mcp scrape '{"url":"https://example.com"}' --max "0.05 USDC"
+```
+
+`mcp tools` lists what an MCP server offers. `mcp call` calls one of its
+tools, and if the tool asks to be paid, pays it in 4mica credit and calls it
+again. It talks to the server over Streamable HTTP.
+
+Paying works the same way as with `fetch`:
+
+- `--max` caps what a call may cost, and `--pay-to` limits who gets paid.
+- On a network that may be real funds, you need `--max` or `--yes`.
+- `--dry-run` shows the price without paying.
+- If the seller doesn't confirm a payment, it's still reported, with
+  `settled: false`.
+
+Pass the tool's arguments as a JSON object, either inline, as `@file`, or
+`-` to read from stdin. The tool's text is printed to stdout. `--json`
+prints the whole result instead, with what was paid under `payment`. The
+command exits with 1 if the tool returns an error. Use `-H` to send headers
+the server needs, such as `authorization`.
+
+`mcp tools` can't show prices, because a server only names its price when
+a tool is called. To see one without paying, use `--dry-run`, but note that
+it still calls the tool once. Slow tools, such as a crawl, may need a longer
+`--request-timeout` than the default 30 seconds.
+
 ### Cycles
 
 Payments are netted per asset and per cycle. When a cycle closes, whoever
@@ -558,7 +590,7 @@ The codes most worth handling:
 | `OUTCOME_UNKNOWN` | something was sent and no answer came back: do not repeat it until `balance`, `withdrawals` or `cycles` shows what happened |
 | `TIMEOUT`, `UNREACHABLE` | a request got no answer before anything was sent; `retryable: true` |
 | `CONFIRMATION_REQUIRED` | it would have asked; pass `--yes` |
-| `MAX_REQUIRED` | `fetch` where funds may be real; pass `--max` |
+| `MAX_REQUIRED` | `fetch` or `mcp call` where funds may be real; pass `--max` |
 | `NOT_READY` | the checks before sending found a problem; nothing was asked or sent |
 | `CHECKPOINT_REQUIRED` | core wants a checkpoint first: `4mica cycles checkpoint` |
 | `INSUFFICIENT_BALANCE`, `GAS_REQUIRED` | the wallet needs funding |
