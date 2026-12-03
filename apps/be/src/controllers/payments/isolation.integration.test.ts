@@ -82,6 +82,12 @@ describe.skipIf(!url)(
         return;
       }
       await db.payment.deleteMany({ where: { organizationId: { in: orgs } } });
+      await db.apiListing.deleteMany({
+        where: { organizationId: { in: orgs } },
+      });
+      await db.environment.deleteMany({
+        where: { organizationId: { in: orgs } },
+      });
       await db.wallet.deleteMany({ where: { organizationId: { in: orgs } } });
       await db.organization.deleteMany({ where: { id: { in: orgs } } });
       await db.$disconnect();
@@ -133,6 +139,66 @@ describe.skipIf(!url)(
       expect(a.sent[0]).toMatchObject({ settledCount: 0 });
       expect(b.received[0]).toMatchObject({ settledCount: 1 });
       expect(b.sent[0]).toMatchObject({ settledCount: 1 });
+    });
+
+    it("ranks by count and never adds amounts of different assets", async () => {
+      const env = await db.environment.create({
+        data: { organizationId: orgA, kind: "SANDBOX" },
+      });
+      const foreignEnv = await db.environment.create({
+        data: { organizationId: orgB, kind: "SANDBOX" },
+      });
+      const listing = (organizationId: string, environmentId: string) =>
+        db.apiListing.create({
+          data: {
+            organizationId,
+            environmentId,
+            slug: `l-${randomBytes(4).toString("hex")}`,
+            name: "listing",
+          },
+        });
+      const mixed = await listing(orgA, env.id);
+      const single = await listing(orgA, env.id);
+      const foreign = await listing(orgB, foreignEnv.id);
+      const usdc = `0x${randomBytes(20).toString("hex")}`;
+      const earn = (listingId: string, amount: string, asset: string | null) =>
+        db.payment.create({
+          data: {
+            organizationId: orgA,
+            listingId,
+            reqId: `0x${randomBytes(8).toString("hex")}`,
+            payerAddress: stranger,
+            recipientAddress: shared,
+            network: "BASE_SEPOLIA",
+            assetAddress: asset,
+            amount,
+            status: "SETTLED",
+          },
+        });
+      await earn(mixed.id, "100", usdc);
+      await earn(mixed.id, "2", null);
+      await earn(mixed.id, "3", null);
+      await earn(single.id, "100", usdc);
+      await earn(foreign.id, "1", null);
+
+      const { topListings } = await payments.paymentStats(orgA, "SANDBOX", 1);
+
+      expect(topListings).toEqual([
+        expect.objectContaining({
+          id: mixed.id,
+          settledCount: 3,
+          amount: null,
+          network: null,
+          assetAddress: null,
+        }),
+        expect.objectContaining({
+          id: single.id,
+          settledCount: 1,
+          amount: "100",
+          network: "BASE_SEPOLIA",
+          assetAddress: usdc,
+        }),
+      ]);
     });
 
     it("honours an explicit network filter", async () => {

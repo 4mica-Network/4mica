@@ -641,7 +641,9 @@ export interface RankedEntry {
   name: string;
   slug: string;
   settledCount: number;
-  amount: string;
+  amount: string | null;
+  network: string | null;
+  assetAddress: string | null;
 }
 
 export interface PaymentStats {
@@ -659,16 +661,31 @@ interface RankedRow {
   name: string;
   slug: string;
   count: bigint | number;
+  assets: bigint | number;
   amount: Prisma.Decimal | null;
+  network: string | null;
+  asset_address: string | null;
 }
 
-const toRanked = (row: RankedRow): RankedEntry => ({
-  id: row.id,
-  name: row.name,
-  slug: row.slug,
-  settledCount: Number(row.count),
-  amount: amountText(row.amount ?? 0),
-});
+const toRanked = (row: RankedRow): RankedEntry => {
+  const single = Number(row.assets) === 1;
+  return {
+    id: row.id,
+    name: row.name,
+    slug: row.slug,
+    settledCount: Number(row.count),
+    amount: single ? amountText(row.amount ?? 0) : null,
+    network: single ? row.network : null,
+    assetAddress: single ? row.asset_address : null,
+  };
+};
+
+const rankedColumns = () => Prisma.sql`
+  COUNT(*) AS count,
+  COUNT(DISTINCT (p.network, p.asset_address)) AS assets,
+  SUM(p.amount) AS amount,
+  MIN(p.network::text) AS network,
+  MIN(p.asset_address) AS asset_address`;
 
 interface CountRow {
   month: string;
@@ -758,27 +775,29 @@ export const paymentStats = async (
        GROUP BY 1, 2, 3, 4
     `,
     prisma.$queryRaw<RankedRow[]>`
-      SELECT l.id, l.name, l.slug, COUNT(*) AS count, SUM(p.amount) AS amount
+      SELECT l.id, l.name, l.slug, ${rankedColumns()}
         FROM payments p
         JOIN api_listings l ON l.id = p.listing_id
-       WHERE p.created_at >= ${since}
+       WHERE l.organization_id = ${orgId}
+         AND p.created_at >= ${since}
          AND p.status = 'SETTLED'
          AND p.network::text IN (${networks})
          AND ${receivedByP}
        GROUP BY 1, 2, 3
-       ORDER BY amount DESC
+       ORDER BY count DESC, 1
        LIMIT ${TOP_LIMIT}
     `,
     prisma.$queryRaw<RankedRow[]>`
-      SELECT a.id, a.name, a.slug, COUNT(*) AS count, SUM(p.amount) AS amount
+      SELECT a.id, a.name, a.slug, ${rankedColumns()}
         FROM payments p
         JOIN agents a ON a.id = p.agent_id
-       WHERE p.created_at >= ${since}
+       WHERE a.organization_id = ${orgId}
+         AND p.created_at >= ${since}
          AND p.status = 'SETTLED'
          AND p.network::text IN (${networks})
          AND ${sentByP}
        GROUP BY 1, 2, 3
-       ORDER BY amount DESC
+       ORDER BY count DESC, 1
        LIMIT ${TOP_LIMIT}
     `,
   ]);

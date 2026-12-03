@@ -182,10 +182,24 @@ export const collateralRows = (
 
 export type RankKey = "amount" | "settledCount";
 
-export const rankBy = (entries: RankedEntry[], key: RankKey) =>
-  [...entries]
+export const amountsComparable = (entries: RankedEntry[]): boolean =>
+  entries.length > 0 &&
+  entries.every(
+    (entry) =>
+      entry.amount !== null &&
+      entry.network === entries[0].network &&
+      entry.assetAddress === entries[0].assetAddress,
+  );
+
+export const rankBy = (entries: RankedEntry[], wanted: RankKey) => {
+  const key =
+    wanted === "amount" && !amountsComparable(entries)
+      ? "settledCount"
+      : wanted;
+  return [...entries]
     .map((entry) => ({
       ...entry,
       value: key === "amount" ? Number(entry.amount) : entry.settledCount,
     }))
     .sort((a, b) => b.value - a.value);
+};

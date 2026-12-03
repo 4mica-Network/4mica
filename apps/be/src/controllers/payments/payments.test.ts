@@ -684,11 +684,23 @@ describe("payment routes", () => {
             name: "Weather",
             slug: "weather",
             count: 4n,
+            assets: 1n,
             amount: "0.4",
+            network: "BASE_SEPOLIA",
+            asset_address: null,
           },
         ] as never)
         .mockResolvedValueOnce([
-          { id: "agt_1", name: "Scout", slug: "scout", count: 2, amount: "1" },
+          {
+            id: "agt_1",
+            name: "Scout",
+            slug: "scout",
+            count: 2,
+            assets: 2,
+            amount: "102",
+            network: "BASE_SEPOLIA",
+            asset_address: CHECKSUMMED,
+          },
         ] as never);
       const instance = await app();
 
@@ -705,6 +717,8 @@ describe("payment routes", () => {
           slug: "weather",
           settledCount: 4,
           amount: "0.4",
+          network: "BASE_SEPOLIA",
+          assetAddress: null,
         },
       ]);
       expect(res.json().topAgents).toEqual([
@@ -713,7 +727,9 @@ describe("payment routes", () => {
           name: "Scout",
           slug: "scout",
           settledCount: 2,
-          amount: "1",
+          amount: null,
+          network: null,
+          assetAddress: null,
         },
       ]);
 

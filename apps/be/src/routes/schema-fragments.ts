@@ -495,13 +495,23 @@ const monthlyBucketSchema = {
 
 const rankedEntrySchema = {
   type: "object",
-  required: ["id", "name", "slug", "settledCount", "amount"],
+  required: [
+    "id",
+    "name",
+    "slug",
+    "settledCount",
+    "amount",
+    "network",
+    "assetAddress",
+  ],
   properties: {
     id: str,
     name: str,
     slug: str,
     settledCount: int,
-    amount: str,
+    amount: nullStr,
+    network: nullStr,
+    assetAddress: nullStr,
   },
 } as const;
 
