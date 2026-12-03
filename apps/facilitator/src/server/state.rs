@@ -16,6 +16,7 @@ use crate::server::model::{
     HealthResponse, PaymentRequirements, RelayerHealth, SettleRequest, SettleResponse,
     SupportedKind, VerifyRequest, VerifyResponse, X402PaymentPayload,
 };
+use crate::tokens::{Acceptance, AcceptedTokens, choose};
 use crate::verifier::{ReceiptValidator, verify_payer_signature};
 use crate::{
     exact::ExactService,
@@ -43,6 +44,7 @@ pub(crate) struct AppState {
     /// Per-network resolvers for clearing-cycle terms, keyed by CAIP-2 network id. Every network
     /// gets one — resolving terms only needs core, not a relayer.
     clearing: Vec<(String, Arc<ClearingActions>)>,
+    accepted_tokens: Vec<(String, Arc<AcceptedTokens>)>,
     /// Throttling shared across networks: the relayer's gas budget and this process's capacity are
     /// global resources, so limiting per-network would let N networks multiply the exposure.
     guards: SponsorGuards,
@@ -69,8 +71,14 @@ impl AppState {
             exact,
             relayers,
             clearing,
+            accepted_tokens: Vec::new(),
             guards,
         }
+    }
+
+    pub fn with_accepted_tokens(mut self, accepted: Vec<(String, Arc<AcceptedTokens>)>) -> Self {
+        self.accepted_tokens = accepted;
+        self
     }
 
     pub fn deposit_guard(&self) -> &Arc<SponsorGuard> {
@@ -150,6 +158,33 @@ impl AppState {
                 .ok_or_else(|| NoRelayer::Network(network.to_string())),
             None => self.relayers.first().ok_or(NoRelayer::NotConfigured),
         }
+    }
+
+    pub async fn route_asset(
+        &self,
+        network: Option<&str>,
+        asset: Address,
+    ) -> Result<(&Relayer, Acceptance), NoRelayer> {
+        let candidates: Vec<&Relayer> = match network {
+            Some(_) => vec![self.relayer_for(network)?],
+            None if self.relayers.is_empty() => return Err(NoRelayer::NotConfigured),
+            None => self.relayers.iter().collect(),
+        };
+        let mut accepted = Vec::with_capacity(candidates.len());
+        for relayer in &candidates {
+            accepted.push(self.accepts(relayer.network(), asset).await);
+        }
+        let (index, acceptance) = choose(&accepted);
+        Ok((candidates[index], acceptance))
+    }
+
+    pub fn relayer_networks(&self) -> Vec<&str> {
+        self.relayers.iter().map(Relayer::network).collect()
+    }
+
+    async fn accepts(&self, network: &str, asset: Address) -> Option<bool> {
+        let (_, tokens) = self.accepted_tokens.iter().find(|(id, _)| id == network)?;
+        tokens.contains(asset).await
     }
 
     pub fn network(&self) -> &str {

@@ -23,7 +23,7 @@ use sdk_4mica::contract::Core4Mica::{self, Core4MicaInstance};
 use tokio::sync::RwLock;
 
 use crate::config::{NetworkConfig, PublicParameters};
-use crate::deposit::DepositError;
+use crate::deposit::{DepositError, revert_without_data};
 
 // EIP-2612's `permit` takes seven parameters; the signature is fixed by the standard, so the
 // generated binding cannot be narrowed.
@@ -269,10 +269,15 @@ impl Relayer {
             .DOMAIN_SEPARATOR()
             .call()
             .await
-            .map_err(|err| {
-                DepositError::Chain(anyhow::Error::new(err).context(format!(
-                    "token {token} does not expose DOMAIN_SEPARATOR (not an EIP-3009 token?)"
-                )))
+            .map_err(|err| match revert_without_data(&err) {
+                Some(reason) => DepositError::SimulationReverted(format!(
+                    "token {token} does not expose DOMAIN_SEPARATOR, so it cannot verify a signed \
+                     authorization: {reason}"
+                )),
+                None => DepositError::Chain(
+                    anyhow::Error::new(err)
+                        .context(format!("read DOMAIN_SEPARATOR of token {token}")),
+                ),
             })?;
 
         self.inner

@@ -23,6 +23,7 @@ use crate::clearing::{
 use crate::deposit::{self, DepositError, DepositIntent};
 use crate::error_code::{ErrorCode, Refusal};
 use crate::relayer::Relayer;
+use crate::tokens::Acceptance;
 use crate::withdraw::{self, WithdrawError, WithdrawIntent};
 
 pub(super) fn build_router(state: SharedState) -> Router {
@@ -66,15 +67,9 @@ async fn run_deposit_verify(
     // Before any RPC work: /deposit/verify makes several eth_calls per request, so an unbounded
     // caller could exhaust the node quota without ever submitting anything.
     state.deposit_guard().check_global()?;
-    let relayer = state.relayer_for(request.network.as_deref())?;
-    let intent = DepositIntent::parse(
-        &request.asset,
-        &request.amount,
-        request.asset_transfer_method.as_deref(),
-        request.authorization,
-        request.permit2_authorization,
-        request.eip2612_permit.map(|p| p.parse()).transpose()?,
-    )?;
+    let network = request.network.clone();
+    let intent = parse_deposit(request)?;
+    let relayer = deposit_relayer(state, network.as_deref(), &intent).await?;
     deposit::verify(relayer, state.deposit_guard().limits(), &intent, now_secs()).await
 }
 
@@ -110,15 +105,9 @@ async fn run_deposit(
     request: DepositRequest,
 ) -> Result<DepositResponse, DepositError> {
     state.deposit_guard().check_global()?;
-    let relayer = state.relayer_for(request.network.as_deref())?;
-    let intent = DepositIntent::parse(
-        &request.asset,
-        &request.amount,
-        request.asset_transfer_method.as_deref(),
-        request.authorization,
-        request.permit2_authorization,
-        request.eip2612_permit.map(|p| p.parse()).transpose()?,
-    )?;
+    let network = request.network.clone();
+    let intent = parse_deposit(request)?;
+    let relayer = deposit_relayer(state, network.as_deref(), &intent).await?;
 
     let tx_hash = deposit::submit(relayer, state.deposit_guard(), &intent, now_secs()).await?;
     Ok(DepositResponse::success(
@@ -126,6 +115,36 @@ async fn run_deposit(
         relayer.network(),
         &intent,
     ))
+}
+
+fn parse_deposit(request: DepositRequest) -> Result<DepositIntent, DepositError> {
+    DepositIntent::parse(
+        &request.asset,
+        &request.amount,
+        request.asset_transfer_method.as_deref(),
+        request.authorization,
+        request.permit2_authorization,
+        request.eip2612_permit.map(|p| p.parse()).transpose()?,
+    )
+}
+
+async fn deposit_relayer<'a>(
+    state: &'a SharedState,
+    network: Option<&str>,
+    intent: &DepositIntent,
+) -> Result<&'a Relayer, DepositError> {
+    let (relayer, acceptance) = state.route_asset(network, intent.asset).await?;
+    if acceptance == Acceptance::NotAccepted {
+        let networks = match network {
+            Some(_) => relayer.network().to_string(),
+            None => state.relayer_networks().join(" or "),
+        };
+        return Err(DepositError::UnsupportedAsset {
+            asset: intent.asset,
+            networks,
+        });
+    }
+    Ok(relayer)
 }
 
 /// Preflight for [`withdraw_handler`], with the same guarantee: every check, no broadcast.
@@ -147,8 +166,11 @@ async fn run_withdraw_verify(
     request: WithdrawRequest,
 ) -> Result<(), WithdrawError> {
     state.withdraw_guard().check_global()?;
-    let relayer = state.relayer_for(request.network.as_deref())?;
+    let network = request.network.clone();
     let intent = request.parse()?;
+    let (relayer, _) = state
+        .route_asset(network.as_deref(), intent.asset())
+        .await?;
     withdraw::verify(
         relayer,
         state.withdraw_guard().limits(),
@@ -190,8 +212,11 @@ async fn run_withdraw(
     request: WithdrawRequest,
 ) -> Result<(WithdrawResponse, &'static str), WithdrawError> {
     state.withdraw_guard().check_global()?;
-    let relayer = state.relayer_for(request.network.as_deref())?;
+    let network = request.network.clone();
     let intent: WithdrawIntent = request.parse()?;
+    let (relayer, _) = state
+        .route_asset(network.as_deref(), intent.asset())
+        .await?;
 
     let tx_hash = withdraw::submit(relayer, state.withdraw_guard(), &intent, now_secs()).await?;
     Ok((

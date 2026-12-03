@@ -10,6 +10,7 @@ mod limits;
 mod relayer;
 mod server;
 mod telemetry;
+mod tokens;
 mod verifier;
 mod withdraw;
 
@@ -26,6 +27,7 @@ use crate::issuer::{GuaranteeIssuer, LiveGuaranteeIssuer};
 use crate::limits::SponsorGuard;
 use crate::relayer::Relayer;
 use crate::server::state::{AppState, FourMicaHandler, SponsorGuards};
+use crate::tokens::AcceptedTokens;
 use crate::verifier::{ReceiptValidator, ReceiptVerifier};
 use tracing::{info, warn};
 
@@ -41,6 +43,7 @@ async fn main() -> anyhow::Result<()> {
     let mut four_mica_handlers = Vec::new();
     let mut relayers: Vec<Relayer> = Vec::new();
     let mut clearing_actions: Vec<(String, Arc<ClearingActions>)> = Vec::new();
+    let mut accepted_tokens: Vec<(String, Arc<AcceptedTokens>)> = Vec::new();
     for network in service_cfg.networks.iter() {
         let auth_cfg = &network.auth;
         let auth_session = Some(Arc::new(
@@ -83,6 +86,11 @@ async fn main() -> anyhow::Result<()> {
             relayers.push(relayer);
         }
 
+        accepted_tokens.push((
+            network.id.clone(),
+            Arc::new(AcceptedTokens::new(&network.core_api_base_url)),
+        ));
+
         clearing_actions.push((
             network.id.clone(),
             Arc::new(ClearingActions::new(
@@ -123,7 +131,8 @@ async fn main() -> anyhow::Result<()> {
             claim: claim_guard,
             pay: pay_guard,
         },
-    );
+    )
+    .with_accepted_tokens(accepted_tokens);
 
     server::run(service_cfg, state).await
 }

@@ -329,10 +329,7 @@ async fn verify_pay_eip3009(
 
     // The digest binds the ClearingHouse as receiver and the committed amount — the terms core
     // proved, not anything the caller sent. A signature over different terms simply mismatches.
-    let domain_separator = relayer
-        .token_domain_separator(terms.asset)
-        .await
-        .map_err(|err| PayError::Chain(anyhow::Error::msg(err.to_string())))?;
+    let domain_separator = relayer.token_domain_separator(terms.asset).await?;
     let digest = receive_authorization_digest(
         domain_separator,
         auth.from,
