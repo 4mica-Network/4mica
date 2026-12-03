@@ -118,6 +118,11 @@ const membershipError = (
         message: "Only an owner can grant, change or remove the owner role.",
         permission: "org.transfer",
       });
+    case "member_suspended":
+      return reply.code(409).send({
+        error: "member_suspended",
+        message: "Reactivate this member before making them the owner.",
+      });
     case "owner_custom_role":
       return reply.code(409).send({
         error: "owner_custom_role",

@@ -291,12 +291,16 @@ export const listMembers = async (orgId: string): Promise<Member[]> => {
   return rows.map(toMember);
 };
 
-const lockOwners = async (tx: Tx, orgId: string): Promise<number> => {
-  const rows = await tx.$queryRaw<{ id: string }[]>`
-    SELECT "id" FROM "memberships"
+const lockOwners = async (
+  tx: Tx,
+  orgId: string,
+): Promise<(userId: string) => number> => {
+  const rows = await tx.$queryRaw<{ user_id: string; active: boolean }[]>`
+    SELECT "user_id", "suspended_at" IS NULL AS "active" FROM "memberships"
     WHERE "organization_id" = ${orgId} AND "role" = 'OWNER'
     FOR UPDATE`;
-  return rows.length;
+  return (userId) =>
+    rows.filter((row) => row.active && row.user_id !== userId).length;
 };
 
 const findMember = (tx: Tx, orgId: string, userId: string) =>
@@ -319,7 +323,12 @@ export type MembershipChange =
   | { ok: true; member: Member | null }
   | {
       ok: false;
-      reason: "not_found" | "last_owner" | "owner_only" | "owner_custom_role";
+      reason:
+        | "not_found"
+        | "last_owner"
+        | "owner_only"
+        | "owner_custom_role"
+        | "member_suspended";
     };
 
 export const changeMemberRole = (
@@ -330,7 +339,7 @@ export const changeMemberRole = (
   meta: AuditFields,
 ): Promise<MembershipChange> =>
   prisma.$transaction(async (tx) => {
-    const owners = await lockOwners(tx, orgId);
+    const otherActiveOwners = await lockOwners(tx, orgId);
     const current = await findMember(tx, orgId, targetUserId);
     if (!current) {
       return { ok: false, reason: "not_found" };
@@ -341,7 +350,11 @@ export const changeMemberRole = (
     ) {
       return { ok: false, reason: "owner_only" };
     }
-    if (current.role === "OWNER" && role !== "OWNER" && owners <= 1) {
+    if (
+      current.role === "OWNER" &&
+      role !== "OWNER" &&
+      otherActiveOwners(targetUserId) === 0
+    ) {
       return { ok: false, reason: "last_owner" };
     }
     if (current.role === role && !current.customRole) {
@@ -424,7 +437,7 @@ export const removeMember = (
   meta: AuditFields & { action: "member.removed" | "member.left" },
 ): Promise<MembershipChange> =>
   prisma.$transaction(async (tx) => {
-    const owners = await lockOwners(tx, orgId);
+    const otherActiveOwners = await lockOwners(tx, orgId);
     const current = await findMember(tx, orgId, targetUserId);
     if (!current) {
       return { ok: false, reason: "not_found" };
@@ -436,7 +449,7 @@ export const removeMember = (
     ) {
       return { ok: false, reason: "owner_only" };
     }
-    if (current.role === "OWNER" && owners <= 1) {
+    if (current.role === "OWNER" && otherActiveOwners(targetUserId) === 0) {
       return { ok: false, reason: "last_owner" };
     }
 
@@ -468,9 +481,16 @@ export const transferOwnership = (
 ): Promise<MembershipChange> =>
   prisma.$transaction(async (tx) => {
     await lockOwners(tx, orgId);
+    const from = await findMember(tx, orgId, fromUserId);
+    if (!from || from.role !== "OWNER" || from.suspendedAt) {
+      return { ok: false, reason: "owner_only" };
+    }
     const target = await findMember(tx, orgId, toUserId);
     if (!target || toUserId === fromUserId) {
       return { ok: false, reason: "not_found" };
+    }
+    if (target.suspendedAt) {
+      return { ok: false, reason: "member_suspended" };
     }
 
     await tx.membership.update({

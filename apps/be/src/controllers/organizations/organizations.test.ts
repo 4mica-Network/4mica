@@ -123,6 +123,18 @@ const orgRow = (over: Record<string, unknown> = {}) => ({
   ...over,
 });
 
+const ownerTransferringTo = (target: Record<string, unknown>) =>
+  db.membership.findUnique.mockImplementation(
+    async ({
+      where,
+    }: {
+      where: { organizationId_userId: { userId: string } };
+    }) =>
+      where.organizationId_userId.userId === USER_ID
+        ? memberRow(USER_ID, "OWNER")
+        : target,
+  );
+
 const memberRow = (userId: string, role: string) => ({
   role,
   createdAt: new Date("2026-11-01T00:00:00Z"),
@@ -528,7 +540,7 @@ describe("organization routes", () => {
         { userId: USER_ID },
         { userId: OTHER_USER_ID },
       ]);
-      db.$queryRaw.mockResolvedValue([{ id: "m1" }]);
+      db.$queryRaw.mockResolvedValue([{ user_id: USER_ID, active: true }]);
       db.membership.findUnique.mockResolvedValue(memberRow(USER_ID, "OWNER"));
       const instance = await app();
 
@@ -552,7 +564,10 @@ describe("organization routes", () => {
         { userId: USER_ID },
         { userId: OTHER_USER_ID },
       ]);
-      db.$queryRaw.mockResolvedValue([{ id: "m1" }, { id: "m2" }]);
+      db.$queryRaw.mockResolvedValue([
+        { user_id: USER_ID, active: true },
+        { user_id: OTHER_USER_ID, active: true },
+      ]);
       db.membership.findUnique.mockResolvedValue(memberRow(USER_ID, "OWNER"));
       db.auditLog.create.mockResolvedValue({ id: "a" });
       const instance = await app();
@@ -638,7 +653,7 @@ describe("organization routes", () => {
 
     it("forbids an admin from making someone an owner", async () => {
       actInTeam("ADMIN");
-      db.$queryRaw.mockResolvedValue([{ id: "m1" }]);
+      db.$queryRaw.mockResolvedValue([{ user_id: USER_ID, active: true }]);
       db.membership.findUnique.mockResolvedValue(
         memberRow(OTHER_USER_ID, "DEVELOPER"),
       );
@@ -659,7 +674,10 @@ describe("organization routes", () => {
 
     it("forbids an admin from removing an owner", async () => {
       actInTeam("ADMIN");
-      db.$queryRaw.mockResolvedValue([{ id: "m1" }, { id: "m2" }]);
+      db.$queryRaw.mockResolvedValue([
+        { user_id: USER_ID, active: true },
+        { user_id: OTHER_USER_ID, active: true },
+      ]);
       db.membership.findUnique.mockResolvedValue(
         memberRow(OTHER_USER_ID, "OWNER"),
       );
@@ -679,7 +697,7 @@ describe("organization routes", () => {
 
     it("will not demote the last owner", async () => {
       actInTeam("OWNER");
-      db.$queryRaw.mockResolvedValue([{ id: "m1" }]);
+      db.$queryRaw.mockResolvedValue([{ user_id: USER_ID, active: true }]);
       db.membership.findUnique.mockResolvedValue(memberRow(USER_ID, "OWNER"));
       const instance = await app();
 
@@ -698,7 +716,7 @@ describe("organization routes", () => {
 
     it("changes a role, locking the owners first, and audits it", async () => {
       actInTeam("OWNER");
-      db.$queryRaw.mockResolvedValue([{ id: "m1" }]);
+      db.$queryRaw.mockResolvedValue([{ user_id: USER_ID, active: true }]);
       db.membership.findUnique.mockResolvedValue(
         memberRow(OTHER_USER_ID, "DEVELOPER"),
       );
@@ -741,7 +759,9 @@ describe("organization routes", () => {
         memberRow(OTHER_USER_ID, "DEVELOPER"),
       );
       const tx = failAuditInTransaction(db, {
-        $queryRaw: vi.fn().mockResolvedValue([{ id: "m1" }]),
+        $queryRaw: vi
+          .fn()
+          .mockResolvedValue([{ user_id: USER_ID, active: true }]),
         membership: {
           findUnique: vi
             .fn()
@@ -771,7 +791,7 @@ describe("organization routes", () => {
 
     it("removes a member and keeps the organization's resources", async () => {
       actInTeam("ADMIN");
-      db.$queryRaw.mockResolvedValue([{ id: "m1" }]);
+      db.$queryRaw.mockResolvedValue([{ user_id: USER_ID, active: true }]);
       db.membership.findUnique.mockResolvedValue(
         memberRow(OTHER_USER_ID, "DEVELOPER"),
       );
@@ -792,10 +812,8 @@ describe("organization routes", () => {
 
     it("transfers ownership and steps the old owner down to admin", async () => {
       actInTeam("OWNER");
-      db.$queryRaw.mockResolvedValue([{ id: "m1" }]);
-      db.membership.findUnique.mockResolvedValue(
-        memberRow(OTHER_USER_ID, "ADMIN"),
-      );
+      db.$queryRaw.mockResolvedValue([{ user_id: USER_ID, active: true }]);
+      ownerTransferringTo(memberRow(OTHER_USER_ID, "ADMIN"));
       const instance = await app();
 
       const res = await instance.inject({
@@ -1235,7 +1253,7 @@ describe("organization routes", () => {
 
     it("lets an admin make someone finance", async () => {
       actInTeam("ADMIN");
-      db.$queryRaw.mockResolvedValue([{ id: "m1" }]);
+      db.$queryRaw.mockResolvedValue([{ user_id: USER_ID, active: true }]);
       db.membership.findUnique.mockResolvedValue(
         memberRow(OTHER_USER_ID, "DEVELOPER"),
       );
@@ -1277,7 +1295,7 @@ describe("organization routes", () => {
 
     beforeEach(() => {
       actInTeam("OWNER");
-      db.$queryRaw.mockResolvedValue([{ id: "m1" }]);
+      db.$queryRaw.mockResolvedValue([{ user_id: USER_ID, active: true }]);
       db.membership.findUnique.mockResolvedValue(
         memberRow(OTHER_USER_ID, "DEVELOPER"),
       );
@@ -1339,7 +1357,82 @@ describe("organization routes", () => {
       await instance.close();
     });
 
+    it("refuses to let an owner leave when every other owner is suspended", async () => {
+      actInTeam("OWNER");
+      db.membership.findMany.mockResolvedValue([
+        { userId: USER_ID },
+        { userId: OTHER_USER_ID },
+      ]);
+      db.$queryRaw.mockResolvedValue([
+        { user_id: USER_ID, active: true },
+        { user_id: OTHER_USER_ID, active: false },
+      ]);
+      db.membership.findUnique.mockResolvedValue(memberRow(USER_ID, "OWNER"));
+      const instance = await app();
+
+      const res = await instance.inject({
+        method: "POST",
+        url: "/me/organization/leave",
+        headers: TEAM,
+      });
+
+      expect(res.statusCode).toBe(409);
+      expect(res.json().error).toBe("last_owner");
+      expect(db.membership.delete).not.toHaveBeenCalled();
+
+      await instance.close();
+    });
+
+    it("refuses to transfer ownership to a suspended member", async () => {
+      actInTeam("OWNER");
+      db.$queryRaw.mockResolvedValue([{ user_id: USER_ID, active: true }]);
+      ownerTransferringTo({
+        ...memberRow(OTHER_USER_ID, "ADMIN"),
+        suspendedAt: new Date(),
+      });
+      const instance = await app();
+
+      const res = await instance.inject({
+        method: "POST",
+        url: "/me/organization/transfer",
+        headers: TEAM,
+        payload: { userId: OTHER_USER_ID },
+      });
+
+      expect(res.statusCode).toBe(409);
+      expect(res.json().error).toBe("member_suspended");
+      expect(db.membership.update).not.toHaveBeenCalled();
+
+      await instance.close();
+    });
+
+    it("refuses a transfer from an owner demoted after the request was authorized", async () => {
+      actInTeam("OWNER");
+      db.$queryRaw.mockResolvedValue([]);
+      db.membership.findUnique.mockImplementation(
+        async ({
+          where,
+        }: {
+          where: { organizationId_userId: { userId: string } };
+        }) => memberRow(where.organizationId_userId.userId, "ADMIN"),
+      );
+      const instance = await app();
+
+      const res = await instance.inject({
+        method: "POST",
+        url: "/me/organization/transfer",
+        headers: TEAM,
+        payload: { userId: OTHER_USER_ID },
+      });
+
+      expect(res.statusCode).toBe(403);
+      expect(db.membership.update).not.toHaveBeenCalled();
+
+      await instance.close();
+    });
+
     it("transfers ownership without asking for approval", async () => {
+      ownerTransferringTo(memberRow(OTHER_USER_ID, "ADMIN"));
       const instance = await app();
 
       const res = await instance.inject({
