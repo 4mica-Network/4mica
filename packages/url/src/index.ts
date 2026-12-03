@@ -572,9 +572,11 @@ const buildLinks = ({ base, appBase, root }: Bases) => {
     status: "https://status.4mica.io",
     facilitator: "https://testnet.payment.4mica.io",
     facilitatorSettle: "https://testnet.payment.4mica.io/settle",
+    facilitatorMainnet: "https://payment.4mica.io",
     api: {
       base: "https://base.api.4mica.io/",
       baseSepolia: "https://base.sepolia.api.4mica.io/",
+      ethereumSepolia: "https://ethereum.sepolia.api.4mica.io/",
     },
     explorer: {
       baseSepolia: "https://sepolia.basescan.org",
