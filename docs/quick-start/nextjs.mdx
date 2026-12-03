@@ -6,8 +6,9 @@ description: "Use 4Mica with a NextJS app running on Node."
 Use NextJS with 4Mica when your app needs paid API routes, paid server actions, or server-side calls to paid APIs. For route protection, run NextJS behind a Node server entry and mount the 4Mica Express middleware before the Next handler.
 
 <Warning>
-  This integration is not stable yet. For now, use the
-  [NodeJS quick start](/quick-start/nodejs) for the supported implementation.
+  This integration is not stable yet. There is no native 4Mica middleware for
+  this framework: the page mounts the Express middleware beside it. For the
+  supported implementation, use the [Express quick start](/quick-start/express).
 </Warning>
 
 ## Prerequisites

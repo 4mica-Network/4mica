@@ -3,7 +3,7 @@ title: "Make Paid Requests Automatically"
 description: "Use client wrappers to turn HTTP 402 responses into automatic paid retries."
 ---
 
-The best experience is simple for the agent and controlled for the operator. Your code calls a protected resource normally, `client.fetch` handles the paid retry, and spend limits decide whether the payment is signed.
+The best experience is simple for the agent and controlled for the person running it. Your code calls a protected resource normally, `client.fetch` handles the paid retry, and spend limits decide whether the payment is signed.
 
 Automatic payment does not mean unlimited payment. Treat `client.fetch` as the transport layer and your limits and policy as the guardrail.
 
@@ -55,7 +55,7 @@ try {
 }
 ```
 
-After the first paid retry succeeds, check the corresponding wallet activity in [4mica dashboard](https://app.4mica.io).
+After the first paid retry succeeds, the payment appears on the Payments page of the [4Mica dashboard](https://app.4mica.io) if the wallet is linked there.
 
 ## Spend limits
 
@@ -63,7 +63,7 @@ Set limits once, in `FourMica.connect({ spend })`. Amounts are written like depo
 
 | Option | Default | Meaning |
 | --- | --- | --- |
-| `perPayment` | `"1 USDC"` | Most one payment may cost, per asset. A string, or an array for several assets: `["1 USDC", "0.0005 ETH"]`. |
+| `perPayment` | `"1 USDC"` | Most one payment may cost, per asset. A string, or an array for several assets: `["1 USDC", "1 USDT"]`. |
 | `total` | No limit | Most the whole session may pay, per asset. Same format as `perPayment`. |
 | `payTo` | Any address | Only pay these seller addresses. |
 

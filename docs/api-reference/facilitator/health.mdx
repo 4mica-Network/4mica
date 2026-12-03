@@ -1,16 +1,28 @@
 ---
 title: "Health check"
-description: "Check whether the 4Mica facilitator is available."
+description: "Check whether the 4Mica facilitator is running and able to sponsor gas."
 ---
 
 `GET /health`
 
-Use this endpoint for liveness probes and basic service monitoring.
+The endpoint always answers `200`. Read `status`: it is `degraded` when a gas relayer is at or below its balance floor, when a relayer's balance cannot be read, or when a configured network did not load.
 
 ## Responses
 
 <ResponseField name="status" type="string" required>
-  Returns `ok` when the facilitator is available.
+  `ok` or `degraded`.
+</ResponseField>
+<ResponseField name="relayers" type="array">
+  One entry per network the facilitator sponsors gas on. Omitted when there are none.
+</ResponseField>
+<ResponseField name="relayers[].network" type="string">
+  CAIP-2 network ID.
+</ResponseField>
+<ResponseField name="relayers[].belowFloor" type="boolean">
+  `true` when the relayer's balance is at or below its configured floor, or could not be read. Sponsored actions on that network may fail.
+</ResponseField>
+<ResponseField name="unavailableNetworks" type="array">
+  Configured networks that did not load. The facilitator retries them in the background. Omitted when every network loaded.
 </ResponseField>
 
 <RequestExample>
@@ -44,10 +56,22 @@ func main() {
 
 <ResponseExample>
 ```json 200 OK
-{ "status": "ok" }
+{
+  "status": "ok",
+  "relayers": [
+    { "network": "eip155:84532", "belowFloor": false },
+    { "network": "eip155:11155111", "belowFloor": false }
+  ]
+}
 ```
-```json 503 Service Unavailable
-{ "error": "Facilitator is unavailable" }
+```json 200 Degraded
+{
+  "status": "degraded",
+  "relayers": [
+    { "network": "eip155:84532", "belowFloor": false }
+  ],
+  "unavailableNetworks": ["eip155:11155111"]
+}
 ```
 </ResponseExample>
 
@@ -55,5 +79,6 @@ func main() {
 
 | Code | Description |
 | --- | --- |
-| `200` | The facilitator is available. |
-| `503` | The facilitator or a required dependency is unavailable. |
+| `200` | The facilitator is running. Check `status`. |
+
+A monitor that only checks the HTTP status sees a degraded facilitator as healthy. Alert on `status`.

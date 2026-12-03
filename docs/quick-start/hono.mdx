@@ -6,8 +6,9 @@ description: "Use 4Mica with a Hono service."
 Use Hono for lightweight services and keep 4Mica payment handling in the Node layer that owns your paid route. The stable 4Mica server integration is Express middleware, so mount it beside your Hono app when the paid route needs automatic verify and settle behavior.
 
 <Warning>
-  This integration is not stable yet. For now, use the
-  [NodeJS quick start](/quick-start/nodejs) for the supported implementation.
+  This integration is not stable yet. There is no native 4Mica middleware for
+  this framework: the page mounts the Express middleware beside it. For the
+  supported implementation, use the [Express quick start](/quick-start/express).
 </Warning>
 
 ## Prerequisites

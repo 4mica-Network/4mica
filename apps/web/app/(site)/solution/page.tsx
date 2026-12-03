@@ -27,14 +27,14 @@ const SOLUTION_FEATURES = [
     desc: "One yield-generating deposit backs thousands of instant micro-payments.",
   },
   {
-    title: "Configurable SLAs",
+    title: "Conditional payments",
     icon: "ri-settings-3-line",
-    desc: "Configurable TTLs and SLAs, for full flexibility.",
+    desc: "A validated guarantee pays only if the validator you name approves before its deadline.",
   },
   {
-    title: "Trustless settlement",
+    title: "Enforced settlement",
     icon: "ri-shield-check-line",
-    desc: "Settlement automatically enforced on the parent chain — no value leakage.",
+    desc: "Net positions settle through the ClearingHouse contract on Base, and a missed payment is taken from the debtor's collateral.",
   },
   {
     title: "Flexible integration",
@@ -65,27 +65,27 @@ const ARCHITECTURE_STEPS = [
     desc: "Collateral-backed payment guarantees.",
   },
   {
-    title: "Settlement on L1",
+    title: "Settlement on Base",
     icon: "ri-shield-check-line",
-    desc: "Secure and trustless by design.",
+    desc: "One net payment per cycle, enforced on-chain.",
   },
 ];
 
 const CONFIG_CARDS = [
   {
-    title: "Configurable TTL",
+    title: "Validation deadlines",
     icon: "ri-time-line",
-    desc: "Time-to-live settings.",
+    desc: "A validated guarantee is cancelled if no approval arrives in time.",
   },
   {
-    title: "Collateral ratio",
+    title: "Full backing",
     icon: "ri-percent-line",
-    desc: "Built-in risk management.",
+    desc: "Core accepts a guarantee only when it is backed in full.",
   },
   {
-    title: "Configurable SLA",
+    title: "Spend limits",
     icon: "ri-shield-line",
-    desc: "Tunable service agreements.",
+    desc: "Cap each payment, the running total, and the sellers an agent pays.",
   },
 ];
 
@@ -104,8 +104,9 @@ export default function SolutionPage() {
             </h1>
             <p className="section-lead mx-auto max-w-2xl">
               4Mica is the payment clearing and settlement infrastructure behind
-              x402: agents and APIs pay on credit, any x402 facilitator can
-              verify the request, and balances settle net in stablecoins.
+              x402: agents and APIs pay on credit, a facilitator that registers
+              the 4mica-credit scheme verifies the request, and balances settle
+              net in stablecoins.
             </p>
           </div>
 
@@ -176,7 +177,7 @@ export default function SolutionPage() {
                     </li>
                     <li className="flex items-start gap-3">
                       <span className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-overlay/40" />
-                      Gas fees are 8× higher than the service cost.
+                      Gas fees are more than 7× the service cost.
                     </li>
                     <li className="flex items-start gap-3">
                       <span className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-overlay/40" />

@@ -1,0 +1,170 @@
+---
+title: "Sponsor a net credit claim"
+description: "Claim a settlement cycle's net credit from the ClearingHouse with the facilitator paying gas."
+---
+
+`POST /clearing/claim`
+
+A net creditor claims its net credit from the `ClearingHouse` once the cycle's debtors have paid, or once unpaid debits have been taken from collateral. This endpoint submits `claimNetCreditFor` and pays the gas. The request carries no signature: the payout goes to `creditor` for the amount the committed Merkle leaf fixes, so the caller can only choose which claim is submitted.
+
+Send `cycleId` to claim one cycle. Leave it out and the facilitator claims every open credit the creditor has, up to 20 cycles in one call.
+
+`POST /clearing/claim/verify` takes the same body with `cycleId` required, runs every check without broadcasting, and answers with the [`/verify` response shape](/api-reference/facilitator/verify#responses).
+
+## Request body
+
+<ParamField path="network" type="string">
+  CAIP-2 network ID. When omitted, the facilitator uses the first network it serves whose core knows the cycle or holds an open credit. Send it.
+</ParamField>
+<ParamField path="creditor" type="string" required>
+  The address that is owed.
+</ParamField>
+<ParamField path="cycleId" type="string">
+  The cycle's text ID: `cycle_id_text` from [`GET /core/participants/{participant}/positions`](/api-reference/operator/positions). Omit to claim every open credit.
+</ParamField>
+
+## Responses
+
+Every request the facilitator can parse returns `200`. Read `success`.
+
+<ResponseField name="success" type="boolean" required>
+  For a call without `cycleId`, `true` means the sweep ran. Read each entry of `claims` for its own outcome.
+</ResponseField>
+<ResponseField name="transaction" type="string">
+  Single claim only. Transaction hash.
+</ResponseField>
+<ResponseField name="network" type="string" />
+<ResponseField name="creditor" type="string" />
+<ResponseField name="cycleId" type="string">
+  Single claim only. The cycle's on-chain ID, 32 bytes as hex.
+</ResponseField>
+<ResponseField name="amount" type="string">
+  Single claim only. The committed net credit, in base units. In a cycle marked as a shortfall the on-chain payout can be a pro rata share of this.
+</ResponseField>
+<ResponseField name="claims" type="array">
+  Sweep only. One entry per open credit.
+</ResponseField>
+<ResponseField name="claims[].cycleId" type="string" />
+<ResponseField name="claims[].cycleIdText" type="string" />
+<ResponseField name="claims[].outcome" type="string">
+  `claimed`, `already_claimed`, `cycle_finalized`, `not_claimable_yet`, or a reason code from the table below.
+</ResponseField>
+<ResponseField name="claims[].transaction" type="string" />
+<ResponseField name="claims[].amount" type="string">
+  Present when `outcome` is `claimed`.
+</ResponseField>
+<ResponseField name="claims[].retryable" type="boolean">
+  Present when the cycle was not claimed.
+</ResponseField>
+<ResponseField name="claims[].message" type="string">
+  Present when the cycle was not claimed.
+</ResponseField>
+<ResponseField name="errorReason" type="string">
+  A machine-readable reason code. Present on failure.
+</ResponseField>
+<ResponseField name="errorMessage" type="string" />
+<ResponseField name="extra.retryable" type="boolean">
+  Whether repeating the same request later may succeed. Present on failure.
+</ResponseField>
+
+<RequestExample>
+```bash cURL
+curl -X POST "https://testnet.payment.4mica.io/clearing/claim" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "network": "eip155:84532",
+    "creditor": "0x2222222222222222222222222222222222222222",
+    "cycleId": "0xba50cd2a20f6da35d788639e581bca8d0b5d4d5f:1796256000"
+  }'
+```
+```bash Every open credit
+curl -X POST "https://testnet.payment.4mica.io/clearing/claim" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "network": "eip155:84532",
+    "creditor": "0x2222222222222222222222222222222222222222"
+  }'
+```
+```javascript title="Fetch"
+const response = await fetch("https://testnet.payment.4mica.io/clearing/claim", {
+  method: "POST",
+  headers: { "Content-Type": "application/json" },
+  body: JSON.stringify({ network: "eip155:84532", creditor, cycleId }),
+});
+console.log(await response.json());
+```
+```python Python
+import requests
+body = {"network": "eip155:84532", "creditor": creditor, "cycleId": cycle_id}
+print(requests.post("https://testnet.payment.4mica.io/clearing/claim", json=body).json())
+```
+</RequestExample>
+
+<ResponseExample>
+```json 200 Claimed
+{
+  "success": true,
+  "transaction": "0x9999999999999999999999999999999999999999999999999999999999999999",
+  "network": "eip155:84532",
+  "creditor": "0x2222222222222222222222222222222222222222",
+  "cycleId": "0x4444444444444444444444444444444444444444444444444444444444444444",
+  "amount": "370000"
+}
+```
+```json 200 Sweep
+{
+  "success": true,
+  "network": "eip155:84532",
+  "creditor": "0x2222222222222222222222222222222222222222",
+  "claims": [
+    {
+      "cycleId": "0x4444444444444444444444444444444444444444444444444444444444444444",
+      "cycleIdText": "0xba50cd2a20f6da35d788639e581bca8d0b5d4d5f:1796256000",
+      "outcome": "claimed",
+      "transaction": "0x9999999999999999999999999999999999999999999999999999999999999999",
+      "amount": "370000"
+    },
+    {
+      "cycleId": "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "cycleIdText": "0xba50cd2a20f6da35d788639e581bca8d0b5d4d5f:1796342400",
+      "outcome": "not_claimable_yet",
+      "retryable": true,
+      "message": "claim would revert: cycle is funded to 0 of the 370000 required; it becomes claimable once debtors pay"
+    }
+  ]
+}
+```
+```json 200 Refused
+{
+  "success": false,
+  "errorReason": "chain_unavailable",
+  "errorMessage": "the chain could not be reached; retry shortly",
+  "extra": { "retryable": true }
+}
+```
+</ResponseExample>
+
+## Reason codes
+
+| `errorReason` | Meaning |
+| --- | --- |
+| `invalid_payload` | The body is malformed. |
+| `clearing_action_unavailable` | Core served no net credit for this address in this cycle: the cycle is unknown, not yet committed, or the address is owed nothing in it. |
+| `clearing_action_mismatch` | Core answered with a debit, not a credit. |
+| `simulation_reverted` | The claim would revert: it was already claimed, the cycle is finalized, or the cycle's payments are not final yet. |
+| `sponsorship_unavailable` | The facilitator does not sponsor gas on this network. |
+| `relayer_underfunded` | The relayer cannot pay for gas right now. |
+| `gas_ceiling_exceeded` | The claim needs more gas than the facilitator sponsors. |
+| `rate_limited` | Too many requests. Retry shortly. |
+| `duplicate_in_flight` | The same claim is already being submitted. |
+| `chain_unavailable` | The chain could not be reached. |
+| `broadcast_failed` | The transaction could not be broadcast. |
+| `settlement_pending` | The transaction was broadcast but its receipt could not be read. `transaction` carries the hash. |
+| `invalid_transaction_state` | The transaction was mined and reverted. |
+
+## Status codes
+
+| Code | Description |
+| --- | --- |
+| `200` | The facilitator processed the request. Check `success`. |
+| `400`, `415`, `422` | The body is not JSON the endpoint can parse. The response is plain text. |

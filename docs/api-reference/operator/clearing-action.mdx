@@ -1,0 +1,123 @@
+---
+title: "Get a clearing action"
+description: "Read the ClearingHouse call and Merkle proof that pay a net debit or claim a net credit."
+---
+
+`GET /core/cycles/{cycle_id}/participants/{participant}/clearing-action`
+
+When core commits a netted cycle, it publishes a Merkle root of every participant's net position on the `ClearingHouse`. To pay a net debit or claim a net credit, the caller proves the participant's position against that root. This endpoint returns the contract, function, amount, and proof for the call. The SDKs and the facilitator's sponsored endpoints use it for you.
+
+## Authorization
+
+<ParamField path="Authorization" type="string" required post={["header"]}>
+  `Bearer <access_token>`. The token needs the scope `payment:read`. A `claim_net_credit` action is served to any such caller, because the claim always pays the creditor. A `pay_net_debit` action is served only to the participant, or to the `admin` or `facilitator` role.
+</ParamField>
+
+## Path parameters
+
+<ParamField path="cycle_id" type="string" required post={["path"]}>
+  Core's text ID for the cycle (`cycle_id_text`), not the on-chain ID. Read it from [positions](/api-reference/operator/positions).
+</ParamField>
+<ParamField path="participant" type="string" required post={["path"]} />
+
+## Query parameters
+
+<ParamField path="action" type="string" required post={["query", "pay_net_debit|claim_net_credit"]} />
+
+## Responses
+
+<ResponseField name="contract_address" type="string" required>
+  The `ClearingHouse` address.
+</ResponseField>
+<ResponseField name="function_name" type="string" required>
+  `payNetDebit` or `claimNetCreditFor`.
+</ResponseField>
+<ResponseField name="action" type="string" required />
+<ResponseField name="cycle_id" type="string" required>
+  On-chain cycle ID, the value the contract call takes.
+</ResponseField>
+<ResponseField name="cycle_id_text" type="string" required />
+<ResponseField name="asset_address" type="string" required />
+<ResponseField name="participant" type="string" required />
+<ResponseField name="amount" type="string" required>
+  The amount argument, in base units as a decimal string.
+</ResponseField>
+<ResponseField name="payable_value" type="string" required>
+  Native value to attach to the transaction. Non-zero only when a debtor pays a native ETH debit.
+</ResponseField>
+<ResponseField name="proof" type="string[]" required>
+  Merkle proof of the participant's position.
+</ResponseField>
+
+<RequestExample>
+```bash cURL
+curl "https://base.sepolia.api.4mica.io/core/cycles/0xba50cd2a20f6da35d788639e581bca8d0b5d4d5f:1796256000/participants/0x1111111111111111111111111111111111111111/clearing-action?action=pay_net_debit" \
+  -H "Authorization: Bearer $ACCESS_TOKEN"
+```
+```javascript title="Fetch"
+const response = await fetch("https://base.sepolia.api.4mica.io/core/cycles/0xba50cd2a20f6da35d788639e581bca8d0b5d4d5f:1796256000/participants/0x1111111111111111111111111111111111111111/clearing-action?action=pay_net_debit", {
+  headers: { Authorization: `Bearer ${process.env.ACCESS_TOKEN}` },
+});
+console.log(await response.json());
+```
+```python Python
+import os
+import requests
+url = "https://base.sepolia.api.4mica.io/core/cycles/0xba50cd2a20f6da35d788639e581bca8d0b5d4d5f:1796256000/participants/0x1111111111111111111111111111111111111111/clearing-action?action=pay_net_debit"
+print(requests.get(url, headers={"Authorization": f"Bearer {os.environ['ACCESS_TOKEN']}"}).json())
+```
+</RequestExample>
+
+<ResponseExample>
+```json 200 OK
+{
+  "contract_address": "0x6666666666666666666666666666666666666666",
+  "function_name": "payNetDebit",
+  "action": "pay_net_debit",
+  "cycle_id": "0x4444444444444444444444444444444444444444444444444444444444444444",
+  "cycle_id_text": "0xba50cd2a20f6da35d788639e581bca8d0b5d4d5f:1796256000",
+  "asset_address": "0xba50Cd2A20f6DA35D788639E581bca8d0B5d4D5f",
+  "participant": "0x1111111111111111111111111111111111111111",
+  "amount": "370000",
+  "payable_value": "0",
+  "proof": [
+    "0x7777777777777777777777777777777777777777777777777777777777777777"
+  ]
+}
+```
+```json 401 Unauthorized
+{ "error": "participant clearing action access denied" }
+```
+</ResponseExample>
+
+## Status codes
+
+| Code | Description |
+| --- | --- |
+| `200` | The action and its proof. |
+| `400` | The participant's role does not match the action, the participant has no net position, or a parameter is malformed. |
+| `401` | The bearer token is missing or invalid, lacks `payment:read`, or may not read this participant's payment action. |
+| `404` | The cycle or the participant's position in it does not exist. |
+| `500` | Core could not build the action. |
+
+## Proof only
+
+`GET /core/cycles/{cycle_id}/participants/{participant}/clearing-proof` returns the position and proof without choosing a call. It takes no query parameter and is served to the participant, or to the `admin` or `facilitator` role.
+
+```json
+{
+  "cycle_id": "0x4444444444444444444444444444444444444444444444444444444444444444",
+  "cycle_id_text": "0xba50cd2a20f6da35d788639e581bca8d0b5d4d5f:1796256000",
+  "asset_address": "0xba50Cd2A20f6DA35D788639E581bca8d0B5d4D5f",
+  "participant": "0x1111111111111111111111111111111111111111",
+  "role": "NET_DEBTOR",
+  "amount": "370000",
+  "net_debit": "370000",
+  "net_credit": "0",
+  "leaf": "0x8888888888888888888888888888888888888888888888888888888888888888",
+  "merkle_root": "0x9999999999999999999999999999999999999999999999999999999999999999",
+  "proof": [
+    "0x7777777777777777777777777777777777777777777777777777777777777777"
+  ]
+}
+```

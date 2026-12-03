@@ -72,7 +72,7 @@ export const solutions: SolutionContent[] = [
       },
       {
         title: "A scheme, not a stack",
-        desc: "Advertise 4mica-credit in /supported and call Core from your settle path. You do not need to build collateral, netting, or settlement systems.",
+        desc: "Advertise 4mica-credit in /supported and call 4Mica core from your settle path. You do not need to build collateral, netting, or settlement systems.",
         icon: "ri-puzzle-line",
       },
       {
@@ -92,12 +92,12 @@ export const solutions: SolutionContent[] = [
           },
           {
             title: "Cut on-chain writes",
-            desc: "Guarantees are netted within each clearing cycle, so settlement costs do not rise with every request.",
+            desc: "Guarantees are netted within each settlement cycle, so settlement costs do not rise with every request.",
             icon: "ri-git-merge-line",
           },
           {
             title: "Keep control of trust",
-            desc: "Core verifies each signed claim, so the facilitator does not hold payer keys or customer funds.",
+            desc: "4Mica core verifies each signed guarantee, so the facilitator does not hold payer keys or customer funds.",
             icon: "ri-lock-2-line",
           },
         ],
@@ -111,8 +111,8 @@ export const solutions: SolutionContent[] = [
             icon: "ri-user-add-line",
           },
           {
-            title: "Verified before delivery",
-            desc: "Run paid work only after the guarantee is accepted and the BLS certificate is returned.",
+            title: "Paid before delivery",
+            desc: "The response is released only after core accepts the guarantee and returns the signed receipt.",
             icon: "ri-shield-check-line",
           },
         ],
@@ -126,27 +126,27 @@ export const solutions: SolutionContent[] = [
       },
       {
         order: "02",
-        title: "Call Core during settlement",
-        desc: "Submit the signed guarantee from your settle path, validate V1 and V2 guarantees, and return the BLS certificate.",
+        title: "Call core from your settle path",
+        desc: "Submit the signed payment from your settle path, pass a route's validation requirement through when it sets one, and return the guarantee receipt.",
       },
       {
         order: "03",
         title: "Settle net positions",
-        desc: "Payable guarantees enter clearing cycles and settle as net positions on-chain instead of one transfer per request.",
+        desc: "Payable guarantees settle as net positions on-chain when their cycle closes, instead of one transfer per request.",
       },
     ],
     resources: [
       {
         title: "Facilitator concepts",
-        desc: "Learn how the facilitator connects sellers to Core and what it is responsible for.",
+        desc: "Learn how the facilitator connects sellers to 4Mica core and what it is responsible for.",
         icon: "ri-book-open-line",
         href: `${links.docs}/core-concepts/facilitator`,
       },
       {
         title: "Facilitator API reference",
-        desc: "The /supported, /verify, /settle, and /health contracts in full.",
+        desc: "Start with /supported, then /verify, /settle, and /health.",
         icon: "ri-code-box-line",
-        href: `${links.docs}/api-reference/facilitator/settle`,
+        href: `${links.docs}/api-reference/facilitator/supported`,
       },
       {
         title: "Talk to the team",
@@ -157,9 +157,9 @@ export const solutions: SolutionContent[] = [
     ],
     faqs: [
       {
-        question: "Do we have to run 4Mica Core ourselves?",
+        question: "Do we have to run 4Mica core ourselves?",
         answer:
-          "No. Your facilitator calls Core over its API to submit guarantees and receive BLS certificates. You can also point sellers at the hosted facilitator if you would rather not operate one at all.",
+          "No. Your facilitator calls core over its API to submit signed payments and receive guarantee receipts. You can also point sellers at the hosted facilitator if you would rather not operate one at all.",
       },
       {
         question: "Do our sellers or buyers have to change clients?",
@@ -169,12 +169,12 @@ export const solutions: SolutionContent[] = [
       {
         question: "Does the facilitator take custody of funds?",
         answer:
-          "No. Collateral is held by the protocol contracts and authorization comes from the payer's EIP-712 signature. A facilitator can delay or reject a request but cannot rewrite an authorization or move funds.",
+          "No. Collateral is held by the Treasury contract and authorization comes from the payer's EIP-712 signature. A facilitator can delay or reject a request but cannot rewrite an authorization or move funds.",
       },
       {
         question: "How is this different from settling each x402 request?",
         answer:
-          "Per-request settlement puts one transfer on-chain per call. With the credit scheme, requests are authorized off-chain against collateral and only the net position of a clearing cycle is committed.",
+          "Per-request settlement puts one transfer on-chain per call. With the credit scheme, requests are authorized off-chain against collateral and only each participant's net position for a cycle is committed.",
       },
     ],
   },
@@ -187,17 +187,17 @@ export const solutions: SolutionContent[] = [
     headline:
       "Charge per request without accounts, invoices, or prepaid balances.",
     intro:
-      "Protect a route with x402 middleware, set a price, and receive stablecoins when each clearing cycle settles. Buyers do not need an account, invoice, or prepaid balance.",
+      "Protect a route with x402 middleware, set a price, and receive stablecoins when each cycle settles. Buyers do not need an account, invoice, or prepaid balance.",
     seoTitle: "For API Providers | Charge Per Request with x402 | 4Mica",
     points: [
       {
         title: "Set a price per route",
-        desc: "Set a price for each endpoint and let any x402-compatible buyer pay on the first request.",
+        desc: "Set a price for each endpoint and let any buyer whose x402 client registers the 4mica-credit scheme pay on the first request.",
         icon: "ri-price-tag-3-line",
       },
       {
-        title: "Verify before doing the work",
-        desc: "Return 402 before running expensive work, and respond only after Core accepts the guarantee.",
+        title: "Paid before you respond",
+        desc: "Return 402 with your price, and release the response only after 4Mica core accepts the guarantee.",
         icon: "ri-shield-check-line",
       },
       {
@@ -237,7 +237,7 @@ export const solutions: SolutionContent[] = [
           },
           {
             title: "Audit each payment",
-            desc: "Trace every net settlement back to the guarantees and certificates that produced it.",
+            desc: "Trace every net settlement back to the guarantees and receipts that produced it.",
             icon: "ri-search-eye-line",
           },
         ],
@@ -251,8 +251,8 @@ export const solutions: SolutionContent[] = [
       },
       {
         order: "02",
-        title: "Verify, then serve",
-        desc: "The middleware returns 402 with your price, checks the guarantee through the facilitator, and releases the response.",
+        title: "Check, run, release",
+        desc: "The middleware returns 402 with your price, checks the signed payment, runs your handler, and releases the response only once core accepts the guarantee.",
       },
       {
         order: "03",
@@ -263,7 +263,7 @@ export const solutions: SolutionContent[] = [
     resources: [
       {
         title: "Payment middleware",
-        desc: "Protect routes in Express, FastAPI, Hono, Next.js, and more.",
+        desc: "Protect routes in Express, FastAPI, and Flask.",
         icon: "ri-code-box-line",
         href: `${links.docs}/seller/payment-middleware`,
       },
@@ -289,12 +289,12 @@ export const solutions: SolutionContent[] = [
       {
         question: "What happens if a buyer cannot cover the request?",
         answer:
-          "Core rejects an under-backed guarantee, so no certificate is returned and you simply do not serve the work. Keep anything expensive behind that check.",
+          "4Mica core rejects a guarantee that is not backed in full, so no receipt is returned and the middleware answers 402 instead of your response. Your handler has already run by then, so for expensive work call the facilitator's /settle yourself before doing it.",
       },
       {
         question: "Which frameworks are supported?",
         answer:
-          "TypeScript and Python middleware covering Express, Hono, Next.js, Nuxt, SvelteKit, Remix, Bun, FastAPI, and Flask, plus the edge-safe server primitive for anything else.",
+          "Express in TypeScript, and FastAPI and Flask in Python. Other Node frameworks can mount the Express middleware, but those setups are not stable yet.",
       },
       {
         question: "Can we still price dynamically?",
@@ -316,17 +316,17 @@ export const solutions: SolutionContent[] = [
     points: [
       {
         title: "One integration for every agent",
-        desc: "Register the scheme in your HTTP layer, and each agent can pay without its own wallet or funding step.",
+        desc: "Register the scheme in your HTTP layer, and each agent signs with the operator's wallet key, with no funding step per agent.",
         icon: "ri-git-branch-line",
       },
       {
         title: "Operator-controlled budgets",
-        desc: "Set limits by request, task, seller, asset, or time window, and require approval above a threshold.",
+        desc: "Cap each payment, the running total, and the sellers an agent may pay in the SDK, and add task, time-window, and approval rules in your own policy.",
         icon: "ri-timer-flash-line",
       },
       {
         title: "Payment records by task",
-        desc: "Each payment includes a request ID and certificate, so you can trace it back to the task that caused it.",
+        desc: "Each payment includes a request ID and a signed receipt, so you can trace it back to the task that caused it.",
         icon: "ri-shield-user-line",
       },
     ],
@@ -381,7 +381,7 @@ export const solutions: SolutionContent[] = [
       {
         order: "03",
         title: "Let agents pay",
-        desc: "Each 402 response becomes a signed guarantee and retry. The payment then joins the operator's next clearing cycle.",
+        desc: "Each 402 response becomes a signed guarantee and retry. The payment belongs to the cycle that is open when it is signed.",
       },
     ],
     resources: [
@@ -413,12 +413,12 @@ export const solutions: SolutionContent[] = [
       {
         question: "Does each agent need its own wallet and funding?",
         answer:
-          "No. Agents sign against credit backed by the operator's collateral position, so adding an agent does not mean funding another balance.",
+          "It needs a key to sign with, but not its own funding. Agents that sign with the operator's wallet spend against that wallet's collateral, so adding an agent does not mean funding another balance.",
       },
       {
         question: "How do we cap what an agent can spend?",
         answer:
-          "Set limits per request, task, seller, category, asset, network, or time window, and require manual approval for high-value payments or unfamiliar sellers.",
+          "The SDK caps each payment, the running total, and the sellers an agent may pay. Per-task, time-window, and approval rules live in your own agent policy, which decides whether a payment is signed at all.",
       },
       {
         question: "What happens when an agent misbehaves?",
@@ -435,7 +435,7 @@ export const solutions: SolutionContent[] = [
     description: "Payments for AI agents",
     headline: "Payments for autonomous agents.",
     intro:
-      "Let AI agents pay during normal HTTP requests. They sign guarantees off-chain and spend against pooled collateral, so each request can be authorized without prefunding or an on-chain transaction.",
+      "Let AI agents pay during normal HTTP requests. They sign guarantees off-chain and spend against their operator's collateral, so each request can be authorized without prefunding each seller or an on-chain transaction.",
     points: [
       {
         title: "Pay per request",
@@ -464,7 +464,7 @@ export const solutions: SolutionContent[] = [
           },
           {
             title: "Control spend windows",
-            desc: "Set spending limits, expiry, and settlement windows so agents can move quickly inside defined risk bounds.",
+            desc: "Set spending limits and validation deadlines so agents can move quickly inside defined risk bounds.",
             icon: "ri-timer-flash-line",
           },
           {
@@ -479,7 +479,7 @@ export const solutions: SolutionContent[] = [
         cards: [
           {
             title: "Accept signed guarantees",
-            desc: "Verify every request before serving paid content, compute, data, or actions.",
+            desc: "Check every signed payment, and release paid content, compute, data, or actions only once core accepts it.",
             icon: "ri-shield-user-line",
           },
           {
@@ -504,7 +504,7 @@ export const solutions: SolutionContent[] = [
       {
         order: "03",
         title: "Settle the cycle on-chain",
-        desc: "Many small agent payments become one auditable settlement against pooled collateral.",
+        desc: "Many small agent payments become one auditable net settlement, backed by the payer's collateral.",
       },
     ],
     resources: [
@@ -512,17 +512,17 @@ export const solutions: SolutionContent[] = [
         title: "x402 credit middleware",
         desc: "Wrap fetch or server middleware to accept 4Mica-backed x402 payments.",
         icon: "ri-code-box-line",
-        href: "/#integration",
+        href: "/developers#integration",
       },
       {
         title: "Protocol docs",
-        desc: "Read the guarantee, clearing, and settlement flows before production rollout.",
+        desc: "Read the guarantee, netting, and settlement flows before production rollout.",
         icon: "ri-book-open-line",
         href: links.docs,
       },
       {
         title: "Talk through agent risk",
-        desc: "Design collateral, limits, and settlement windows for your agent network.",
+        desc: "Design collateral, limits, and settlement cadence for your agent network.",
         icon: "ri-chat-3-line",
         href: links.mailto.sales,
       },
@@ -532,17 +532,17 @@ export const solutions: SolutionContent[] = [
         question:
           "Can an AI agent pay without holding funds in its own wallet?",
         answer:
-          "Yes. The agent can spend against collateral-backed credit and attach signed guarantees to requests. Final settlement happens later on-chain.",
+          "The agent needs a wallet key to sign with, and that wallet's collateral backs what it spends. It does not need a balance with each seller: it attaches signed guarantees to requests, and settlement happens later on-chain.",
       },
       {
         question: "Does every agent request create a blockchain transaction?",
         answer:
-          "No. Individual requests are authorized off-chain. The on-chain footprint is pushed to batched settlement windows.",
+          "No. Individual requests are authorized off-chain. The on-chain footprint is one net settlement per cycle.",
       },
       {
         question: "How do providers know a request will be paid?",
         answer:
-          "Providers verify the guarantee, payer, amount, asset, and terms before serving the resource.",
+          "The middleware checks the signed payment and releases the response only after 4Mica core accepts the guarantee and returns a signed receipt.",
       },
     ],
   },
@@ -563,12 +563,12 @@ export const solutions: SolutionContent[] = [
       },
       {
         title: "Yield on collateral",
-        desc: "Deposits route through Aave and accrue yield while they back payments.",
+        desc: "Stablecoin deposits are supplied to Aave and accrue yield while they back payments.",
         icon: "ri-percent-line",
       },
       {
-        title: "TypeScript and Python SDKs",
-        desc: "Use TypeScript or Python clients with your existing HTTP stack.",
+        title: "TypeScript, Python, and Rust SDKs",
+        desc: "Use TypeScript, Python, or Rust clients with your existing HTTP stack.",
         icon: "ri-terminal-box-line",
       },
     ],
@@ -618,7 +618,7 @@ export const solutions: SolutionContent[] = [
       {
         order: "02",
         title: "Verify payment headers",
-        desc: "Use the middleware to validate x402-compatible guarantees before compute is spent.",
+        desc: "Use the middleware to check each signed payment before your handler runs, and release the response only once core accepts it.",
       },
       {
         order: "03",
@@ -631,7 +631,7 @@ export const solutions: SolutionContent[] = [
         title: "SDK examples",
         desc: "Start with TypeScript or Python snippets for paid client and server flows.",
         icon: "ri-terminal-box-line",
-        href: "/#integration",
+        href: "/developers#integration",
       },
       {
         title: "Pricing models",
@@ -672,7 +672,7 @@ export const solutions: SolutionContent[] = [
     description: "On-chain settlement",
     headline: "Fast payments with on-chain settlement.",
     intro:
-      "Authorize payments off-chain while keeping settlement enforceable on-chain. 4Mica issues BLS-signed certificates that can be used during settlement.",
+      "Authorize payments off-chain while keeping settlement enforceable on-chain. 4Mica core returns a signed receipt for every guarantee it accepts.",
     points: [
       {
         title: "On-chain guarantees",
@@ -680,13 +680,13 @@ export const solutions: SolutionContent[] = [
         icon: "ri-shield-check-line",
       },
       {
-        title: "Built for multiple networks",
-        desc: "Use the same credit model across Ethereum, Base, and compatible rollups.",
+        title: "Built for EVM networks",
+        desc: "Live on Base, with Base Sepolia and Ethereum Sepolia for testing. Ethereum mainnet is coming soon.",
         icon: "ri-links-line",
       },
       {
         title: "Non-custodial",
-        desc: "Collateral remains in protocol contracts. 4Mica does not hold customer funds.",
+        desc: "Collateral remains in the Treasury contract, not in a 4Mica account.",
         icon: "ri-safe-2-line",
       },
     ],
@@ -706,7 +706,7 @@ export const solutions: SolutionContent[] = [
           },
           {
             title: "Support EVM networks",
-            desc: "Build payment flows that can follow users across Ethereum, Base, and compatible networks.",
+            desc: "Build on Base today with the same contracts and SDKs that will run on Ethereum mainnet.",
             icon: "ri-links-line",
           },
         ],
@@ -721,7 +721,7 @@ export const solutions: SolutionContent[] = [
           },
           {
             title: "Withdraw with clear rules",
-            desc: "Use timelocks and settlement windows that make open obligations visible before funds leave.",
+            desc: "Withdrawals wait a grace period, so open obligations settle before funds leave.",
             icon: "ri-lock-unlock-line",
           },
         ],
@@ -730,13 +730,13 @@ export const solutions: SolutionContent[] = [
     process: [
       {
         order: "01",
-        title: "Route collateral to the vault",
-        desc: "Users deposit supported crypto assets and retain a non-custodial position that backs future spends.",
+        title: "Deposit collateral",
+        desc: "Users deposit supported assets into the Treasury contract and keep a position that backs future spends.",
       },
       {
         order: "02",
-        title: "Issue off-chain certificates",
-        desc: "Payment guarantees are signed and verified off-chain, then represented by settlement-ready certificates.",
+        title: "Issue off-chain receipts",
+        desc: "Payment guarantees are signed and verified off-chain, and core returns a signed receipt for each one.",
       },
       {
         order: "03",
@@ -747,15 +747,15 @@ export const solutions: SolutionContent[] = [
     resources: [
       {
         title: "Settlement architecture",
-        desc: "Understand how guarantees, certificates, and collateral interact.",
+        desc: "Understand how guarantees, receipts, and collateral interact.",
         icon: "ri-node-tree",
-        href: links.docs,
+        href: `${links.docs}/core-concepts/settlements`,
       },
       {
         title: "Security model",
-        desc: "Review non-custodial assumptions, dispute windows, and withdrawal timing.",
+        desc: "Review the custody model, validation deadlines, and withdrawal timing.",
         icon: "ri-lock-line",
-        href: "/#faq",
+        href: links.docsSecurity,
       },
       {
         title: "Discuss chain support",
@@ -768,7 +768,7 @@ export const solutions: SolutionContent[] = [
       {
         question: "Is 4Mica custodial?",
         answer:
-          "No. Collateral remains controlled by protocol contracts and user positions. 4Mica does not need to hold customer funds.",
+          "No. Collateral is held by the Treasury contract against each user's own position, and it leaves only through that user's withdrawal or to settle that user's own unpaid net debit.",
       },
       {
         question: "Why not settle every cryptocurrency payment directly?",
@@ -778,7 +778,7 @@ export const solutions: SolutionContent[] = [
       {
         question: "Which chains can this support?",
         answer:
-          "The architecture is designed for EVM-compatible settlement layers, with Ethereum, Base, and emerging rollups as natural targets.",
+          "4Mica is live on Base, and Ethereum mainnet is coming soon. Base Sepolia and Ethereum Sepolia are the test networks. The contracts are EVM contracts, so other EVM networks can follow.",
       },
     ],
   },
@@ -864,10 +864,10 @@ export const solutions: SolutionContent[] = [
     ],
     resources: [
       {
-        title: "Marketplace payment design",
-        desc: "Model buyer guarantees, seller claims, and cycle settlement for your market.",
+        title: "Settlement docs",
+        desc: "How buyer guarantees, seller claims, and cycle settlement work.",
         icon: "ri-store-2-line",
-        href: links.docs,
+        href: `${links.docs}/core-concepts/settlements`,
       },
       {
         title: "Batch settlement economics",
@@ -918,7 +918,7 @@ export const solutions: SolutionContent[] = [
       },
       {
         title: "Configurable terms",
-        desc: "Tune TTLs, collateral ratios, and SLAs per customer.",
+        desc: "Set prices, spend limits, and validation deadlines per customer.",
         icon: "ri-settings-3-line",
       },
       {
@@ -973,7 +973,7 @@ export const solutions: SolutionContent[] = [
       {
         order: "02",
         title: "Configure tenant terms",
-        desc: "Set supported assets, limits, TTLs, and settlement behavior for each tenant or product line.",
+        desc: "Set supported assets, prices, spend limits, and validation rules for each tenant or product line.",
       },
       {
         order: "03",
@@ -983,16 +983,16 @@ export const solutions: SolutionContent[] = [
     ],
     resources: [
       {
-        title: "Platform integration guide",
-        desc: "Plan shared middleware, tenant configuration, and operational handoffs.",
+        title: "Payment middleware docs",
+        desc: "Add the middleware to shared infrastructure and configure each route.",
         icon: "ri-guide-line",
-        href: links.docs,
+        href: `${links.docs}/seller/payment-middleware`,
       },
       {
         title: "Developer examples",
         desc: "Show tenants how to add paid routes with familiar SDKs.",
         icon: "ri-code-s-slash-line",
-        href: "/#integration",
+        href: "/developers#integration",
       },
       {
         title: "Architecture review",
@@ -1005,7 +1005,7 @@ export const solutions: SolutionContent[] = [
       {
         question: "Can a platform configure different rules per tenant?",
         answer:
-          "Yes. Terms such as limits, TTLs, supported routes, and settlement behavior can be modeled per customer or product area.",
+          "Yes. Prices, accepted assets, protected routes, spend limits, and validation requirements are set in your own configuration, so they can differ per customer or product area.",
       },
       {
         question: "Do tenant builders need to understand the whole protocol?",
@@ -1027,11 +1027,11 @@ export const solutions: SolutionContent[] = [
     description: "Credit rails at scale",
     headline: "Credit-backed payments at high volume.",
     intro:
-      "Run high-volume payments with auditable settlement, clear failure states, and configurable SLAs. Each guarantee has an on-chain claim path.",
+      "Run high-volume payments with auditable settlement and clear failure states. Every guarantee is backed in full and settles through an on-chain contract.",
     points: [
       {
         title: "Auditable payment records",
-        desc: "Trace each guarantee through its clearing cycle and settlement.",
+        desc: "Trace each guarantee through its cycle and settlement.",
         icon: "ri-file-shield-2-line",
       },
       {
@@ -1056,7 +1056,7 @@ export const solutions: SolutionContent[] = [
           },
           {
             title: "Set clear settlement rules",
-            desc: "Set settlement windows, dispute periods, and withdrawal timing in advance.",
+            desc: "Know the cycle windows, validation deadlines, and withdrawal grace period in advance.",
             icon: "ri-file-shield-2-line",
           },
           {
@@ -1071,7 +1071,7 @@ export const solutions: SolutionContent[] = [
         cards: [
           {
             title: "Audit every obligation",
-            desc: "Trace signed guarantees, BLS certificates, clearing cycles, and claims end to end.",
+            desc: "Trace signed guarantees, receipts, cycles, and claims end to end.",
             icon: "ri-search-eye-line",
           },
           {
@@ -1101,10 +1101,10 @@ export const solutions: SolutionContent[] = [
     ],
     resources: [
       {
-        title: "Enterprise readiness",
-        desc: "Review controls, audit trails, settlement states, and support workflows.",
+        title: "Security model",
+        desc: "Review controls, audit trails, and settlement states.",
         icon: "ri-building-4-line",
-        href: links.docs,
+        href: links.docsSecurity,
       },
       {
         title: "Security questions",
@@ -1123,12 +1123,12 @@ export const solutions: SolutionContent[] = [
       {
         question: "What makes 4Mica enterprise-ready?",
         answer:
-          "It provides explicit payment states, auditable guarantees, configurable settlement terms, and non-custodial collateral rules.",
+          "It provides explicit payment states, auditable guarantees, published settlement windows, and collateral held in a contract rather than a 4Mica account.",
       },
       {
         question: "Can operations teams monitor failed or delayed settlement?",
         answer:
-          "Yes. Settlement cycles, open obligations, claims, and withdrawal windows can be surfaced in operational tooling.",
+          "Yes. Cycles, open positions, payment deadlines, and pending withdrawals are readable through the SDK and core's API, so they can be surfaced in operational tooling.",
       },
       {
         question: "Is this intended to replace all enterprise payments?",
@@ -1222,7 +1222,7 @@ export const solutions: SolutionContent[] = [
         title: "Quick integration",
         desc: "Use the SDK snippets to get a paid route running quickly.",
         icon: "ri-flashlight-line",
-        href: "/#integration",
+        href: "/developers#integration",
       },
       {
         title: "Startup pricing",

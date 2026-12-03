@@ -3,20 +3,33 @@ title: "Security"
 description: "Secure and verify 4Mica webhooks."
 ---
 
+<Warning>
+  Webhooks are under construction. You can register an endpoint in the 4Mica
+  dashboard today, but 4Mica does not send deliveries yet and has not published
+  the signature scheme. Do not rely on webhooks in production. We will announce
+  when webhook support is ready.
+</Warning>
+
 Webhook security proves that a delivery came from 4Mica and that its body was not
-modified or replayed.
+modified or replayed. The signature scheme is not published yet: this page says
+what exists and what your handler should be ready for.
+
+## The signing secret
+
+Each endpoint has its own signing secret, which starts with `whsec_`. The
+dashboard shows it once, when you create the endpoint, and stores only a hash.
+Copy it into a secret store then; it cannot be shown again.
 
 ## Verify the raw body
 
-Verify the configured webhook signature before parsing JSON. Framework body
-parsers can change whitespace or encoding, which breaks signature verification.
+The header names, the algorithm, and the timestamp tolerance are not published
+yet. Build your handler so that verification can be added without
+restructuring it:
 
-Your verification step should use:
-
-- the exact raw request bytes;
-- the signature and timestamp headers supplied with the delivery;
-- the webhook secret configured for your endpoint;
-- a small timestamp tolerance to reject stale replays.
+- keep the exact raw request bytes, because framework body parsers can change
+  whitespace or encoding;
+- verify before parsing JSON;
+- read the endpoint's signing secret from your secret store.
 
 <Warning>
 Never trust an event type, wallet address, amount, or transaction hash before
@@ -33,8 +46,9 @@ share a timestamp.
 
 ## Rotate secrets
 
-Support a short overlap where both the old and new webhook secrets verify
-successfully. Remove the old secret after all senders use the replacement.
+Rotating a secret in the dashboard replaces it at once: the old secret stops
+verifying straight away, and there is no overlap period. Deploy the new secret
+to your handler as soon as the dashboard shows it.
 
 Keep secrets in a managed secret store and never write them to request logs.
 

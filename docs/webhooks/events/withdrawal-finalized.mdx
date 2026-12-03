@@ -3,10 +3,24 @@ title: "Withdrawal finalized"
 description: "Handle the withdrawal.finalized webhook event."
 ---
 
+<Warning>
+  Webhooks are under construction. You can register an endpoint in the 4Mica
+  dashboard today, but 4Mica does not send deliveries yet and has not published
+  the signature scheme. Do not rely on webhooks in production. We will announce
+  when webhook support is ready.
+</Warning>
+
+This page describes a planned event. It is not in the dashboard's event list
+yet, and its name and payload may change before deliveries start.
+
 `withdrawal.finalized`
 
-Sent after a withdrawal completes and funds leave the 4Mica collateral
-position. Use it to mark the pending withdrawal complete and refresh balances.
+Planned to be sent after a withdrawal is finalized and the funds leave the
+wallet's collateral. Use it to mark the pending withdrawal complete and refresh
+balances.
+
+A wallet has at most one pending withdrawal per asset, so the wallet address,
+asset, and network identify it. There is no separate withdrawal id.
 
 ## Event fields
 
@@ -15,7 +29,6 @@ position. Use it to mark the pending withdrawal complete and refresh balances.
 <ResponseField name="created_at" type="string" required post={["ISO 8601 datetime"]} />
 <ResponseField name="api_version" type="string" required />
 <ResponseField name="data" type="object" required />
-<ResponseField name="data.withdrawal_id" type="string" required />
 <ResponseField name="data.user_address" type="string" required />
 <ResponseField name="data.asset_address" type="string" required />
 <ResponseField name="data.amount" type="string" required />
@@ -26,6 +39,12 @@ position. Use it to mark the pending withdrawal complete and refresh balances.
 
 ## Event examples
 
+<Note>
+  `verifyWebhookSignature` and `verify_webhook_signature` in these samples are
+  placeholders for a function you write. 4Mica has not published the header
+  names or the signing algorithm yet.
+</Note>
+
 <RequestExample dropdown>
 ```json Payload
 {
@@ -34,7 +53,6 @@ position. Use it to mark the pending withdrawal complete and refresh balances.
   "created_at": "2026-07-14T16:05:00.000Z",
   "api_version": "2026-06-01",
   "data": {
-    "withdrawal_id": "wd_01JY3N6Z",
     "user_address": "0x1111111111111111111111111111111111111111",
     "asset_address": "0x3333333333333333333333333333333333333333",
     "amount": "5000000",
@@ -53,16 +71,13 @@ app.post("/webhooks/4mica", rawBodyMiddleware, async (req, res) => {
   if (await eventStore.has(event.id)) return res.sendStatus(200);
 
   if (event.type === "withdrawal.finalized") {
+    const { user_address, asset_address, network } = event.data;
     await withdrawals.markFinalized(
-      event.data.withdrawal_id,
+      { user_address, asset_address, network },
       event.data.finalized_at,
       event.data.transaction_hash,
     );
-    await wallets.refreshCollateral(
-      event.data.user_address,
-      event.data.asset_address,
-      event.data.network,
-    );
+    await wallets.refreshCollateral(user_address, asset_address, network);
   }
 
   await eventStore.record(event.id);
@@ -81,8 +96,9 @@ async def handle_webhook(request: Request):
 
     if event["type"] == "withdrawal.finalized":
         data = event["data"]
+        key = (data["user_address"], data["asset_address"], data["network"])
         await withdrawals.mark_finalized(
-            data["withdrawal_id"],
+            key,
             data["finalized_at"],
             data["transaction_hash"],
         )
@@ -99,7 +115,7 @@ async def handle_webhook(request: Request):
 
 ## Recommended handling
 
-- Match the event to the pending record with `withdrawal_id`.
+- Match the event to the pending record by wallet address, asset, and network.
 - Refresh the authoritative collateral balance after processing.
 - Keep the transaction hash available for audit and support.
 - Do not create a new withdrawal record if the requested event arrived late.

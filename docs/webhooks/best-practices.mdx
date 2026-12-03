@@ -3,6 +3,13 @@ title: "Best Practices"
 description: "Apply webhook implementation best practices."
 ---
 
+<Warning>
+  Webhooks are under construction. You can register an endpoint in the 4Mica
+  dashboard today, but 4Mica does not send deliveries yet and has not published
+  the signature scheme. Do not rely on webhooks in production. We will announce
+  when webhook support is ready.
+</Warning>
+
 Treat webhook handlers as eventually consistent workers. They must be
 idempotent, observable, and safe to retry.
 
@@ -13,8 +20,10 @@ notifications, analytics, and reconciliation in a background worker.
 
 ## Make processing idempotent
 
-Use the event `id` as the delivery deduplication key and use domain identifiers
-such as `guarantee_id` or `withdrawal_id` when updating business records.
+Use the event `id` as the delivery deduplication key. When updating business
+records, key a guarantee by `guarantee_id` or `req_id`, and a withdrawal by
+wallet address, asset, and network: a wallet has at most one pending withdrawal
+per asset.
 
 An event that is delivered twice must produce the same final state as one
 delivery.
@@ -22,7 +31,7 @@ delivery.
 ## Handle ordering
 
 Do not assume requested events always arrive before finalized events. Upsert
-records by their domain ID and apply state transitions only when they move the
+records by their domain key and apply state transitions only when they move the
 record forward.
 
 When local and event state disagree, fetch the current authoritative state

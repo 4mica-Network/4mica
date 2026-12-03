@@ -1,0 +1,160 @@
+---
+title: "Sponsor a withdrawal"
+description: "Request, cancel, or finalize a collateral withdrawal with the facilitator paying gas."
+---
+
+`POST /withdraw`
+
+A withdrawal has three steps, and `action` selects which one the facilitator submits to the `Treasury` and pays gas for:
+
+- `request` opens a withdrawal request and starts its grace period. The user signs an EIP-712 authorization.
+- `cancel` clears a pending request. The user signs an EIP-712 authorization.
+- `finalize` pays out a request whose grace period has elapsed. It needs no signature, because the contract pays the user whoever submits it.
+
+Every action applies to the user named in the request, never to the relayer. This works for ETH as well as tokens; ETH uses the zero address as `asset`.
+
+`POST /withdraw/verify` takes the same body, runs every check without broadcasting, and answers with the [`/verify` response shape](/api-reference/facilitator/verify#responses).
+
+## Request body
+
+<ParamField path="network" type="string">
+  CAIP-2 network ID. When omitted, the facilitator uses the first network it serves whose core accepts the asset. Send it.
+</ParamField>
+<ParamField path="action" type="string" required post={["request|cancel|finalize"]} />
+<ParamField path="authorization" type="object">
+  Required for `request` and `cancel`.
+</ParamField>
+<ParamField path="authorization.user" type="string" />
+<ParamField path="authorization.asset" type="string" />
+<ParamField path="authorization.amount" type="string">
+  `request` only. Base units.
+</ParamField>
+<ParamField path="authorization.validAfter" type="string" />
+<ParamField path="authorization.validBefore" type="string" />
+<ParamField path="authorization.nonce" type="string">
+  32 bytes as hex. Request and cancel authorizations share one nonce space.
+</ParamField>
+<ParamField path="authorization.signature" type="string">
+  The user's EIP-712 signature under the Treasury's domain.
+</ParamField>
+<ParamField path="user" type="string">
+  Required for `finalize`.
+</ParamField>
+<ParamField path="asset" type="string">
+  Required for `finalize`.
+</ParamField>
+
+## Responses
+
+Every request the facilitator can parse returns `200`. Read `success`.
+
+<ResponseField name="success" type="boolean" required />
+<ResponseField name="transaction" type="string">
+  Transaction hash. Present on success, and on a failure that happened after broadcast.
+</ResponseField>
+<ResponseField name="network" type="string" />
+<ResponseField name="user" type="string">
+  The user the action applied to.
+</ResponseField>
+<ResponseField name="asset" type="string" />
+<ResponseField name="amount" type="string">
+  Present for `request` only.
+</ResponseField>
+<ResponseField name="errorReason" type="string">
+  A machine-readable reason code. Present on failure.
+</ResponseField>
+<ResponseField name="errorMessage" type="string" />
+<ResponseField name="extra.retryable" type="boolean">
+  Whether repeating the same request later may succeed. Present on failure.
+</ResponseField>
+
+<RequestExample>
+```bash cURL
+curl -X POST "https://testnet.payment.4mica.io/withdraw" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "network": "eip155:84532",
+    "action": "request",
+    "authorization": {
+      "user": "0x1111111111111111111111111111111111111111",
+      "asset": "0xba50Cd2A20f6DA35D788639E581bca8d0B5d4D5f",
+      "amount": "0x4c4b40",
+      "validAfter": "0x0",
+      "validBefore": "0x6b0f1a80",
+      "nonce": "0x6666666666666666666666666666666666666666666666666666666666666666",
+      "signature": "0xUserSignature"
+    }
+  }'
+```
+```bash Finalize
+curl -X POST "https://testnet.payment.4mica.io/withdraw" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "network": "eip155:84532",
+    "action": "finalize",
+    "user": "0x1111111111111111111111111111111111111111",
+    "asset": "0xba50Cd2A20f6DA35D788639E581bca8d0B5d4D5f"
+  }'
+```
+```javascript title="Fetch"
+const response = await fetch("https://testnet.payment.4mica.io/withdraw", {
+  method: "POST",
+  headers: { "Content-Type": "application/json" },
+  body: JSON.stringify({ network: "eip155:84532", action: "request", authorization }),
+});
+console.log(await response.json());
+```
+```python Python
+import requests
+body = {"network": "eip155:84532", "action": "request", "authorization": authorization}
+print(requests.post("https://testnet.payment.4mica.io/withdraw", json=body).json())
+```
+</RequestExample>
+
+<ResponseExample>
+```json 200 Submitted
+{
+  "success": true,
+  "transaction": "0x9999999999999999999999999999999999999999999999999999999999999999",
+  "network": "eip155:84532",
+  "user": "0x1111111111111111111111111111111111111111",
+  "asset": "0xba50cd2a20f6da35d788639e581bca8d0b5d4d5f",
+  "amount": "5000000"
+}
+```
+```json 200 Refused
+{
+  "success": false,
+  "errorReason": "simulation_reverted",
+  "errorMessage": "withdrawal would revert: GracePeriodNotElapsed",
+  "extra": { "retryable": false }
+}
+```
+</ResponseExample>
+
+## Reason codes
+
+| `errorReason` | Meaning |
+| --- | --- |
+| `invalid_payload` | The body is malformed. |
+| `invalid_signature` | The signature is malformed or does not recover to `user`. |
+| `authorization_expired` | The authorization's validity window has ended. |
+| `authorization_not_yet_valid` | The authorization's validity window has not started. |
+| `nonce_already_used` | The authorization was already spent. |
+| `simulation_reverted` | The call would revert, for example a `finalize` before the grace period has elapsed. |
+| `sponsorship_unavailable` | The facilitator does not sponsor gas on this network. |
+| `relayer_underfunded` | The relayer cannot pay for gas right now. |
+| `gas_ceiling_exceeded` | The call needs more gas than the facilitator sponsors. |
+| `rate_limited` | Too many requests. Retry shortly. |
+| `duplicate_in_flight` | The same authorization is already being submitted. |
+| `chain_unavailable` | The chain could not be reached. |
+| `broadcast_failed` | The transaction could not be broadcast. |
+| `settlement_pending` | The transaction was broadcast but its receipt could not be read. `transaction` carries the hash. |
+| `invalid_transaction_state` | The transaction was mined and reverted. |
+
+## Status codes
+
+| Code | Description |
+| --- | --- |
+| `200` | The facilitator processed the request. Check `success`. |
+| `400`, `415`, `422` | The body is not JSON the endpoint can parse. The response is plain text. |

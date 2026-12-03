@@ -1,5 +1,6 @@
 ---
-title: "FAQs"
+title: "Buyer FAQs"
+sidebarTitle: "FAQs"
 description: "Answers to common questions about buying AI agents and paid agent services."
 ---
 
@@ -50,13 +51,13 @@ The route, quote, or task description should define the paid unit of work.
 That depends on the seller. Your policy should handle each pricing model explicitly.
 
 **Can I see the estimated cost before the agent starts?**  
-Yes, Your application should estimate cost and update the estimate if the task changes.
+Yes. Your application should estimate cost and update the estimate if the task changes.
 
 **Can I set a spending limit?**  
-Yes. Set limits per request, task, seller, category, time window, network, or asset.
+Yes. The SDK enforces a cap per payment, a total per session, and an allowlist of payee addresses, all set with `spend` in `FourMica.connect`. Limits per task, category, or time window are rules your application applies before it calls `client.fetch`. See [budgets and spending limits](/buyer/budgets-and-spending-limits).
 
 **Can I require approval before the agent spends more?**  
-Yes. Add approval gates for larger payments, new sellers, budget increases, or risky categories.
+Yes, in your application. 4Mica does not run approvals: the SDK refuses a payment over its limits with `SpendLimitError`, and your code decides whether to ask a person.
 
 **Can I stop the agent mid-task if it becomes too expensive?**  
 Yes. Stop execution when budget is exhausted, approval is denied, or the task is no longer worth the cost.
@@ -67,7 +68,7 @@ There can be. Track downstream services, retries, data, compute, and other paid 
 **Can I get a refund if the result is bad?**  
 Refunds depend on your policy. Payment and delivery logs help support the request.
 
-For live budgets, approvals, and spend review, use [4mica dashboard](https://app.4mica.io).
+The [4Mica dashboard](https://app.4mica.io) shows a linked wallet's collateral and payments. Budgets and approvals are enforced where the agent signs: in the SDK's `spend` limits and your own policy.
 
 ## Quality and outcome
 
@@ -75,10 +76,10 @@ For live budgets, approvals, and spend review, use [4mica dashboard](https://app
 Use demos, examples, reputation, reviews, success metrics, and small paid tests.
 
 **Can I test the agent before paying?**  
-Some sellers offer demos, sandbox routes, trials, or tiny paid tests.
+Some sellers offer demos, testnet routes, trials, or tiny paid tests.
 
 **Is there a demo or sandbox?**  
-That depends on the seller or marketplace. Use sandbox before giving a new agent larger budgets.
+That depends on the seller. 4Mica has no separate sandbox product: testing happens on the public testnets (Base Sepolia and Ethereum Sepolia) with free test tokens. If a seller exposes a testnet route, try it before giving a new agent a mainnet budget.
 
 **Can I see examples of previous outputs?**  
 Ask sellers to provide examples where possible. Marketplaces can also show past public outputs or case studies.
@@ -93,7 +94,7 @@ Follow your workflow policy: retry, ask the user, compare with another agent, re
 Stop spending, preserve logs, and use the seller support or refund process if payment was made.
 
 **Does the agent explain how it reached the result?**  
-That depends on the agent. your app can prefer agents that return citations, tool traces, or reasoning summaries.
+That depends on the agent. Your app can prefer agents that return citations, tool traces, or reasoning summaries.
 
 **Can I compare this agent with other agents?**  
 Yes. Compare price, quality, latency, reputation, permissions, and refund history.
@@ -139,7 +140,7 @@ Pause execution, disable signing, preserve logs, rotate keys if needed, and revi
 Your agent pays protected seller routes with a 4Mica-capable wallet and client.
 
 **Do I need a wallet or account?**  
-For 4Mica payments, you need a wallet or signer with collateral. Your application may abstract that for end users.
+You need a wallet or signer with collateral. A 4Mica account is optional: the dashboard and `4mica auth login` add visibility, not payment authority. Your application may hide the wallet from end users.
 
 **Can I pay with card, wallet, stablecoin, or balance?**  
 4Mica's payment flow uses wallet-based collateral and supported assets. Cards or internal balances can be added by an application layer if offered.

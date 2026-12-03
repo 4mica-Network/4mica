@@ -16,17 +16,26 @@ Before you expose a route to production traffic, confirm the basics that protect
 | HTTPS | All protected routes use HTTPS. |
 | Production wallet | `payTo` points to the seller wallet you intend to use in production. |
 | Pricing | Routes have stable prices or a clear quote-before-pay flow. |
-| Payment validation | Your server verifies and settles before serving paid work. |
+| Payment validation | Your server verifies before running paid work and settles before the response leaves. |
 | Logs | Request IDs, guarantee IDs, payer addresses, route, price, and settlement result are recorded. |
-| Monitoring | Pending guarantees, clearing cycles, failed settlements, and invalid payment attempts are visible. |
+| Monitoring | Pending guarantees, settlement cycles, failed settlements, and invalid payment attempts are visible. |
 | Rate limits | Unpaid requests and failed payment retries are controlled. |
 | Support path | Buyers have a way to raise disputes, refunds, and delivery questions. |
 
-Use [4mica dashboard](https://app.4mica.io) for the final review of route pricing, your `payTo` address, settlement monitoring, and claim readiness.
+Review route pricing and your `payTo` address in the `402` response your server returns. Use the Payments page of the [4Mica dashboard](https://app.4mica.io), or `4mica payments` and `4mica cycles` from the [CLI](/sdks/cli), to watch what the `payTo` wallet has been guaranteed and what it can claim.
 
 <Warning>
-Do not move a sandbox route to production by only changing the network. Review the wallet, price, claim behavior, logging, and support path together.
+Do not move a testnet route to production by only changing the network. Review the wallet, price, claim behavior, logging, and support path together.
 </Warning>
+
+## Switch to mainnet
+
+Production runs on Base (`eip155:8453`). Ethereum mainnet is coming soon; see [supported networks](/getting-started/supported-networks).
+
+- Change each route's `network` from `eip155:84532` to `eip155:8453`. `paymentMiddlewareFromConfig` then verifies and settles through the mainnet facilitator, `https://payment.4mica.io/`.
+- Set `payTo` to your production wallet. Payments on mainnet are real, and claims pay out to that address.
+- Keep a testnet route alongside it if you want one. One app can sell on mainnet and a testnet at once, and each network uses its own facilitator.
+- Check that a `"$0.10"` style price resolves to the token you expect: it advertises the stablecoin core lists for that network.
 
 ## Launch checklist
 
@@ -44,9 +53,9 @@ Keep dynamic pricing explainable before the buyer signs. If humans and agents sh
 
 ### Microtransactions
 
-For high-frequency traffic, use clearing cycles instead of trying to settle every tiny request on-chain. Signed guarantees and deferred settlement keep small payments practical, but you still need to require payment or a valid guarantee before expensive work starts.
+For high-frequency traffic, rely on settlement cycles instead of trying to settle every tiny request on-chain. Signed guarantees and deferred settlement keep small payments practical, but you still need to require payment or a valid guarantee before expensive work starts.
 
-Test sub-cent and small-dollar prices in sandbox with realistic traffic volume before you rely on them in production.
+Test sub-cent and small-dollar prices on a testnet with realistic traffic volume before you rely on them in production.
 
 ### Agent-to-agent controls
 
@@ -70,9 +79,10 @@ Launch one production route first if you can. A narrow first route makes pricing
 2. Your API returns HTTP 402 with payment requirements.
 3. The buyer creates a unique request ID and signs a payment guarantee.
 4. The buyer retries with the signed payment guarantee.
-5. Your middleware verifies and settles through the facilitator.
-6. Your paid handler runs and returns the result.
-7. You monitor the guarantee through clearing and final settlement.
+5. Your middleware verifies the payment through the facilitator.
+6. Your paid handler runs, and the middleware holds its response.
+7. The middleware settles through the facilitator and releases the response.
+8. When the cycle ends, core nets it and you claim your net credit. The hosted facilitator can submit the claim for you, gasless.
 
 ## Go-live decision
 

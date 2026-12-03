@@ -1,25 +1,47 @@
 ---
 title: "Get public parameters"
-description: "Read public contract, signing, guarantee, and validation parameters."
+description: "Read the contract addresses, signing domain, and guarantee signer for a network."
 ---
 
 `GET /core/public-params`
 
-Use these values to configure signing domains and validate V2 policy settings.
+No authentication. Use these values to build the EIP-712 domain a payer signs under, to verify a guarantee receipt offline, and to find the contracts for the network. The SDKs read this endpoint when they connect.
 
 ## Responses
 
-<ResponseField name="public_key" type="array" required />
-<ResponseField name="contract_address" type="string" required />
-<ResponseField name="ethereum_http_rpc_url" type="string" required />
-<ResponseField name="eip712_name" type="string" required />
-<ResponseField name="eip712_version" type="string" required />
-<ResponseField name="chain_id" type="number" required />
-<ResponseField name="max_accepted_guarantee_version" type="number" required />
-<ResponseField name="accepted_guarantee_versions" type="array" required />
-<ResponseField name="active_guarantee_domain_separator" type="string" required />
-<ResponseField name="trusted_validation_registries" type="array" required />
-<ResponseField name="validation_hash_canonicalization_version" type="string" required />
+<ResponseField name="chain_id" type="number" required>
+  The chain core serves.
+</ResponseField>
+<ResponseField name="contract_address" type="string" required>
+  The `Treasury` contract, which holds collateral.
+</ResponseField>
+<ResponseField name="clearing_house_address" type="string" required>
+  The `ClearingHouse` contract. It is the verifying contract of the EIP-712 domain every payer-signed payload (payment request, checkpoint) is signed under.
+</ResponseField>
+<ResponseField name="guarantee_registry_address" type="string" required>
+  The `GuaranteeRegistry` contract. It is the verifying contract of the EIP-712 domain guarantee receipts are signed under.
+</ResponseField>
+<ResponseField name="guarantee_signer" type="string" required>
+  The address whose ECDSA signature a valid guarantee receipt carries.
+</ResponseField>
+<ResponseField name="eip712_name" type="string" required>
+  Domain name for payer-signed payloads. Always `4micaClearingHouse`.
+</ResponseField>
+<ResponseField name="eip712_version" type="string" required>
+  Domain version for payer-signed payloads. Always `1`.
+</ResponseField>
+<ResponseField name="supported_payment_payload_versions" type="array" required>
+  Payment payload versions core accepts. Currently `[1]`.
+</ResponseField>
+<ResponseField name="core_domain_separator" type="string" required>
+  The Treasury's own EIP-712 domain separator, read on-chain. Withdrawal authorizations are signed under it.
+</ResponseField>
+<ResponseField name="validators" type="array" required>
+  Validator IDs core allowlists. A validation requirement may name only one of these. Empty when the deployment has none.
+</ResponseField>
+<ResponseField name="ethereum_http_rpc_url" type="string">
+  A public RPC URL for the chain. Omitted when the deployment publishes none.
+</ResponseField>
 
 <RequestExample>
 ```bash cURL
@@ -53,27 +75,31 @@ func main() {
 <ResponseExample>
 ```json 200 OK
 {
-  "public_key": [1, 2, 3],
-  "contract_address": "0xCoreContract",
+  "guarantee_signer": "0x3333333333333333333333333333333333333333",
+  "contract_address": "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "guarantee_registry_address": "0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+  "clearing_house_address": "0xcccccccccccccccccccccccccccccccccccccccc",
   "ethereum_http_rpc_url": "https://sepolia.base.org",
-  "eip712_name": "4Mica",
+  "eip712_name": "4micaClearingHouse",
   "eip712_version": "1",
   "chain_id": 84532,
-  "max_accepted_guarantee_version": 2,
-  "accepted_guarantee_versions": [1, 2],
-  "active_guarantee_domain_separator": "0xDomainSeparator",
-  "trusted_validation_registries": ["0xRegistry"],
-  "validation_hash_canonicalization_version": "4MICA_VALIDATION_REQUEST_V2"
+  "supported_payment_payload_versions": [1],
+  "core_domain_separator": "0xdddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+  "validators": []
 }
 ```
-```json 500 Internal Server Error
-{ "error": "Unable to load public parameters" }
-```
 </ResponseExample>
+
+The addresses above are placeholders. Read the real ones from the endpoint.
 
 ## Status codes
 
 | Code | Description |
 | --- | --- |
 | `200` | Public parameters were returned. |
-| `500` | The operator could not load its active configuration. |
+
+## Verify a receipt with these values
+
+A guarantee receipt is `{ receipt, signature }`. Recover the signer of `receipt` under the EIP-712 domain whose chain ID is `chain_id` and whose verifying contract is `guarantee_registry_address`, and check that it equals `guarantee_signer`. The SDKs expose this as a standalone verify call; see the client operations page for [TypeScript](/sdks/typescript/client-operations), [Python](/sdks/python/client-operations), or [Rust](/sdks/rust/client-operations).
+
+A validator ID for an ERC-8004 validation registry has the form `eip155:<chainId>:<registryAddress>`.

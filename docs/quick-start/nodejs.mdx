@@ -1,11 +1,11 @@
 ---
-title: "Introduction"
-description: "Integrate 4Mica with NodeJS frameworks and HTTP clients."
+title: "Node.js"
+description: "Integrate 4Mica with Node.js frameworks and HTTP clients."
 ---
 
-Use NodeJS when you want to protect paid routes, call paid APIs, or support both sides of the 4Mica x402 flow from the same app.
+Use Node.js when you want to protect paid routes, call paid APIs, or support both sides of the 4Mica x402 flow from the same app.
 
-Start with Base Sepolia (`eip155:84532`) and a small price. Once the route returns a paid response end to end, move shared values such as `PRIVATE_KEY`, `PAY_TO`, and `NETWORK` into environment variables.
+Start with Base Sepolia (`eip155:84532`) and a small price. The samples read the buyer key and the seller address from the environment, as `PRIVATE_KEY` and `PAY_TO`.
 
 ## Prerequisites
 
@@ -14,15 +14,14 @@ Before you build, you need:
 - Node.js 18 or later.
 - A package manager such as `pnpm`, `npm`, `yarn`, or `bun`.
 - A dedicated EVM wallet for your app or agent.
-- Testnet gas for the network you want to use.
-- Collateral deposited into 4Mica before the wallet signs paid requests.
+- Test USDC for the buyer wallet. [Get test tokens](/getting-started/test-tokens) shows how to mint it.
+- Collateral deposited into 4Mica before the wallet signs paid requests. The deposit is gasless through the hosted facilitator, so the wallet needs no ETH for it.
 
 Use a test wallet while you develop. Do not commit private keys.
 
 ```bash
 PRIVATE_KEY=0xYourPrivateKey
 PAY_TO=0xYourSellerAddress
-NETWORK=eip155:84532
 ```
 
 <Warning>
@@ -70,13 +69,17 @@ Use a separate service wallet in production. Keep your main wallet away from aut
 
 ## Deposit collateral
 
-Deposit collateral before the buyer signs 4Mica payment guarantees. Collateral backs each guarantee and covers unpaid net positions according to protocol rules.
+Deposit collateral before the buyer signs 4Mica payment guarantees. Collateral backs each guarantee and covers a net position the buyer does not pay.
 
-To learn more about collateral setup, see [Deposits and Withdrawals](/core-concepts/deposits-and-withdrawals).
+```bash
+npx @4mica/cli deposit 5 --asset USDC
+```
+
+The [CLI](/sdks/cli) needs Node.js 22 or later and takes the wallet key from `FOURMICA_WALLET_PRIVATE_KEY` or `--key-file`. To deposit from code, use `client.deposit("5 USDC")` from `@4mica/sdk`, as in the [quickstart](/getting-started/quickstart). To learn more about collateral, see [Deposits and Withdrawals](/core-concepts/deposits-and-withdrawals).
 
 ## Protect a route
 
-For seller-side protection, use `paymentMiddlewareFromConfig` from `@4mica/x402/server/express`. The middleware returns HTTP 402 responses, verifies retried payment headers, settles the guarantee, and serves the protected route after payment succeeds.
+For seller-side protection, use `paymentMiddlewareFromConfig` from `@4mica/x402/server/express`. The middleware returns HTTP 402 to unpaid requests, verifies the payment on the retry, runs your route, and releases the response once the facilitator's `/settle` has recorded the payment.
 
 ```ts
 import express from "express";
@@ -92,7 +95,7 @@ app.use(
         scheme: "4mica-credit",
         price: "$0.10",
         network: "eip155:84532",
-        payTo: "0xYourAddress",
+        payTo: process.env.PAY_TO ?? "0xYourAddress",
       },
       description: "Access to premium content",
     },
@@ -110,7 +113,7 @@ app.listen(3030, () => {
 
 ## Support payment
 
-Use `@x402/fetch` or `@x402/axios` to wrap your HTTP client with automatic 402 handling. The wrappers create unique request IDs, sign payment guarantees using `FourMicaEvmScheme`, and retry requests without any additional code.
+Use `@x402/fetch` or `@x402/axios` to wrap your HTTP client with automatic 402 handling. The wrappers create unique request IDs, sign payment guarantees using `FourMicaEvmScheme`, and retry requests without any additional code. The Axios sample also needs `axios` itself installed.
 
 If you are already using Coinbase x402 clients, keep the same wrapper and swap in `FourMicaEvmScheme` instead of the exact scheme.
 
@@ -123,7 +126,7 @@ import { wrapFetchWithPaymentFromConfig } from "@x402/fetch";
 import { FourMicaEvmScheme } from "@4mica/x402/client";
 import { privateKeyToAccount } from "viem/accounts";
 
-const account = privateKeyToAccount("0xYourPrivateKey");
+const account = privateKeyToAccount(process.env.PRIVATE_KEY as `0x${string}`);
 
 // This scheme client handles the 4Mica x402 flow for fetch:
 // 1. request the protected resource
@@ -141,7 +144,7 @@ const fetchWithPayment = wrapFetchWithPaymentFromConfig(fetch, {
   ],
 });
 
-const response = await fetchWithPayment("http://localhost:3000/premium-content");
+const response = await fetchWithPayment("http://localhost:3030/premium-content");
 const data = await response.json();
 console.log(data);
 ```
@@ -156,7 +159,7 @@ import { wrapAxiosWithPaymentFromConfig } from "@x402/axios";
 import { FourMicaEvmScheme } from "@4mica/x402/client";
 import { privateKeyToAccount } from "viem/accounts";
 
-const account = privateKeyToAccount("0xYourPrivateKey");
+const account = privateKeyToAccount(process.env.PRIVATE_KEY as `0x${string}`);
 const scheme = await FourMicaEvmScheme.create(account);
 
 const api = wrapAxiosWithPaymentFromConfig(axios.create(), {
@@ -168,7 +171,7 @@ const api = wrapAxiosWithPaymentFromConfig(axios.create(), {
   ],
 });
 
-const response = await api.get("http://localhost:3000/premium-content");
+const response = await api.get("http://localhost:3030/premium-content");
 console.log(response.data);
 ```
 
@@ -182,10 +185,10 @@ import { FourMicaEvmScheme } from "@4mica/x402/client";
 import { privateKeyToAccount } from "viem/accounts";
 
 const baseSepoliaScheme = await FourMicaEvmScheme.create(
-  privateKeyToAccount("0xBaseSepoliaPrivateKey"),
+  privateKeyToAccount(process.env.BASE_SEPOLIA_PRIVATE_KEY as `0x${string}`),
 );
 const baseScheme = await FourMicaEvmScheme.create(
-  privateKeyToAccount("0xBasePrivateKey"),
+  privateKeyToAccount(process.env.BASE_PRIVATE_KEY as `0x${string}`),
 );
 
 const fetchWithPayment = wrapFetchWithPaymentFromConfig(fetch, {
@@ -205,7 +208,7 @@ import { wrapFetchWithPayment, x402Client } from "@x402/fetch";
 import { FourMicaEvmScheme } from "@4mica/x402/client";
 import { privateKeyToAccount } from "viem/accounts";
 
-const account = privateKeyToAccount("0xYourPrivateKey");
+const account = privateKeyToAccount(process.env.PRIVATE_KEY as `0x${string}`);
 const scheme = await FourMicaEvmScheme.create(account);
 const client = new x402Client().register("eip155:84532", scheme);
 

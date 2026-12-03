@@ -1,446 +1,261 @@
 ---
 title: "Risk management"
-description: "How 4Mica bounds payment, collateral, settlement, validation, operational, and integration risk across the full payment lifecycle."
+description: "Where risk sits across signing, collateral, validation, and settlement, and who controls each part."
 ---
 
-Risk management in 4Mica is about making exposure explicit.
+4Mica lets a seller serve on a signed guarantee before any money moves. That
+is what makes it fast, and it is also where the risk is: a buyer can sign too
+much, a seller serves before settlement, collateral is tied up, a validation
+can fail, and a payment deadline can be missed.
 
-4Mica lets agents pay at machine speed by accepting signed guarantees before
-final settlement is complete. That creates a powerful user experience, but it
-also introduces a real risk surface: buyers can sign too much, sellers can serve
-before final settlement, collateral can be locked, validation can fail,
-settlement windows can be missed, and integrations can mis-handle payment
-evidence.
+This page names each risk, the layer that controls it, and what to watch.
 
-The goal is not to pretend those risks disappear. The goal is to identify where
-each risk lives, which layer controls it, and what a user or builder should
-monitor.
-
-## The core tradeoff
-
-4Mica separates request-time access from final settlement.
-
-At request time, the buyer signs a guarantee, Core verifies it, and the seller
-can serve. Later, payable guarantees enter netting cycles and settle as net
-positions. Collateral protects the delay between those two moments.
+## The tradeoff
 
 ```mermaid
 flowchart LR
-    A[Buyer policy] --> B[Signed guarantee]
-    B --> C[Core verifies and locks capacity]
-    C --> D[Seller serves request]
-    D --> E[Netting cycle]
-    E --> F{Settlement outcome}
-    F -->|Paid| G[Capacity unlocks]
-    F -->|Default| H[Collateral covers eligible claim]
-    F -->|Cancelled or disputed| I[Resolution rules apply]
+    A[Buyer policy] --> B[Signed payment]
+    B --> C[Core verifies and reserves collateral]
+    C --> D[Seller serves]
+    D --> E[Cycle ends, positions are netted]
+    E --> F{Outcome}
+    F -->|Net debit paid| G[Collateral released]
+    F -->|Not paid| H[Debit taken from collateral]
 ```
 
-This architecture improves speed and capital efficiency, but it means every
-participant should understand the difference between:
+Collateral covers the gap between acceptance and settlement. Keep these
+questions apart:
 
-| Concept | Risk question |
+| Concept | Question |
 | --- | --- |
-| Signature | Did the wallet authorize the exact obligation? |
+| Signature | Did the wallet authorize this exact obligation? |
 | Policy | Should the agent have been allowed to authorize it? |
-| Collateral | Is there enough capacity to back unresolved exposure? |
-| Lifecycle state | Is the guarantee payable, pending, disputed, cancelled, settled, or default-covered? |
-| Settlement | Did the net position resolve before the finality deadline? |
-
-Risk management is the discipline of keeping those questions separate.
+| Collateral | Is there enough available to back it? |
+| Guarantee status | Is it pending validation, payable, netted, settled, cancelled, disputed, or covered from collateral? |
+| Settlement | Was the net debit paid before the deadline? |
 
 ## Risk map
 
-The full 4Mica process has several categories of risk.
-
-| Risk category | Where it appears | Main control |
+| Risk | Where it appears | Main control |
 | --- | --- | --- |
-| Buyer intent risk | Before signing | Seller verification, budgets, approval policy, task limits |
-| Signer risk | When authorizing payment | Key isolation, scoped wallets, policy-gated signing |
-| Payment integrity risk | During x402 payment creation | Structured signatures, unique request IDs, field verification |
-| Seller delivery risk | After payment acceptance | Delivery records, completion criteria, validation, refund rules |
-| Collateral risk | Deposit through withdrawal | Supported assets, collateral ratios, locked exposure monitoring |
-| Settlement risk | Netting and finality | Payment-window monitoring, debtor automation, default coverage |
-| Validation risk | V2 lifecycle | Trusted registries, clear SLA fields, evidence checks |
-| Smart-contract risk | Collateral and settlement contracts | Audits, access controls, deployment verification, emergency controls |
-| External protocol risk | Yield or collateral integrations | Asset limits, Aave/liquidity awareness, configuration checks |
-| Operational risk | Integrations and infrastructure | Monitoring, idempotency, retries, incident response |
-| Abuse risk | Paid and unpaid endpoints | Rate limits, cheap unpaid edge, reputation, fraud controls |
-
-No single mechanism manages all of these. Collateral helps with settlement
-risk; it does not decide buyer intent. Signatures protect payment fields; they
-do not prove output quality. Validation can gate payment; it does not replace
-key management.
+| Buyer intent | Before signing | Seller checks, spend limits, approval policy |
+| Signer | When signing | Key isolation, dedicated wallets, policy in front of the signer |
+| Payment integrity | In the x402 exchange | EIP-712 signature, random request ID, core's checks |
+| Seller delivery | After acceptance | Delivery records, a validation requirement, refund policy |
+| Collateral | Deposit through withdrawal | Watching total, locked, and available |
+| Settlement | Cycle end to finality | Paying the net debit on time; default coverage |
+| Validation | Validated guarantees | Choice of validator, a clear subject and deadline |
+| Smart contract | `Treasury` and `ClearingHouse` | Role-gated functions, pause, bounded seizure, address verification |
+| External protocol | Aave strategy | Awareness of Aave's contract and liquidity risk |
+| Operations | Integrations | Monitoring, idempotency, retries |
+| Abuse | Paid and unpaid routes | Rate limits, a cheap unpaid path |
 
 ## Buyer intent risk
 
-Buyer intent risk is the risk that an agent signs a payment it should not have
-signed.
+A payment can be valid and still be a bad purchase: a fake seller, a price
+that is too high, a route that does not match the task, or an agent in a loop.
 
-The payment can be perfectly valid at the protocol level and still be a bad
-purchase. The seller may be fake, the price may be too high, the route may not
-match the task, the agent may be looping, or the request may leak sensitive
-data.
-
-Before signing, buyer policy should check:
-
-<AccordionGroup>
-  <Accordion title="Seller identity">
-    Confirm the domain, route, reputation, and `payTo` address match the seller
-    the agent intended to use.
-  </Accordion>
-  <Accordion title="Price and budget">
-    Enforce per-request caps, task budgets, daily limits, and approval
-    thresholds.
-  </Accordion>
-  <Accordion title="Asset and network">
-    Allow only the settlement assets and networks expected for the wallet and
-    environment.
-  </Accordion>
-  <Accordion title="Task relevance">
-    Confirm the paid resource is necessary for the current user goal or
-    workflow.
-  </Accordion>
-  <Accordion title="Data exposure">
-    Decide what information the agent is allowed to send to the seller before
-    making the paid request.
-  </Accordion>
-</AccordionGroup>
+Before signing, policy should check the seller and its `payTo` address, the
+price against per-payment and total limits, the asset and network, and whether
+the resource is needed for the task. Decide separately what data the agent may
+send to a seller.
 
 Read [trust and verification](/buyer/trust-and-verification) and
-[safety and permissions](/buyer/safety-and-permissions) for buyer-side policy
-design.
+[safety and permissions](/buyer/safety-and-permissions).
 
 ## Signer and wallet risk
 
-Signer risk is the risk that a key authorizes payments outside the user's
-intent.
-
-This can happen because the key is stolen, copied into an unsafe environment,
-shared too broadly, or attached to an agent with weak policy. It can also happen
-without a key leak if the signing service blindly signs whatever the agent asks
-for.
-
-The safest pattern is:
+A key can be stolen or copied, or a signing service can sign whatever the
+agent asks.
 
 ```mermaid
 flowchart LR
-    A[Agent proposes payment] --> B[Policy checks seller, amount, task, asset]
+    A[Agent proposes payment] --> B[Policy checks seller, amount, asset]
     B --> C{Allowed?}
-    C -->|No| D[Reject or request approval]
-    C -->|Yes| E[Signer authorizes guarantee]
-    E --> F[Core verifies signature]
+    C -->|No| D[Reject or ask for approval]
+    C -->|Yes| E[Signer signs]
+    E --> F[Core verifies]
 ```
 
-Important controls include dedicated wallets, environment separation, scoped
-signing services, key rotation, emergency pause, and least-privilege access to
-signing infrastructure.
-
-Read [wallet](./wallet) and [security](./security) for the wallet and signer
-security model.
+Use dedicated wallets, separate environments, and least-privilege access to
+the signer. Read [wallet](./wallet) and [security](./security).
 
 ## Payment integrity risk
 
-Payment integrity risk is the risk that a payment is malformed, replayed,
-redirected, or interpreted differently by the buyer and seller.
+The payer signs the payer, recipient, amount, asset, settlement cycle, request
+ID, timestamp, and any validation requirement. Core verifies the fields
+against the signature and refuses a reused request identity.
 
-4Mica reduces this risk with structured signed guarantees. The payer signs the
-specific payer, recipient, request ID, amount, asset, timestamp, version, and
-V2 validation policy where applicable. Core verifies the submitted fields
-against the signature and rejects duplicate guarantee identities.
+The application still has to handle:
 
-Integrations still need to handle the surrounding application behavior:
-
-| Control | Why it matters |
+| Control | Why |
 | --- | --- |
-| Unique request IDs | Prevents replay as a new guarantee. |
-| Route binding | Prevents using a payment intended for one resource on another. |
-| Idempotent delivery | Prevents retries from creating duplicate expensive work. |
-| Timeout enforcement | Reduces usefulness of stale signed payloads. |
-| Stored receipts | Provides audit and reconciliation evidence. |
+| A new request ID per payment | A reused one is refused |
+| Idempotent delivery | A retry does not repeat expensive work |
+| Stored receipts | Evidence for reconciliation |
 
 See [how x402 works](./how-x402-works) and
-[transaction lifecycle](./transaction-lifecycle) for the payment fields and
-lifecycle states.
+[transaction lifecycle](./transaction-lifecycle).
 
-## Collateral and capacity risk
+## Collateral risk
 
-Collateral risk is the risk that available capacity is misunderstood.
+A wallet can hold collateral and still be unable to pay, because part of it is
+reserved.
 
-A wallet may own deposited collateral but still be unable to spend or withdraw
-because capacity is locked behind accepted guarantees, pending validation,
-active cycles, settlement windows, or default handling. The raw deposit is not
-the same as available payment capacity.
-
-The key states are:
-
-| State | Risk to watch |
+| Amount | What to watch |
 | --- | --- |
-| Pending deposit | The transaction may not be finalized or synchronized yet. |
-| Total collateral | May be subject to asset support, ratios, and deployment policy. |
-| Locked exposure | Reduces capacity for new guarantees and withdrawals. |
-| Pending withdrawal | May reduce future available capacity. |
-| Default coverage | Can consume locked collateral if settlement fails. |
+| Pending deposit | Not counted until core sees it on-chain |
+| Total | Everything the wallet has deposited for the asset |
+| Locked | Reserved for guarantees that have not settled |
+| Available | Total minus locked; what new payments can use |
+| Pending withdrawal | No longer backs new payments |
 
-Collateral ratios create a buffer between deposited value and guarantee
-capacity. That buffer protects sellers, but it can surprise buyers who expect
-every deposited unit to become spendable immediately.
+Every guarantee is backed in full. The backing is the payer's deposited
+collateral, plus payable guarantees the payer has already received in the same
+cycle and asset. There are no collateral ratios and no unbacked credit.
 
-Read [deposits and withdrawals](./deposits-and-withdrawals) and
-[collateral ratios](./collateral-ratios) before relying on a wallet's capacity
-for production traffic.
+Read [deposits and withdrawals](./deposits-and-withdrawals).
 
 ## Asset and yield risk
 
-Supported collateral assets can carry different risks.
-
-Stablecoins reduce price volatility compared with many crypto assets, but they
-are not risk-free. A stablecoin can face issuer risk, liquidity risk, contract
-risk, depeg risk, freeze or pause behavior, network congestion, or operational
-issues around token decimals and addresses.
-
-Where configured, 4Mica can use Aave under the hood for supported stablecoin
-collateral. That can keep collateral productive, but it introduces an external
-protocol dependency. Users should understand that Aave brings its own contract,
-market, liquidity, governance, and asset risks.
+A stablecoin can depeg, be frozen by its issuer, or lose liquidity. Stablecoin
+collateral is supplied to Aave v3 through the `Treasury`'s strategy, which adds
+Aave's contract, market, and governance risk.
 
 <Warning>
-Yield does not make collateral risk-free. More yield should not be interpreted
-as more safe payment capacity.
+Yield does not make collateral safer, and more yield is not more payment
+capacity.
 </Warning>
 
-Read [no custodial risk](./no-custodial-risk) for where Aave fits and
-[earning yield](./earning-yield) for the purpose of yield-bearing collateral.
+Read [no custodial risk](./no-custodial-risk) and
+[earning yield](./earning-yield).
 
 ## Settlement and default risk
 
-Settlement risk is the risk that a payable obligation does not resolve through
-the normal payment path on time.
-
-After guarantees enter a netting cycle, the system computes net debtor and
-creditor positions. Net debtors need to pay during the payment window. If they
-miss the finality deadline, eligible claims can move to default coverage from
-locked collateral.
+When a cycle ends, core nets each participant's guarantees into one position
+per asset and commits the result on-chain. A net debtor then has a payment
+window. If it does not pay by the deadline, core settles the debit from the
+debtor's collateral.
 
 ```mermaid
 flowchart TB
-    A[Payable guarantees] --> B[Netting cycle]
-    B --> C[Net debit committed]
-    C --> D{Debtor pays during window?}
-    D -->|Yes| E[Normal settlement]
-    D -->|No| F[Eligible default]
-    F --> G[Locked collateral covers claim]
+    A[Payable guarantees] --> B[Cycle ends, positions netted]
+    B --> C[Net debit committed on-chain]
+    C --> D{Debtor pays in the window?}
+    D -->|Yes| E[Settled]
+    D -->|No| F[Debit taken from collateral]
 ```
 
-Default coverage protects sellers, but default is still a negative operational
-outcome. It can reduce the payer's collateral, damage trust, and indicate that
-payment automation or funding controls failed.
+Default coverage protects the seller. If the collateral core recovers cannot
+cover a cycle's claims, the `ClearingHouse` marks a shortfall and creditors
+claim pro rata. For the buyer a default is a failure: it means payment
+automation did not run. Buyers should pay net debits as soon as a
+cycle is payable; the SDK's `settle()` does this and the hosted facilitator
+pays the gas. Sellers should claim net credits.
 
-Buyers should monitor upcoming payment windows and maintain enough settlement
-funds. Sellers should monitor whether credits become claimable, paid, or
-default-covered.
-
-Read [bilateral netting cycles](./bilateral-netting-cycles) and
-[settlements](./settlements) for the cycle and finality model.
+Read [netting cycles](./bilateral-netting-cycles) and
+[settlements](./settlements).
 
 ## Validation and SLA risk
 
-V2 guarantees can make payment depend on validation. That is useful when the
-buyer wants evidence that a job met agreed conditions before it becomes payable.
-
-It also adds a new risk surface:
+A validated guarantee is payable only after the validator it names approves
+it.
 
 | Risk | Example |
 | --- | --- |
-| Wrong registry | The seller proposes a validation registry the deployment does not trust. |
-| Ambiguous success criteria | The buyer and seller disagree on whether the job passed. |
-| Bad subject hash | The validation evidence does not refer to the intended work. |
-| Validator availability | The validator does not publish a result on time. |
-| Score or tag mismatch | The result exists but does not satisfy the signed policy. |
-| Pending collateral | Capacity remains locked while validation is unresolved. |
+| Validator not accepted | The requirement names a validator the deployment does not allow; core refuses the payment |
+| Ambiguous subject | Buyer and seller disagree about what was to be approved |
+| No answer in time | The validator has not approved by the deadline; the guarantee is cancelled and the seller is not paid |
+| Rejection | The validator rejects; the guarantee is disputed and the collateral is released |
+| Tied-up collateral | The amount stays reserved while validation is pending |
 
-Good validation policies are specific before signing. They bind the registry,
-validator, subject, job, score threshold, and required tag in a way Core and the
-contracts can verify.
+The deadline is the earlier of the one the payer signed and the cycle's
+resolution cutoff. Agree on the validator, the subject, and the deadline
+before signing.
 
 Read [configurable SLAs](./configurable-slas) and
-[transaction lifecycle](./transaction-lifecycle) for V2 validation behavior.
+[transaction lifecycle](./transaction-lifecycle).
 
-## Seller delivery and quality risk
+## Seller delivery risk
 
-Seller risk is not only “will I get paid?” It is also “can I prove what I
-delivered?”
+A seller needs to be paid and to be able to show what it delivered.
 
-A seller should keep delivery records that connect the paid request to the work
-performed. This matters for support, disputes, refunds, abuse investigation,
-and reconciliation.
+- Return the 402 before expensive work.
+- Do not release a paid response until `/settle` succeeds. The payment
+  middleware enforces this.
+- The middleware runs your handler after `/verify` and before `/settle`. For
+  expensive work, call `/settle` yourself first. See
+  [verify vs settle](./how-x402-works#verify-vs-settle).
+- Keep the request, the guarantee receipt, and the delivery record together.
+- Make retries idempotent.
 
-Good seller controls include:
-
-- return a 402 before expensive work;
-- verify or settle payment before serving protected output;
-- define completion criteria for each paid route;
-- keep request, payment, delivery, and settlement records together;
-- make retries idempotent;
-- cap expensive jobs for unknown buyers;
-- publish refund or failure policies where relevant.
-
-Read [seller risk and abuse prevention](/seller/risk-and-abuse-prevention) and
-[proof and disputes](/seller/proof-and-disputes) for route-level guidance.
+Read [risk and abuse prevention](/seller/risk-and-abuse-prevention) and
+[proof and disputes](/seller/proof-and-disputes).
 
 ## Smart-contract and deployment risk
 
-4Mica reduces reliance on private ledgers, but smart contracts and deployment
-configuration still matter.
-
-Users and integrators should verify:
-
-| Item | Why it matters |
+| Check | Why |
 | --- | --- |
-| Network | A testnet deposit does not protect mainnet payments. |
-| Contract address | Depositing to the wrong contract can lose funds or create no capacity. |
-| Supported assets | Unsupported tokens do not create payment capacity. |
-| Token decimals | Wrong units can underpay or overpay. |
-| Validation registry allowlist | V2 payments depend on trusted registry configuration. |
-| Accepted guarantee versions | Unsupported versions should not be signed or accepted. |
-| Emergency controls | Pauses and access controls affect incident response. |
+| Network | A testnet deposit backs nothing on mainnet |
+| Contract address | Use the addresses core publishes |
+| Supported assets | An unlisted token is not accepted as collateral |
+| Token decimals | Wrong units overpay or underpay |
+| Validators | A validated guarantee needs a validator the deployment allows |
+| Pause | A paused `Treasury` stops deposits and withdrawals |
 
-Use [`GET /core/public-params`](/api-reference/operator/public-params),
+Read the active configuration from
+[`GET /core/public-params`](/api-reference/operator/public-params),
 [`GET /core/tokens`](/api-reference/operator/tokens), and
-[supported networks](/getting-started/supported-networks) as references for
-active configuration.
+[supported networks](/getting-started/supported-networks).
 
-## Facilitator and API risk
+## Facilitator risk
 
-The facilitator helps sellers validate and submit payments, but it is still a
-trust boundary.
+If the facilitator is down, new payments cannot be accepted. A seller that
+points at the wrong facilitator, or advertises a network it does not serve,
+gets refusals.
 
-Risks include facilitator downtime, stale configuration, misconfigured URLs,
-incorrect assumptions about supported schemes, and sellers serving content after
-only a weak or local check.
+- Use the facilitator for the network you advertise.
+- Treat a payment as accepted only after `/settle` succeeds.
+- Store the guarantee receipt.
+- On a facilitator error, do not serve.
 
-Sellers should:
+Read [facilitator](./facilitator) and the
+[Facilitator API](/api-reference/facilitator/verify).
 
-- configure the intended facilitator URL per environment
-- verify payment requirements match the route being served
-- call `/verify` before expensive work when appropriate
-- call `/settle` before treating the payment as accepted
-- persist the returned certificate or receipt
-- handle facilitator errors without serving unpaid work
-
-Read [facilitator](./facilitator), [payment flow](/api-reference/payment-flow),
-and the [Facilitator API](/api-reference/facilitator/verify) reference.
-
-## Webhook and observability risk
-
-Events are useful only if they are verified and processed safely.
-
-Webhook risks include forged events, replayed deliveries, duplicate processing,
-out-of-order events, missing retries, and accidental logging of secrets or
-sensitive bodies.
-
-Secure event handling should verify signatures over the raw body, check
-timestamps, store event IDs, process idempotently, queue work after verification,
-and reconcile against Core state when needed.
-
-Read [webhook security](/webhooks/security), [webhook best practices](/webhooks/best-practices),
-and [webhook FAQs](/webhooks/faqs).
-
-## Abuse and economic risk
-
-Agents move quickly. Small mistakes can become expensive when repeated many
-times.
-
-Common abuse patterns include:
+## Abuse risk
 
 <AccordionGroup>
-  <Accordion title="Unpaid edge abuse">
-    Attackers repeatedly hit protected routes to make quote generation,
-    discovery, or pre-work expensive. Keep the unpaid 402 path cheap.
+  <Accordion title="Unpaid traffic">
+    Repeated requests to a protected route cost you whatever the 402 path
+    costs. Keep it cheap.
   </Accordion>
   <Accordion title="Invalid payment spam">
-    Repeated bad signatures, wrong assets, stale payloads, or mismatched routes
-    can waste validation resources. Rate limit and monitor failures.
-  </Accordion>
-  <Accordion title="Free-trial farming">
-    Trial credits can be farmed across wallets, IPs, accounts, or agent
-    identities unless they are narrowly scoped.
+    Bad signatures, wrong assets, and stale payloads waste verification. Rate
+    limit and watch the failure rate.
   </Accordion>
   <Accordion title="Agent spend loops">
-    A buyer agent may repeatedly pay for low-value resources unless budgets,
-    task limits, and stop conditions are enforced.
-  </Accordion>
-  <Accordion title="Refund or dispute abuse">
-    Sellers need delivery evidence and published completion criteria before
-    disputes happen.
+    An agent can keep paying for low-value resources. Enforce a total limit
+    and stop conditions.
   </Accordion>
 </AccordionGroup>
 
-Risk controls should match route cost. A tiny deterministic lookup and a
-long-running compute job should not use the same limits.
+## What to monitor
 
-## Operational risk
-
-Operational risk is the everyday risk that systems fail in boring ways:
-network outages, RPC issues, clock drift, queue delays, database bugs, stale
-configuration, failed token approvals, retry storms, or missing logs.
-
-Production integrations should monitor:
-
-| Signal | Why it matters |
+| Signal | Why |
 | --- | --- |
-| Deposit synchronization | Confirms collateral became usable. |
-| Available capacity | Shows whether agents can keep signing. |
-| Accepted guarantees | Reveals current exposure. |
-| Pending validation | Shows locked capacity that may not settle soon. |
-| Cycle state | Indicates upcoming settlement obligations. |
-| Net debits | Requires debtor payment automation. |
-| Net credits | Indicates claimable seller value. |
-| Defaults | Signals failed settlement behavior. |
-| Webhook failures | Can leave application state stale. |
-| Error rates | Shows integration or abuse problems early. |
+| Available collateral | Whether the agent can keep paying |
+| Guarantees pending validation | Collateral reserved with no payment yet |
+| Open net debits and their deadlines | Unpaid debits become defaults |
+| Open net credits | Money to claim |
+| Defaults | Payment automation failed |
+| `/settle` error rate | Integration or abuse problems |
 
-If an integration cannot observe a lifecycle state, it should be conservative
-about spending, serving expensive work, and withdrawing collateral.
-
-## Risk ownership
-
-Different parties own different risks.
+## Who owns what
 
 | Party | Owns |
 | --- | --- |
-| Buyer | Seller verification, spend policy, signer security, task limits, settlement payment readiness |
-| Seller | Pricing clarity, paid-route controls, delivery proof, abuse prevention, facilitator configuration |
-| Operator | Core configuration, accepted versions, asset support, validation registry allowlists, service reliability |
-| Protocol contracts | Collateral rules, withdrawal conditions, settlement/default enforcement |
-| External protocols | Their own contract, market, liquidity, governance, and asset risks |
-
-This division matters. If a buyer signs an allowed payment to a fake seller,
-that is not the same failure as a bad signature or insufficient collateral. If
-a seller serves before settlement acceptance, that is not the same failure as a
-debtor default. Naming the layer makes the response clearer.
-
-## Practical mitigation checklist
-
-<Steps>
-  <Step title="Start with low exposure">
-    Use testnets, dedicated wallets, small deposits, and low per-request limits
-    until the full lifecycle is observable.
-  </Step>
-  <Step title="Gate signing with policy">
-    Check seller identity, route, amount, asset, network, task context, and
-    budget before the signer is allowed to authorize a guarantee.
-  </Step>
-  <Step title="Keep unpaid work cheap">
-    Return payment requirements before expensive compute, model calls, or
-    downstream requests.
-  </Step>
-  <Step title="Monitor lifecycle state">
-    Track accepted guarantees, pending validation, cycles, settlement windows,
-    defaults, and withdrawal eligibility.
-  </Step>
-  <Step title="Plan incident response">
-    Be able to pause signing, rotate keys, revoke credentials, preserve
-    evidence, and withdraw only eligible collateral.
-  </Step>
-</Steps>
+| Buyer | Seller checks, spend policy, signer security, paying net debits |
+| Seller | Pricing, route protection, delivery evidence, abuse prevention, facilitator choice |
+| 4Mica core | Accepting payments, netting and committing cycles, covering defaults, the asset and validator lists |
+| Contracts | Collateral custody, the grace period, cycle settlement |
+| Aave | Its own contract, market, and governance risk |

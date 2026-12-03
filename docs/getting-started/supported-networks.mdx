@@ -1,42 +1,61 @@
 ---
 title: "Supported networks"
-description: "List the networks and identifiers supported by 4Mica."
+description: "The networks 4Mica is live on, their identifiers, endpoints, and accepted collateral."
 ---
+
+4Mica is live on Base mainnet and on two testnets, Base Sepolia and Ethereum Sepolia. Ethereum mainnet is coming soon.
 
 4Mica uses <Tooltip headline="CAIP-2" tip="Chain Agnostic Improvement Proposal 2: a standard format for identifying blockchain networks, such as eip155:8453 for Base.">CAIP-2</Tooltip> network IDs so buyers, sellers, SDKs, and facilitator calls all refer to the same chain.
 
-Use the network ID in payment requirements, SDK configuration, and scheme registration. Use the API URL when your server talks to the 4Mica facilitator for that network.
+## Networks
 
-## Values
+| Network | Status | Network ID | SDK and CLI name | Funds |
+| --- | --- | --- | --- | --- |
+| Base | Live | `eip155:8453` | `base` | Real |
+| Base Sepolia | Live | `eip155:84532` | `base-sepolia` | Test tokens |
+| Ethereum Sepolia | Live | `eip155:11155111` | `ethereum-sepolia` | Test tokens |
+| Ethereum | Coming soon | `eip155:1` | `ethereum` | Real |
 
-```txt
-Base Sepolia
-Network ID: eip155:84532
-Core API URL: https://base.sepolia.api.4mica.io/
-Facilitator URL: https://testnet.payment.4mica.io/
-Accepted collateral: USDC 0xba50Cd2A20f6DA35D788639E581bca8d0B5d4D5f, USDT 0x0a215D8ba66387DCA84B284D18c3B4ec3de6E54a (Aave test tokens)
-Use for: Development, examples, demos, integration testing, and pilots
+Use the network ID in payment requirements and scheme registration. Use the SDK and CLI name in `FourMica.connect`, `FOURMICA_NETWORK`, and `--network`; both also accept the network ID.
 
-Base
-Network ID: eip155:8453
-Core API URL: https://base.api.4mica.io/
-Use for: Production traffic on the previous protocol version; the 2.0 upgrade is pending
+## Endpoints
 
-Ethereum Sepolia
-Network ID: eip155:11155111
-Core API URL: https://ethereum.sepolia.api.4mica.io/
-Use for: Legacy, x402 v1 only
-```
+| Network | Core API URL | Hosted facilitator |
+| --- | --- | --- |
+| Base | `https://base.api.4mica.io/` | `https://payment.4mica.io/` |
+| Base Sepolia | `https://base.sepolia.api.4mica.io/` | `https://testnet.payment.4mica.io/` |
+| Ethereum Sepolia | `https://ethereum.sepolia.api.4mica.io/` | `https://testnet.payment.4mica.io/` |
 
-The Base Sepolia tokens are Aave's testnet tokens, minted through Aave's public faucet contract
-rather than a Circle faucet; see the [quickstart](/getting-started/quickstart) for the one-line mint.
-Ask core which tokens it accepts on any network with
-[`GET /core/tokens`](/api-reference/operator/tokens).
+The SDKs and the CLI fill in both URLs when you name a network, so you rarely type them. The hosted facilitator sponsors gas for ERC-20 deposits, withdrawals, and cycle payments on its networks. One testnet facilitator serves both testnets and routes each request by its network ID.
+
+Ask a facilitator which networks it serves with [`GET /supported`](/api-reference/facilitator/supported).
+
+## Accepted collateral
+
+Core decides which tokens it accepts on each network. Ask it with [`GET /core/tokens`](/api-reference/operator/tokens) on the network's core API URL; that list is always current.
+
+On the testnets, core accepts Aave's test tokens:
+
+| Network | USDC | USDT |
+| --- | --- | --- |
+| Base Sepolia | `0xba50Cd2A20f6DA35D788639E581bca8d0B5d4D5f` | `0x0a215D8ba66387DCA84B284D18c3B4ec3de6E54a` |
+| Ethereum Sepolia | `0x94a9D9AC8a22534E3FaCa9F4e7F2E2cf85d5E4C8` | `0xaA8E23Fb1079EA71e0a56F48a2aA51851D8433D0` |
+
+These are not Circle's testnet USDC, so a Circle faucet does not help. Mint them from Aave's faucet contract; see [Get test tokens](/getting-started/test-tokens).
+
+The token list holds ERC-20 tokens only. The Treasury also takes native ETH as collateral, written as the zero address wherever an asset address is needed. An ETH deposit is not gasless, and ETH earns no yield; stablecoin collateral can.
 
 ## Choosing a network
 
-- Start with **Base Sepolia**. It is the network the SDKs default to and the one the 2.0 protocol
-  runs on today.
-- **Base** still runs the previous protocol version. SDK 2.0 clients cannot pay there until the
-  mainnet upgrade lands; this page will change when it does.
-- **Ethereum Sepolia** is kept for legacy integrations and serves x402 v1 only.
+- **Build on Base Sepolia.** It is the default testnet in the CLI and the network the examples in these docs use.
+- **Use Ethereum Sepolia** when you need to test on Ethereum itself. It runs the same protocol version and uses the same testnet facilitator.
+- **Go live on Base.** Collateral, guarantees, and settlement there move real funds.
+- **Ethereum mainnet is coming soon.** The SDKs already know its name and network ID, but there is no hosted facilitator for it yet. Do not send funds there until this page lists it as live.
+
+<Warning>
+  The SDKs default to Base mainnet when you name no network. Name the network explicitly in every
+  example, test, and deployment so a missing setting cannot move real funds. The CLI is the
+  exception: it defaults to Base Sepolia and uses mainnet only when you ask for it.
+</Warning>
+
+Collateral is tied to the network it was deposited on. A deposit on Base Sepolia does not back a payment on Base, or on Ethereum Sepolia.
