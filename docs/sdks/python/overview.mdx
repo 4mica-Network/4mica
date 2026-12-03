@@ -68,7 +68,7 @@ asyncio.run(main())
   Pass `network="base-sepolia"` while you develop.
 </Warning>
 
-`FourMica.connect` reaches the core service for its public parameters and checks that core accepts the payment version this SDK signs. `async with` closes the session when the block exits, even if a call raises. Outside a `with` block, call `await client.aclose()` in a `finally` clause. The other samples on these pages run inside a coroutine like `main`.
+`FourMica.connect` reaches the core service for its public parameters and checks that core accepts the payment payload version this SDK signs. `async with` closes the session when the block exits, even if a call raises. Outside a `with` block, call `await client.aclose()` in a `finally` clause. The other samples on these pages run inside a coroutine like `main`.
 
 Test collateral on the testnets is Aave's test USDC, minted from Aave's public faucet contract. [Get test tokens](/getting-started/test-tokens) shows how to mint it.
 
@@ -130,7 +130,7 @@ print(to_caip2("BASE_SEPOLIA"))  # "eip155:84532"
 - **`settlement`**: settle a cleared cycle from either side. The debtor pays, the creditor claims.
 - **`account`** / **`tokens`**: the signer's balances and supported-token metadata.
 
-Alongside it, `X402Flow` turns a `402 Payment Required` response into a signed payment header, and `fourmica_sdk.app` is the seller's client for the 4Mica app API.
+Alongside it, `X402Flow` turns a `402 Payment Required` response into a signed payment header, and `fourmica_sdk.app` is the seller's client for the app API behind the 4Mica dashboard.
 
 To build a `Client` yourself, use `ConfigBuilder` and `Client.connect`; see [Configuration](/sdks/python/configuration#advanced-exact-control).
 

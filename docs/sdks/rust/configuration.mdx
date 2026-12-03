@@ -18,7 +18,7 @@ description: "Configure a 4Mica Rust client with ClientBuilder, environment vari
 | `rpc_url(url)` | The network's core API URL | Core API URL of a self-hosted deployment. Replaces `network` and its hosted facilitator. |
 | `facilitator_url(url)` | The network's hosted facilitator | Facilitator that sponsors gas. An explicit URL always wins over a network's. |
 | `ethereum_http_rpc_url(url)` | Fetched from core | Ethereum JSON-RPC endpoint for chain reads and the wallet's own transactions. |
-| `contract_address(address)` | Fetched from core | Address of the Core4Mica contract. |
+| `contract_address(address)` | Fetched from core | Address of the Treasury contract, which holds collateral. |
 | `credentials(credentials)` | `Credentials::Siwe` | How API calls authenticate; see [Authentication](#authentication). |
 | `bearer_token(token)` | None | Shorthand for `credentials(Credentials::Bearer(token))`. A blank token is ignored. |
 | `auth_url(url)` | The core API URL | Auth base URL for SIWE credentials. |
@@ -87,7 +87,7 @@ See the [network table](/sdks/rust/overview#networks) for shorthands, CAIP-2 ids
 | `4MICA_RPC_URL` | Core API URL of a self-hosted deployment. |
 | `4MICA_FACILITATOR_URL` | Facilitator that sponsors gas. |
 | `4MICA_ETHEREUM_HTTP_RPC_URL` | Ethereum JSON-RPC endpoint. |
-| `4MICA_CONTRACT_ADDRESS` | Core4Mica contract address. |
+| `4MICA_CONTRACT_ADDRESS` | Treasury contract address. |
 | `4MICA_BEARER_TOKEN` | Access token. Selects bearer credentials in place of SIWE. |
 | `4MICA_AUTH_URL` | Auth base URL for SIWE credentials. |
 | `4MICA_AUTH_REFRESH_MARGIN_SECS` | Token refresh margin in seconds. |
@@ -116,7 +116,7 @@ Setters you call on the returned builder win over the environment: here `network
 
 <Note>
   The Rust SDK reads the `4MICA_*` names only. It does not read the
-  `FOURMICA_*` names the TypeScript SDK accepts.
+  `FOURMICA_*` names the TypeScript and Python SDKs accept.
 </Note>
 
 ## Signers

@@ -135,7 +135,7 @@ The SDK records core's clock and the new cycle from these refusals, and the cuto
 | --- | --- |
 | `MalformedReceipt(..)` | The receipt does not decode: not hex, too short, or an unknown layout. |
 | `UnreadableReceiptSignature` | The receipt's signature is not a readable ECDSA signature. |
-| `ReceiptSignerMismatch { expected, recovered }` | The receipt was signed by someone other than the operator signer. |
+| `ReceiptSignerMismatch { expected, recovered }` | The receipt was signed by someone other than core's guarantee signer. |
 
 ## Distinguishing errors
 

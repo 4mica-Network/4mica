@@ -76,7 +76,7 @@ let supported = client.tokens.supported().await?;
 
 ## Withdrawals
 
-Withdrawals are timelocked, with one builder per step:
+A withdrawal waits out a grace period, with one builder per step:
 
 ```rust
 client.withdraw.request(asset, U256::from(2_000_000u64)).send().await?;
@@ -141,7 +141,7 @@ Each receipt reports the route that ran. Deposits and payments report a `TokenRo
 
 ## Payment guarantees
 
-The payer signs a payment. The recipient redeems it for the operator's receipt and verifies it. In the example, `recipient` is the recipient's `Address`.
+The payer signs a payment. The recipient redeems it for core's guarantee receipt and verifies it. In the example, `recipient` is the recipient's `Address`.
 
 ```rust
 use sdk_4mica::Guarantee;
@@ -165,17 +165,17 @@ println!("{} guaranteed to {}", guarantee.amount, guarantee.recipient);
 
 - `new_payment(recipient, amount, asset)`: a payment payload scoped to the asset's active cycle.
 - `sign_request(payload)`: signs the payload as the payer and returns a `PaymentRequest`.
-- `issue_guarantee(request)`: redeems a signed request for the operator's `GuaranteeReceipt`, as the recipient.
-- `verify_guarantee(&receipt)`: checks that the operator signed the receipt and returns the `Guarantee` it attests.
+- `issue_guarantee(request)`: redeems a signed request for core's `GuaranteeReceipt`, as the recipient.
+- `verify_guarantee(&receipt)`: checks that core's guarantee signer signed the receipt and returns the `Guarantee` it attests.
 - `list_received()`: payments guaranteed to the signer as a recipient.
 - `active_cycle(asset)`: the cycle payments for the asset must be signed for right now.
 - `checkpoint_active_cycle(asset)` and `checkpoint_cycle(asset, cycle_id)`: sign and submit a checkpoint; see [Checkpoints](#checkpoints).
 
 <Note>
-  Verification is offline. It reaches neither the chain nor the operator. A
+  Verification is offline. It reaches neither the chain nor core. A
   service that holds no `Client` can run the same check with
   `sdk_4mica::verify_guarantee_receipt`, which takes the receipt, the
-  GuaranteeRegistry EIP-712 domain, and the operator's signer address. A
+  GuaranteeRegistry EIP-712 domain, and the address of core's guarantee signer. A
   receipt that has not been verified attests nothing.
 </Note>
 

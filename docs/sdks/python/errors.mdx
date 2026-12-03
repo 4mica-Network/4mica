@@ -96,7 +96,7 @@ Two results are not exceptions at all. `client.settle()` records an unknown outc
 | --------------------------------- | ------------------------------------------------------------------ |
 | `MalformedReceiptError`           | The receipt does not decode: not hex, too short, or an unknown layout. |
 | `UnreadableReceiptSignatureError` | The receipt's signature is not a readable ECDSA signature.         |
-| `ReceiptSignerMismatchError`      | The receipt was signed by someone other than the operator signer. Carries `.expected` and `.recovered`. |
+| `ReceiptSignerMismatchError`      | The receipt was signed by someone other than core's guarantee signer. Carries `.expected` and `.recovered`. |
 
 ## Distinguishing errors
 
@@ -107,7 +107,7 @@ from fourmica_sdk import (
     CheckpointRequiredError,  # core wants a checkpoint before issuing more
     ContractError,  # on-chain call failed or unexpected result
     Erc20AllowanceRequiredError,  # a token pull needs an approve() first
-    ReceiptSignerMismatchError,  # the receipt was not signed by the operator
+    ReceiptSignerMismatchError,  # the receipt was not signed by core's guarantee signer
     RpcError,  # 4Mica core service error (has .status_code, .code, .details)
 )
 
@@ -118,7 +118,7 @@ try:
 except CheckpointRequiredError as err:
     ...  # the payer must checkpoint err.details.cycle_id before core issues more
 except ReceiptSignerMismatchError:
-    ...  # bad receipt: the operator did not sign this guarantee
+    ...  # bad receipt: core's guarantee signer did not sign this guarantee
 except Erc20AllowanceRequiredError:
     await client.settlement.pay(cycle_id).self_funded().approve()
 except ContractError:

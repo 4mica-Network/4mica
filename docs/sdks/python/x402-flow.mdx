@@ -78,7 +78,7 @@ client = await session.low_level()  # or a Client you built with ConfigBuilder
 flow = X402Flow.from_client(client)
 ```
 
-There is no tab step: each payment carries a random `req_id` minted locally, and uniqueness is all core asks of it. The only read before signing is the asset's active settlement cycle. The flow builds the payment with `client.new_payment`, scoped to that cycle and stamped by core's clock, and signs it with the client as the payer. Both signing methods raise `X402Error` unless the scheme is exactly `4mica-credit`.
+There is no setup step per seller: each payment carries a random `req_id` minted locally, and uniqueness is all core asks of it. The only read before signing is the asset's active settlement cycle. The flow builds the payment with `client.new_payment`, scoped to that cycle and stamped by core's clock, and signs it with the client as the payer. Both signing methods raise `X402Error` unless the scheme is exactly `4mica-credit`.
 
 ### What the SDK expects
 
@@ -117,7 +117,7 @@ async with httpx.AsyncClient() as http:
 
 ### Version 2
 
-Version 2 delivers requirements in a base64-encoded `PAYMENT-REQUIRED` header and signs them into a `PAYMENT-SIGNATURE` header. If `accepted.extra["validation"]` is present, the SDK attaches the validation requirement to the signed payment.
+Version 2 delivers requirements in a base64-encoded `payment-required` header and signs them into a `PAYMENT-SIGNATURE` header. If `accepted.extra["validation"]` is present, the SDK attaches the validation requirement to the signed payment.
 
 ```python
 import base64
@@ -125,11 +125,11 @@ import json
 
 from fourmica_sdk import X402PaymentRequired
 
-# 1) GET the protected endpoint and read the PAYMENT-REQUIRED header
+# 1) GET the protected endpoint and read the payment-required header
 res = await http.get("https://resource-url/resource")
-header = res.headers.get("PAYMENT-REQUIRED")
+header = res.headers.get("payment-required")
 if header is None:
-    raise RuntimeError("missing PAYMENT-REQUIRED header")
+    raise RuntimeError("missing payment-required header")
 
 # 2) Decode and parse the challenge
 payment_required = X402PaymentRequired.from_raw(json.loads(base64.b64decode(header)))
@@ -175,11 +175,11 @@ async def settle(
             settled.settlement.error_message,
         )
         return
-    # settled.settlement.receipt is the operator's GuaranteeReceipt, read from
+    # settled.settlement.receipt is core's GuaranteeReceipt, read from
     # the facilitator's extra.receipt
 ```
 
-The signed payment carries the request in two forms: `payment.envelope` is the wire object the facilitator takes, and `payment.payload` is the typed `PaymentRequest`. When the facilitator relays the operator's receipt, `settlement.receipt` holds it as a `GuaranteeReceipt`. Check it with `client.payment.verify_guarantee`.
+The signed payment carries the request in two forms: `payment.envelope` is the wire object the facilitator takes, and `payment.payload` is the typed `PaymentRequest`. When the facilitator relays core's receipt, `settlement.receipt` holds it as a `GuaranteeReceipt`. Check it with `client.payment.verify_guarantee`.
 
 <Note>
   `settle_payment` only hits `/settle`. Resource servers should still verify a

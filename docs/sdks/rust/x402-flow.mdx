@@ -180,7 +180,7 @@ async fn settle(
 
 Wrap v2 requirements as `X402Requirements::V2(accepted)`. The requirements must be the same x402 version as the payment, or the call returns `X402Error::InvalidVersion`. End a facilitator URL that has a path with a trailing slash, because `settle` is joined onto it as a relative URL.
 
-`settled.settlement` is the facilitator's JSON body. When the facilitator relays the operator's receipt, it is under `extra.receipt`. Check it with `verify_guarantee` before you serve the response.
+`settled.settlement` is the facilitator's JSON body. When the facilitator relays core's receipt, it is under `extra.receipt`. Check it with `verify_guarantee` before you serve the response.
 
 <Note>
   `settle_payment` only calls `/settle`. Verify a payment before you grant

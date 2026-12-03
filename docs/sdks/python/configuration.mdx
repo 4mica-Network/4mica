@@ -49,16 +49,15 @@ With neither `private_key` nor `signer`, `FourMica.connect()` reads its configur
 ```bash
 export FOURMICA_WALLET_PRIVATE_KEY="0x..."
 export FOURMICA_NETWORK="base-sepolia"   # shorthand or CAIP-2 id
-# or point at a self-hosted core instead:
-# export FOURMICA_RPC_URL="https://core.example.com/"
 
-# Optional overrides:
-export FOURMICA_FACILITATOR_URL="https://testnet.payment.4mica.io/"
-export FOURMICA_ETHEREUM_HTTP_RPC_URL="http://localhost:8545"
-export FOURMICA_CONTRACT_ADDRESS="0x..."
-export FOURMICA_BEARER_TOKEN="Bearer <access_token>"
-export FOURMICA_AUTH_URL="https://base.sepolia.api.4mica.io/"
-export FOURMICA_AUTH_REFRESH_MARGIN_SECS="60"
+# Optional overrides. Leave them unset to use the network's defaults.
+# export FOURMICA_RPC_URL="https://core.example.com/"          # a self-hosted core, instead of FOURMICA_NETWORK
+# export FOURMICA_FACILITATOR_URL="https://testnet.payment.4mica.io/"
+# export FOURMICA_ETHEREUM_HTTP_RPC_URL="http://localhost:8545"
+# export FOURMICA_CONTRACT_ADDRESS="0x..."
+# export FOURMICA_BEARER_TOKEN="Bearer <access_token>"
+# export FOURMICA_AUTH_URL="https://base.sepolia.api.4mica.io/"
+# export FOURMICA_AUTH_REFRESH_MARGIN_SECS="60"
 ```
 
 ```python
@@ -169,7 +168,7 @@ async with await Client.connect(cfg) as client:
     print("signing as", client.signer_address)
 ```
 
-A `ConfigBuilder` with no `network` or `rpc_url` call builds a Base mainnet configuration. `network()` raises a `ConfigError` for a network 4Mica does not host. `build()` raises one when a signer or wallet key is missing, a URL, key, or address is malformed, or the auth refresh margin is not a non-negative integer.
+A `ConfigBuilder` with no `network` or `rpc_url` call builds a Base mainnet configuration. `network()` raises a `ConfigError` for a name it does not know. It accepts `ethereum` (`eip155:1`), which is [coming soon](/getting-started/supported-networks) and has no hosted facilitator yet, so a known name is not proof that a network is live. `build()` raises one when a signer or wallet key is missing, a URL, key, or address is malformed, or the auth refresh margin is not a non-negative integer.
 
 An Ethereum RPC endpoint is only used by paths that read chain state or send transactions. A client that only signs never touches the chain.
 

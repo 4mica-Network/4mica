@@ -13,7 +13,7 @@ description: "Initialize a 4Mica client with ConfigBuilder, environment variable
 | ---------------- | ---------------------------------------- | --------------------------------------------------------------------------- |
 | `privateKey`     | —                                        | Hex private key. Mutually exclusive with `signer`.                          |
 | `signer`         | —                                        | A viem `Account` with `signTypedData` and `signMessage` (CDP, Privy, Turnkey, KMS). |
-| `network`        | `base` (mainnet)                         | Network shorthand or CAIP-2 id. When reading the environment, `FOURMICA_NETWORK` comes first. |
+| `network`        | `FOURMICA_NETWORK` when the environment is read, else `base` (mainnet) | Network shorthand or CAIP-2 id. A value you pass wins over `FOURMICA_NETWORK`. |
 | `facilitatorUrl` | The network's hosted facilitator         | Facilitator that sponsors gas. Without one, deposits are the wallet's own transactions. |
 | `rpcUrl`         | The network's hosted core                | Core API URL of a self-hosted deployment. Replaces `network`.              |
 | `spend`          | `{ perPayment: "1 USDC" }`               | Limits on what `client.fetch` pays: `perPayment`, `total`, `payTo`. See [spend limits](/buyer/make-paid-requests-automatically#spend-limits). |
@@ -31,7 +31,7 @@ await using client = await FourMica.connect({
 });
 ```
 
-`connect` throws a `ConfigError` when no signer is given, when both `privateKey` and `signer` are, or when a network or URL is invalid. A malformed `spend` amount also fails here, not on the first payment.
+`connect` throws a `ConfigError` when no signer is given, when both `privateKey` and `signer` are, or when a network or URL is invalid. A malformed `spend` amount also fails here, with an `InvalidParamsError`, not on the first payment.
 
 Pass `network` explicitly. The default is Base mainnet, so a session connected without a network moves real funds. Use `"base-sepolia"` or `"ethereum-sepolia"` while you develop; see [supported networks](/getting-started/supported-networks).
 
@@ -42,14 +42,15 @@ With neither `privateKey` nor `signer`, `FourMica.connect()` reads its configura
 ```bash
 export FOURMICA_WALLET_PRIVATE_KEY="0x..."
 export FOURMICA_NETWORK="base-sepolia"   # shorthand or CAIP-2 id
-# or point at a self-hosted core instead:
-# export FOURMICA_RPC_URL="https://core.example.com/"
-export FOURMICA_FACILITATOR_URL="https://testnet.payment.4mica.io/"
-export FOURMICA_ETHEREUM_HTTP_RPC_URL="http://localhost:8545"
-export FOURMICA_CONTRACT_ADDRESS="0x..."
-export FOURMICA_BEARER_TOKEN="Bearer <access_token>"
-export FOURMICA_AUTH_URL="https://base.sepolia.api.4mica.io/"
-export FOURMICA_AUTH_REFRESH_MARGIN_SECS="60"
+
+# Optional overrides. Leave them unset to use the network's defaults.
+# export FOURMICA_RPC_URL="https://core.example.com/"          # a self-hosted core, instead of FOURMICA_NETWORK
+# export FOURMICA_FACILITATOR_URL="https://testnet.payment.4mica.io/"
+# export FOURMICA_ETHEREUM_HTTP_RPC_URL="http://localhost:8545"
+# export FOURMICA_CONTRACT_ADDRESS="0x..."
+# export FOURMICA_BEARER_TOKEN="Bearer <access_token>"
+# export FOURMICA_AUTH_URL="https://base.sepolia.api.4mica.io/"
+# export FOURMICA_AUTH_REFRESH_MARGIN_SECS="60"
 ```
 
 ```ts
@@ -58,7 +59,7 @@ import { FourMica } from "@4mica/sdk";
 await using client = await FourMica.connect({ network: "base-sepolia" });
 ```
 
-Options you pass still win: here `network` overrides `FOURMICA_NETWORK`. `FOURMICA_NETWORK` takes precedence over `FOURMICA_RPC_URL`. When you pass `privateKey` or `signer`, the environment is not read at all.
+Options you pass win: here `network` overrides `FOURMICA_NETWORK`. Within the environment, `FOURMICA_NETWORK` takes precedence over `FOURMICA_RPC_URL`. When you pass `privateKey` or `signer`, the environment is not read at all.
 
 <Note>
   The older `4MICA_*` names still work. Setting both names of one variable to
@@ -137,11 +138,13 @@ Auth is enabled by default, and the first authenticated RPC call logs in automat
 
 ```ts
 const cfg = new ConfigBuilder()
+  .network("base-sepolia")
   .walletPrivateKey("0x...")
   .bearerToken("Bearer <access_token>")
   .build();
 
 const anonymous = new ConfigBuilder()
+  .network("base-sepolia")
   .walletPrivateKey("0x...")
   .disableAuth()
   .build();
