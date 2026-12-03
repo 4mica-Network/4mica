@@ -5,7 +5,7 @@ description: "List schemes, networks, and x402 versions accepted by the facilita
 
 `GET /supported`
 
-Check this endpoint before advertising a payment option or enabling a network.
+Check this endpoint before advertising a payment option or enabling a network. A configured network that failed to load is left out of the list until it recovers; [`GET /health`](/api-reference/facilitator/health) names it.
 
 Each hosted facilitator lists its own networks. The examples call the testnet facilitator, which serves Base Sepolia and Ethereum Sepolia. `https://payment.4mica.io/supported` lists Base mainnet (`eip155:8453`).
 
@@ -15,9 +15,15 @@ Each hosted facilitator lists its own networks. The examples call the testnet fa
 <ResponseField name="kinds[].scheme" type="string" required />
 <ResponseField name="kinds[].network" type="string" required />
 <ResponseField name="kinds[].x402Version" type="number" />
-<ResponseField name="kinds[].extra" type="object" nullable />
-<ResponseField name="extensions" type="array" required />
-<ResponseField name="signers" type="object" required />
+<ResponseField name="kinds[].extra" type="object">
+  Omitted for `4mica-credit`.
+</ResponseField>
+<ResponseField name="extensions" type="array" required>
+  Always empty.
+</ResponseField>
+<ResponseField name="signers" type="object" required>
+  Always empty.
+</ResponseField>
 
 <RequestExample>
 ```bash cURL
@@ -61,9 +67,6 @@ func main() {
   "signers": {}
 }
 ```
-```json 500 Internal Server Error
-{ "error": "Unable to load supported payment kinds" }
-```
 </ResponseExample>
 
 ## Status codes
@@ -71,7 +74,6 @@ func main() {
 | Code | Description |
 | --- | --- |
 | `200` | Supported payment kinds were returned. |
-| `500` | The facilitator could not load its capabilities. |
 
 Network values use <Tooltip headline="CAIP-2" tip="Chain Agnostic Improvement Proposal 2: a standard format for identifying blockchain networks, such as eip155:8453 for Base.">CAIP-2</Tooltip> identifiers. See
 [supported networks](/getting-started/supported-networks) for current values.

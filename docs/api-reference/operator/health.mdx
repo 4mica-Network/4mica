@@ -1,15 +1,27 @@
 ---
 title: "Core health"
-description: "Check the operator database and chain RPC dependencies."
+description: "Check core's database, chain RPC, and the two invariants that halt guarantee issuance."
 ---
 
 `GET /core/health`
 
+No authentication. `status` is `ok` only when every check is `ok`.
+
 ## Responses
 
 <ResponseField name="status" type="string" required post={["ok|fail"]} />
-<ResponseField name="db" type="string" required post={["ok|fail"]} />
-<ResponseField name="chain_rpc" type="string" required post={["ok|fail"]} />
+<ResponseField name="db" type="string" required post={["ok|fail"]}>
+  Core can reach its database.
+</ResponseField>
+<ResponseField name="chain_rpc" type="string" required post={["ok|fail"]}>
+  Core can reach its chain RPC.
+</ResponseField>
+<ResponseField name="settlement_timing" type="string" required post={["ok|fail"]}>
+  The settlement cycle timeline still fits inside the Treasury's withdrawal grace period. When this fails, core stops issuing guarantees.
+</ResponseField>
+<ResponseField name="guarantee_signer" type="string" required post={["ok|fail"]}>
+  The `GuaranteeRegistry` still names core's key as the guarantee signer. When this fails, core stops issuing guarantees.
+</ResponseField>
 
 <RequestExample>
 ```bash cURL
@@ -42,10 +54,22 @@ func main() {
 
 <ResponseExample>
 ```json 200 OK
-{ "status": "ok", "db": "ok", "chain_rpc": "ok" }
+{
+  "status": "ok",
+  "db": "ok",
+  "chain_rpc": "ok",
+  "settlement_timing": "ok",
+  "guarantee_signer": "ok"
+}
 ```
 ```json 503 Service Unavailable
-{ "status": "fail", "db": "ok", "chain_rpc": "fail" }
+{
+  "status": "fail",
+  "db": "ok",
+  "chain_rpc": "fail",
+  "settlement_timing": "ok",
+  "guarantee_signer": "ok"
+}
 ```
 </ResponseExample>
 
@@ -53,5 +77,5 @@ func main() {
 
 | Code | Description |
 | --- | --- |
-| `200` | Core and required dependencies are healthy. |
-| `503` | One or more required dependencies are unavailable. |
+| `200` | Every check passed. |
+| `503` | At least one check failed. The body says which. |
