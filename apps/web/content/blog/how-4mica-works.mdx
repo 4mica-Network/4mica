@@ -12,6 +12,8 @@ thumbnailAlt: Impasto painting of colourful ribbons flowing into a single bright
 keywords: [x402 credit layer, agentic payments, payment clearing, settlement infrastructure]
 ---
 
+> **Update, December 2026.** This post describes the first version of the protocol, which ran on Base Sepolia only. 4Mica v2 has been live on Base mainnet since 19 November 2026. Core now returns an ECDSA-signed guarantee receipt in place of the BLS certificate described below, every participant settles one net position per settlement cycle, and there is a Rust SDK and a CLI beside the TypeScript and Python SDKs. See [4Mica v2 is live on Base](/blog/mainnet-v2-cycles).
+
 Agents make a lot of very small requests. Paying for each of them on-chain is
 slow and expensive, and pre-funding every counterparty locks up capital that
 could be doing something useful. 4Mica sits between the two: agents pay on
