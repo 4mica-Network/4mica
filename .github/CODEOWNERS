@@ -1,0 +1,34 @@
+# Who must approve a pull request into dev.
+#
+# The dev ruleset requires a code-owner review and no other approvals, so:
+#   - a path with owners needs one of them, and it cannot be the author
+#   - a path with no owner merges on green CI alone
+#
+# The last matching pattern wins, so order matters.
+
+# Default: every change needs one owner who is not the author.
+*                                   @mahzoun @moshafiei @mmdGhanbari
+
+# Low risk: docs and copy have no owner.
+*.md
+*.mdx
+/docs/
+/apps/web/content/
+
+# High risk: owned in full, docs included. Listed explicitly so they stay
+# owned if the default above is ever loosened.
+/.github/                           @mahzoun @moshafiei @mmdGhanbari
+/infra/                             @mahzoun @moshafiei @mmdGhanbari
+/apps/web/nginx.conf.template       @mahzoun @moshafiei @mmdGhanbari
+/packages/db/prisma/                @mahzoun @moshafiei @mmdGhanbari
+/apps/be/src/auth/                  @mahzoun @moshafiei @mmdGhanbari
+/apps/be/src/plugins/rate-limit.ts  @mahzoun @moshafiei @mmdGhanbari
+/apps/facilitator/                  @mahzoun @moshafiei @mmdGhanbari
+/packages/sdk*/                     @mahzoun @moshafiei @mmdGhanbari
+/packages/url/                      @mahzoun @moshafiei @mmdGhanbari
+/contracts/                         @mahzoun @moshafiei @mmdGhanbari
+
+# Agent instructions and permissions steer every coding agent in this repo.
+/CLAUDE.md                          @mahzoun @moshafiei @mmdGhanbari
+/.claude/                           @mahzoun @moshafiei @mmdGhanbari
+/.agents/                           @mahzoun @moshafiei @mmdGhanbari
