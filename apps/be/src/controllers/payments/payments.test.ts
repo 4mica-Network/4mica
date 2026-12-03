@@ -269,7 +269,7 @@ describe("payment routes", () => {
     wallet.findMany.mockResolvedValue([
       { address: MY_ADDRESS, network: "BASE_SEPOLIA" },
     ]);
-    wallet.findFirst.mockResolvedValue({ id: "wallet_1" });
+    wallet.findFirst.mockResolvedValue({ status: "ACTIVE", role: "BOTH" });
     payment.findMany.mockResolvedValue([storedPayment()]);
     payment.findFirst.mockResolvedValue(storedPayment());
     payment.count.mockResolvedValue(1);
@@ -1334,6 +1334,64 @@ describe("payment routes", () => {
         network: "BASE_SEPOLIA",
       });
       expect(payment.create).not.toHaveBeenCalled();
+
+      await instance.close();
+    });
+
+    it.each([
+      ["paused", { status: "PAUSED", role: "BOTH" }],
+      ["retired", { status: "RETIRED", role: "RECIPIENT" }],
+      ["payer-only", { status: "ACTIVE", role: "PAYER" }],
+    ])("refuses a new payment into a %s wallet", async (_, recipient) => {
+      wallet.findFirst.mockResolvedValue(recipient);
+      const instance = await app();
+
+      const res = await instance.inject({
+        method: "POST",
+        url: "/v1/payments",
+        headers: KEY_AUTH,
+        payload: signedReport(),
+      });
+
+      expect(res.statusCode).toBe(400);
+      expect(res.json().issues[0]).toEqual({
+        path: "recipientAddress",
+        message: "is not an active wallet that receives payments",
+      });
+      expect(payment.create).not.toHaveBeenCalled();
+
+      await instance.close();
+    });
+
+    it("still settles a payment accepted before its wallet was paused", async () => {
+      wallet.findFirst.mockResolvedValue({ status: "PAUSED", role: "BOTH" });
+      const { guaranteeClaims, guaranteeSignature } = signedReport();
+      payment.findUnique
+        .mockResolvedValueOnce({ id: PAYMENT_ID })
+        .mockResolvedValueOnce(
+          existingPayment({
+            status: "PENDING",
+            guaranteeClaims,
+            guaranteeSignature,
+          }),
+        )
+        .mockResolvedValueOnce(storedPayment());
+      const instance = await app();
+
+      const res = await instance.inject({
+        method: "POST",
+        url: "/v1/payments",
+        headers: KEY_AUTH,
+        payload: signedReport(),
+      });
+
+      expect(res.statusCode).toBe(200);
+      expect(payment.findUnique.mock.calls[0][0].where).toEqual({
+        organizationId_reqId: { organizationId: OWNER_ID, reqId: "0xabc123" },
+      });
+      expect(payment.updateMany.mock.calls[0][0].data).toMatchObject({
+        status: "SETTLED",
+      });
 
       await instance.close();
     });

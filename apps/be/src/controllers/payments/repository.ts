@@ -136,16 +136,37 @@ const ownedSql = (
     wallets.map((w) => Prisma.sql`(${w.address}, ${w.network})`),
   )})`;
 
-/** A seller may only report payments into a wallet it has proved it controls. */
-export const ownsRecipientWallet = async (
+/**
+ * A seller may only report a new payment into an active receiving wallet it
+ * has proved it controls. A payment already accepted keeps taking reports
+ * (settling, failing) after its wallet is paused, retired or made payer-only.
+ */
+export const recipientEligibility = async (
   orgId: string,
-  address: string,
-  network: ReportPaymentInput["network"],
-): Promise<boolean> =>
-  (await prisma.wallet.findFirst({
-    where: { organizationId: orgId, address, network },
+  data: Pick<ReportPaymentInput, "recipientAddress" | "network" | "reqId">,
+): Promise<"eligible" | "unknown" | "inactive"> => {
+  const wallet = await prisma.wallet.findFirst({
+    where: {
+      organizationId: orgId,
+      address: data.recipientAddress,
+      network: data.network,
+    },
+    select: { status: true, role: true },
+  });
+  if (!wallet) {
+    return "unknown";
+  }
+  if (wallet.status === "ACTIVE" && wallet.role !== "PAYER") {
+    return "eligible";
+  }
+  const reported = await prisma.payment.findUnique({
+    where: {
+      organizationId_reqId: { organizationId: orgId, reqId: data.reqId },
+    },
     select: { id: true },
-  })) !== null;
+  });
+  return reported ? "eligible" : "inactive";
+};
 
 const escapeLike = (value: string): string =>
   value.replace(/[\\%_]/g, (match) => `\\${match}`);

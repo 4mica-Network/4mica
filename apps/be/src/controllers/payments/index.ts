@@ -24,9 +24,9 @@ import type { FastifyReply, FastifyRequest, RouteHandler } from "fastify";
 import {
   getPayment,
   listPayments,
-  ownsRecipientWallet,
   paymentStats,
   paymentSummary,
+  recipientEligibility,
   reportPayment,
   resolveReportTargets,
 } from "./repository";
@@ -249,13 +249,15 @@ export const reportPaymentHandler: RouteHandler = async (request, reply) => {
     ]);
   }
 
-  if (
-    !(await ownsRecipientWallet(orgId, data.recipientAddress, data.network))
-  ) {
+  const recipient = await recipientEligibility(orgId, data);
+  if (recipient !== "eligible") {
     return invalidBody(reply, [
       {
         path: "recipientAddress",
-        message: "is not one of your wallets on this network",
+        message:
+          recipient === "unknown"
+            ? "is not one of your wallets on this network"
+            : "is not an active wallet that receives payments",
       },
     ]);
   }
