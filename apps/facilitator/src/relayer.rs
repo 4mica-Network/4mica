@@ -24,6 +24,7 @@ use tokio::sync::RwLock;
 
 use crate::config::{NetworkConfig, PublicParameters};
 use crate::deposit::{DepositError, revert_without_data};
+use crate::withdraw::WithdrawError;
 
 // EIP-2612's `permit` takes seven parameters; the signature is fixed by the standard, so the
 // generated binding cannot be narrowed.
@@ -269,16 +270,7 @@ impl Relayer {
             .DOMAIN_SEPARATOR()
             .call()
             .await
-            .map_err(|err| match revert_without_data(&err) {
-                Some(reason) => DepositError::SimulationReverted(format!(
-                    "token {token} does not expose DOMAIN_SEPARATOR, so it cannot verify a signed \
-                     authorization: {reason}"
-                )),
-                None => DepositError::Chain(
-                    anyhow::Error::new(err)
-                        .context(format!("read DOMAIN_SEPARATOR of token {token}")),
-                ),
-            })?;
+            .map_err(|err| token_separator_error(token, err))?;
 
         self.inner
             .token_domain_separators
@@ -293,7 +285,7 @@ impl Relayer {
     /// Read from the contract rather than reconstructed from name/version/chainId, for the same
     /// reason a token's is: a wrong reconstruction yields a well-formed separator that no signature
     /// will ever verify against.
-    pub async fn core_domain_separator(&self) -> Result<B256, crate::withdraw::WithdrawError> {
+    pub async fn core_domain_separator(&self) -> Result<B256, WithdrawError> {
         self.inner
             .core_domain_separator
             .get_or_try_init(|| async {
@@ -301,12 +293,7 @@ impl Relayer {
                     .DOMAIN_SEPARATOR()
                     .call()
                     .await
-                    .map_err(|err| {
-                        crate::withdraw::WithdrawError::Chain(anyhow::Error::new(err).context(
-                            "Core4Mica does not expose DOMAIN_SEPARATOR (deployment predates \
-                             gasless withdrawals?)",
-                        ))
-                    })
+                    .map_err(core_separator_error)
             })
             .await
             .copied()
@@ -352,9 +339,75 @@ fn caip2_chain_id(network: &str) -> Result<u64> {
         .with_context(|| format!("network {network} has a non-numeric chain reference"))
 }
 
+fn token_separator_error(token: Address, err: alloy::contract::Error) -> DepositError {
+    match revert_without_data(&err) {
+        Some(reason) => DepositError::SimulationReverted(format!(
+            "token {token} does not expose DOMAIN_SEPARATOR, so it cannot verify a signed \
+             authorization: {reason}"
+        )),
+        None => DepositError::Chain(
+            anyhow::Error::new(err).context(format!("read DOMAIN_SEPARATOR of token {token}")),
+        ),
+    }
+}
+
+fn core_separator_error(err: alloy::contract::Error) -> WithdrawError {
+    match revert_without_data(&err) {
+        Some(reason) => WithdrawError::SimulationReverted(format!(
+            "Core4Mica does not expose DOMAIN_SEPARATOR, so it cannot verify a signed withdrawal \
+             (deployment predates gasless withdrawals?): {reason}"
+        )),
+        None => WithdrawError::Chain(
+            anyhow::Error::new(err).context("read DOMAIN_SEPARATOR of Core4Mica"),
+        ),
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::caip2_chain_id;
+    use super::*;
+    use crate::error_code::{ErrorCode, Refusal};
+    use alloy::transports::{RpcError, TransportErrorKind};
+    use serde_json::json;
+
+    fn answered_with_a_revert() -> alloy::contract::Error {
+        let payload = json!({ "code": 3, "message": "execution reverted" });
+        alloy::contract::Error::TransportError(RpcError::ErrorResp(
+            serde_json::from_value(payload).expect("error payload"),
+        ))
+    }
+
+    fn unanswered() -> alloy::contract::Error {
+        alloy::contract::Error::TransportError(TransportErrorKind::custom_str("connection reset"))
+    }
+
+    #[test]
+    fn a_core_contract_without_a_domain_separator_is_a_revert_not_an_outage() {
+        let err = core_separator_error(answered_with_a_revert());
+        assert!(matches!(err, WithdrawError::SimulationReverted(_)), "{err}");
+        assert_eq!(err.code(), ErrorCode::SimulationReverted);
+        assert!(err.to_string().contains("does not expose DOMAIN_SEPARATOR"));
+    }
+
+    #[test]
+    fn a_core_domain_separator_read_that_got_no_answer_is_an_outage() {
+        let err = core_separator_error(unanswered());
+        assert!(matches!(err, WithdrawError::Chain(_)), "{err}");
+        assert_eq!(err.code(), ErrorCode::ChainUnavailable);
+    }
+
+    #[test]
+    fn a_token_domain_separator_read_is_classified_the_same_way() {
+        let token = Address::repeat_byte(0x11);
+        assert!(matches!(
+            token_separator_error(token, answered_with_a_revert()),
+            DepositError::SimulationReverted(_)
+        ));
+        assert!(matches!(
+            token_separator_error(token, unanswered()),
+            DepositError::Chain(_)
+        ));
+    }
 
     #[test]
     fn caip2_chain_id_extracts_the_reference() {

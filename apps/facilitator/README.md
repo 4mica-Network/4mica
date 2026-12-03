@@ -232,7 +232,12 @@ The facilitator enforces that:
   }
   ```
   `status` is `degraded` when any relayer is at or below `X402_DEPOSIT_MIN_RELAYER_BALANCE_WEI`, or
-  when its balance cannot be read — so a plain HTTP check is enough to alert on. The endpoint is
+  when its balance cannot be read — so a plain HTTP check is enough to alert on. It is also
+  `degraded` while a configured network is not being served, and names those networks:
+  ```json
+  { "status": "degraded", "unavailableNetworks": ["eip155:11155111"] }
+  ```
+  The endpoint is
   unauthenticated, so it deliberately omits the relayer's address and balance and any request
   counts; those are in the service logs (the address and balance at startup, each refusal as a
   `warn` line carrying its `code`). Balances are cached for 15s, so polling this endpoint does not
@@ -337,7 +342,7 @@ facilitator's relayer submit `claimNetCreditFor` for them:
 {
   "cycleId": "eth:1800000000",   // as core names it: text id or the 0x-prefixed on-chain hash
   "creditor": "0x…",
-  "network": "eip155:…"          // optional; defaults to the first configured network
+  "network": "eip155:…"          // optional; omitted, the first configured network whose core knows the cycle
 }
 ```
 
@@ -409,7 +414,7 @@ The scheme travels under the same `assetTransferMethod` tag as `/deposit`, and e
 ```jsonc
 {
   "cycleId": "eth:1800000000",   // as core names it: text id or the 0x-prefixed on-chain hash
-  "network": "eip155:…",         // optional; defaults to the first configured network
+  "network": "eip155:…",         // optional; omitted, the first configured network whose core knows the cycle
   "assetTransferMethod": "eip3009",  // optional; the authorization's shape already says
   "authorization": {
     "from": "0x…",               // the debtor; the funds only ever leave this account
@@ -508,7 +513,7 @@ Two asset transfer methods, named as in x402's `scheme_exact_evm`. Send **exactl
 
 ```jsonc
 {
-  "network": "eip155:84532",       // optional; defaults to the first configured network
+  "network": "eip155:84532",       // optional; omitted, the first configured network whose core accepts the asset
   "asset": "0x…",
   "amount": "1000000",             // decimal or 0x-hex, in the token's own decimals
   "assetTransferMethod": "eip3009",
@@ -869,8 +874,14 @@ network independently.
 The core API URL and the auth wallet private key are both **required**, whichever form you use —
 there are no defaults for either. A missing value fails configuration loading with a message naming
 the variable, so a misconfigured deployment cannot start up pointed at production or running
-unauthenticated. Note that startup is all-or-nothing across networks: if any configured network
-fails to load its parameters, the process exits rather than serving the remaining ones.
+unauthenticated.
+
+A network whose core API or relayer RPC does not answer at startup does not stop the others: the
+process starts without it, logs the reason at `error`, lists it under `unavailableNetworks` on
+`/health`, and tries it again every 30 seconds until it loads. Only when no configured network can
+be reached does the process exit. Each network's public parameters are read again every five
+minutes, so a rotated guarantee signer, a changed validator list or a redeployed contract is picked
+up without a restart; a refresh that fails keeps the parameters already in use.
 
 On startup the facilitator loads the public parameters described above and, if the optional x402
 variables are present, initialises the upstream `exact` ERC-3009 facilitator as well. Any schemes
@@ -913,7 +924,8 @@ keeping custody and settlement under your own infrastructure.
 - **Startup** – the process loads configuration from the environment, then calls
   `X402_CORE_API_URL/core/public-params` (or the first `coreApiUrl` listed inside `X402_NETWORKS`) to
   fetch the operator's guarantee signer, the GuaranteeRegistry address, the accepted payment payload
-  versions, and related metadata. Those values are kept in memory and reused for later requests.
+  versions, and related metadata. Those values are kept in memory, reused for later requests, and
+  read again every five minutes.
 - **Gasless deposit (`POST /deposit`)** – the only path where the facilitator acts on-chain. It
   verifies the payer's EIP-3009 authorization, then signs and broadcasts
   `depositStablecoinWithAuthorization` with its relayer key, paying the gas. Collateral is credited

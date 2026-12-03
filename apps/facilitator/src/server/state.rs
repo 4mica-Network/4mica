@@ -1,8 +1,9 @@
 use std::str::FromStr;
-use std::sync::Arc;
+use std::sync::{Arc, PoisonError, RwLock};
 
 use alloy::primitives::{B256, Bytes};
 use alloy::sol_types::Eip712Domain;
+use axum::extract::FromRef;
 use rpc::{Guarantee, PaymentRequest, PaymentRequestPayload, ValidationRequirement};
 use sdk_4mica::{Address, U256};
 use serde_json::Map;
@@ -35,6 +36,37 @@ pub const SUPPORTED_X402_VERSIONS: [u8; 2] = [1, 2];
 
 pub(super) type SharedState = Arc<AppState>;
 
+#[derive(Clone)]
+pub(crate) struct LiveState(Arc<RwLock<SharedState>>);
+
+impl LiveState {
+    pub fn new(state: AppState) -> Self {
+        Self(Arc::new(RwLock::new(Arc::new(state))))
+    }
+
+    #[cfg(test)]
+    pub fn from_shared(state: SharedState) -> Self {
+        Self(Arc::new(RwLock::new(state)))
+    }
+
+    pub fn current(&self) -> SharedState {
+        self.0
+            .read()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
+
+    pub fn replace(&self, state: AppState) {
+        *self.0.write().unwrap_or_else(PoisonError::into_inner) = Arc::new(state);
+    }
+}
+
+impl FromRef<LiveState> for SharedState {
+    fn from_ref(live: &LiveState) -> Self {
+        live.current()
+    }
+}
+
 pub(crate) struct AppState {
     four_mica: Vec<FourMicaHandler>,
     exact: Option<Arc<dyn ExactService>>,
@@ -45,12 +77,14 @@ pub(crate) struct AppState {
     /// gets one — resolving terms only needs core, not a relayer.
     clearing: Vec<(String, Arc<ClearingActions>)>,
     accepted_tokens: Vec<(String, Arc<AcceptedTokens>)>,
+    unavailable: Vec<String>,
     /// Throttling shared across networks: the relayer's gas budget and this process's capacity are
     /// global resources, so limiting per-network would let N networks multiply the exposure.
     guards: SponsorGuards,
 }
 
 /// One guard per sponsored action, so a burst of deposits cannot exhaust what a withdrawal needs.
+#[derive(Clone)]
 pub struct SponsorGuards {
     pub deposit: Arc<SponsorGuard>,
     pub withdraw: Arc<SponsorGuard>,
@@ -72,8 +106,14 @@ impl AppState {
             relayers,
             clearing,
             accepted_tokens: Vec::new(),
+            unavailable: Vec::new(),
             guards,
         }
+    }
+
+    pub fn with_unavailable_networks(mut self, unavailable: Vec<String>) -> Self {
+        self.unavailable = unavailable;
+        self
     }
 
     pub fn with_accepted_tokens(mut self, accepted: Vec<(String, Arc<AcceptedTokens>)>) -> Self {
@@ -111,7 +151,7 @@ impl AppState {
     pub async fn health(&self) -> HealthResponse {
         let floor = self.guards.deposit.limits().min_relayer_balance_wei;
         let mut relayers = Vec::with_capacity(self.relayers.len());
-        let mut degraded = false;
+        let mut degraded = !self.unavailable.is_empty();
 
         for relayer in &self.relayers {
             let balance = match relayer.cached_balance().await {
@@ -144,6 +184,7 @@ impl AppState {
         HealthResponse {
             status: if degraded { "degraded" } else { "ok" },
             relayers,
+            unavailable_networks: self.unavailable.clone(),
         }
     }
 
@@ -165,17 +206,21 @@ impl AppState {
         network: Option<&str>,
         asset: Address,
     ) -> Result<(&Relayer, Acceptance), NoRelayer> {
-        let candidates: Vec<&Relayer> = match network {
-            Some(_) => vec![self.relayer_for(network)?],
-            None if self.relayers.is_empty() => return Err(NoRelayer::NotConfigured),
-            None => self.relayers.iter().collect(),
-        };
+        let candidates = self.relayers_for(network)?;
         let mut accepted = Vec::with_capacity(candidates.len());
         for relayer in &candidates {
             accepted.push(self.accepts(relayer.network(), asset).await);
         }
         let (index, acceptance) = choose(&accepted);
         Ok((candidates[index], acceptance))
+    }
+
+    pub fn relayers_for(&self, network: Option<&str>) -> Result<Vec<&Relayer>, NoRelayer> {
+        match network {
+            Some(_) => Ok(vec![self.relayer_for(network)?]),
+            None if self.relayers.is_empty() => Err(NoRelayer::NotConfigured),
+            None => Ok(self.relayers.iter().collect()),
+        }
     }
 
     pub fn relayer_networks(&self) -> Vec<&str> {
@@ -308,6 +353,7 @@ impl AppState {
     }
 }
 
+#[derive(Clone)]
 pub(crate) struct FourMicaHandler {
     scheme: String,
     network: String,

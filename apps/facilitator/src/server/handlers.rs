@@ -1,3 +1,6 @@
+use std::future::Future;
+use std::pin::Pin;
+
 use alloy::primitives::Address;
 use axum::{
     Json, Router,
@@ -15,18 +18,23 @@ use super::{
         PayResponse, SettleRequest, SettleResponse, SupportedResponse, VerifyRequest,
         VerifyResponse, WithdrawRequest, WithdrawResponse,
     },
-    state::SharedState,
+    state::{LiveState, SharedState},
 };
 use crate::clearing::{
     self, ClaimError, ClaimTerms, ClearingActions, OpenCredit, PayError, PayTerms,
 };
 use crate::deposit::{self, DepositError, DepositIntent};
 use crate::error_code::{ErrorCode, Refusal};
-use crate::relayer::Relayer;
+use crate::relayer::{NoRelayer, Relayer};
 use crate::tokens::Acceptance;
 use crate::withdraw::{self, WithdrawError, WithdrawIntent};
 
+#[cfg(test)]
 pub(super) fn build_router(state: SharedState) -> Router {
+    build_live_router(LiveState::from_shared(state))
+}
+
+pub(super) fn build_live_router(state: LiveState) -> Router {
     Router::new()
         .route("/", get(home_handler))
         .route("/supported", get(supported_handler))
@@ -293,16 +301,25 @@ async fn claim_open_credits(
     request: &ClaimRequest,
 ) -> Result<ClaimResponse, ClaimError> {
     let creditor = clearing::parse_creditor(&request.creditor)?;
-    let relayer = state.relayer_for(request.network.as_deref())?;
+    let relayers = state.relayers_for(request.network.as_deref())?;
+    let (relayer, credits) = first_accepted(
+        &relayers,
+        |relayer: &Relayer| {
+            Box::pin(async move {
+                clearing_actions(state, relayer.network())?
+                    .open_credits(creditor)
+                    .await
+            })
+        },
+        |outcome| matches!(outcome, Ok(credits) if !credits.is_empty()),
+    )
+    .await
+    .ok_or(NoRelayer::NotConfigured)?;
+    let credits = credits?;
     let actions = clearing_actions(state, relayer.network())?;
 
     let mut claims = Vec::new();
-    for credit in actions
-        .open_credits(creditor)
-        .await?
-        .iter()
-        .take(MAX_CYCLES_PER_CLAIM)
-    {
+    for credit in credits.iter().take(MAX_CYCLES_PER_CLAIM) {
         match claim_open_credit(state, relayer, actions, credit, creditor).await {
             Ok(claimed) => claims.push(claimed),
             Err(err) => {
@@ -441,17 +458,29 @@ async fn resolve_pay(
         request.eip2612_permit.map(|p| p.parse()).transpose()?,
     )?;
     let cycle_id = clearing::parse_pay_cycle_id(&request.cycle_id)?;
-    let relayer = state.relayer_for(request.network.as_deref())?;
-    let actions = state
-        .clearing_actions_for(relayer.network())
-        .ok_or_else(|| {
-            PayError::ActionUnavailable(format!(
-                "no core endpoint configured for network {}",
-                relayer.network()
-            ))
-        })?;
-    let terms = actions.pay_terms(cycle_id, authorization.from()).await?;
-    Ok((relayer, terms, authorization))
+    let debtor = authorization.from();
+    let relayers = state.relayers_for(request.network.as_deref())?;
+    let (relayer, terms) = first_accepted(
+        &relayers,
+        |relayer: &Relayer| {
+            Box::pin(async move {
+                state
+                    .clearing_actions_for(relayer.network())
+                    .ok_or_else(|| {
+                        PayError::ActionUnavailable(format!(
+                            "no core endpoint configured for network {}",
+                            relayer.network()
+                        ))
+                    })?
+                    .pay_terms(cycle_id, debtor)
+                    .await
+            })
+        },
+        Result::is_ok,
+    )
+    .await
+    .ok_or(NoRelayer::NotConfigured)?;
+    Ok((relayer, terms?, authorization))
 }
 
 /// Validates the request's identifiers, then resolves the claim's terms from the network's core.
@@ -464,11 +493,39 @@ async fn resolve_claim<'a>(
         ClaimError::InvalidRequest("`cycleId` is required to verify a claim".into())
     })?;
     let cycle_id = clearing::parse_cycle_id(cycle_id)?;
-    let relayer = state.relayer_for(request.network.as_deref())?;
-    let terms = clearing_actions(state, relayer.network())?
-        .claim_terms(cycle_id, creditor)
-        .await?;
-    Ok((relayer, terms))
+    let relayers = state.relayers_for(request.network.as_deref())?;
+    let (relayer, terms) = first_accepted(
+        &relayers,
+        |relayer: &Relayer| {
+            Box::pin(async move {
+                clearing_actions(state, relayer.network())?
+                    .claim_terms(cycle_id, creditor)
+                    .await
+            })
+        },
+        Result::is_ok,
+    )
+    .await
+    .ok_or(NoRelayer::NotConfigured)?;
+    Ok((relayer, terms?))
+}
+
+type Attempt<'a, T, E> = Pin<Box<dyn Future<Output = Result<T, E>> + Send + 'a>>;
+
+pub(super) async fn first_accepted<'a, C: Copy, T, E>(
+    candidates: &[C],
+    attempt: impl Fn(C) -> Attempt<'a, T, E>,
+    accept: impl Fn(&Result<T, E>) -> bool,
+) -> Option<(C, Result<T, E>)> {
+    let mut first = None;
+    for candidate in candidates {
+        let outcome = attempt(*candidate).await;
+        if accept(&outcome) {
+            return Some((*candidate, outcome));
+        }
+        first.get_or_insert((*candidate, outcome));
+    }
+    first
 }
 
 fn clearing_actions<'a>(
