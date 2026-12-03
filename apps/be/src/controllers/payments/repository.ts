@@ -53,7 +53,15 @@ export type PaymentRow = Omit<
   onCore: boolean;
 };
 
-const toRow = (row: RawPayment, myAddresses: Set<string>): PaymentRow => {
+export interface WalletIdentity {
+  address: string;
+  network: PaymentNetwork;
+}
+
+const identityKey = (address: string, network: PaymentNetwork): string =>
+  `${network}|${address}`;
+
+const toRow = (row: RawPayment, mine: Set<string>): PaymentRow => {
   const {
     listing,
     agent,
@@ -74,7 +82,9 @@ const toRow = (row: RawPayment, myAddresses: Set<string>): PaymentRow => {
     listingName: listing?.name ?? null,
     agentSlug: agent?.slug ?? null,
     agentName: agent?.name ?? null,
-    direction: myAddresses.has(row.payerAddress) ? "sent" : "received",
+    direction: mine.has(identityKey(row.payerAddress, row.network))
+      ? "sent"
+      : "received",
     onCore: guaranteeSignature !== null,
   };
 };
@@ -95,6 +105,36 @@ export const walletAddressesFor = async (
 
   return [...new Set(rows.map((row) => row.address))];
 };
+
+const walletsFor = (
+  orgId: string,
+  environment: EnvironmentKind,
+): Promise<WalletIdentity[]> =>
+  prisma.wallet.findMany({
+    where: {
+      organizationId: orgId,
+      network: { in: networksForEnvironment(environment) },
+    },
+    select: { address: true, network: true },
+  });
+
+const keysOf = (wallets: WalletIdentity[]): Set<string> =>
+  new Set(wallets.map((w) => identityKey(w.address, w.network)));
+
+const paidBy = (wallets: WalletIdentity[]): Prisma.PaymentWhereInput[] =>
+  wallets.map((w) => ({ payerAddress: w.address, network: w.network }));
+
+const paidTo = (wallets: WalletIdentity[]): Prisma.PaymentWhereInput[] =>
+  wallets.map((w) => ({ recipientAddress: w.address, network: w.network }));
+
+const ownedSql = (
+  column: "payer_address" | "recipient_address",
+  wallets: WalletIdentity[],
+  alias = "",
+): Prisma.Sql =>
+  Prisma.sql`(${Prisma.raw(`${alias}${column}`)}, ${Prisma.raw(`${alias}network`)}::text) IN (${Prisma.join(
+    wallets.map((w) => Prisma.sql`(${w.address}, ${w.network})`),
+  )})`;
 
 /** A seller may only report payments into a wallet it has proved it controls. */
 export const ownsRecipientWallet = async (
@@ -138,23 +178,17 @@ const inEnvironment = (
 };
 
 const whereFor = (
-  addresses: string[],
+  wallets: WalletIdentity[],
   environment: EnvironmentKind,
   query: ListPaymentsQuery,
 ): Prisma.PaymentWhereInput => {
-  const sent: Prisma.PaymentWhereInput = {
-    payerAddress: { in: addresses },
-  };
-  const received: Prisma.PaymentWhereInput = {
-    recipientAddress: { in: addresses },
-  };
-
   const where: Prisma.PaymentWhereInput = {
-    ...(query.direction === "sent"
-      ? sent
-      : query.direction === "received"
-        ? received
-        : { OR: [sent, received] }),
+    OR:
+      query.direction === "sent"
+        ? paidBy(wallets)
+        : query.direction === "received"
+          ? paidTo(wallets)
+          : [...paidBy(wallets), ...paidTo(wallets)],
     ...inEnvironment(environment, query.network),
   };
 
@@ -191,10 +225,12 @@ export const listPayments = async (
   page: number;
   limit: number;
 }> => {
-  const addresses = await walletAddressesFor(orgId, environment);
-  const scope = query.wallet
-    ? addresses.filter((address) => address === query.wallet)
-    : addresses;
+  const wallets = await walletsFor(orgId, environment);
+  const scope = wallets.filter(
+    (w) =>
+      (!query.wallet || w.address === query.wallet) &&
+      (!query.network || w.network === query.network),
+  );
 
   if (scope.length === 0) {
     return { items: [], total: 0, page: query.page, limit: query.limit };
@@ -202,7 +238,7 @@ export const listPayments = async (
 
   const where = whereFor(scope, environment, query);
   const skip = (query.page - 1) * query.limit;
-  const mine = new Set(addresses);
+  const mine = keysOf(wallets);
 
   const [items, total] = await prisma.$transaction([
     prisma.payment.findMany({
@@ -278,21 +314,15 @@ export const paymentSummary = async (
   orgId: string,
   environment: EnvironmentKind,
 ): Promise<PaymentSummary> => {
-  const addresses = await walletAddressesFor(orgId, environment);
+  const wallets = await walletsFor(orgId, environment);
 
-  if (addresses.length === 0) {
+  if (wallets.length === 0) {
     return { sent: emptyTotals(), received: emptyTotals() };
   }
 
   const [sent, received] = await Promise.all([
-    totalsFor({
-      payerAddress: { in: addresses },
-      ...inEnvironment(environment),
-    }),
-    totalsFor({
-      recipientAddress: { in: addresses },
-      ...inEnvironment(environment),
-    }),
+    totalsFor({ OR: paidBy(wallets), ...inEnvironment(environment) }),
+    totalsFor({ OR: paidTo(wallets), ...inEnvironment(environment) }),
   ]);
 
   return { sent, received };
@@ -303,25 +333,22 @@ export const getPayment = async (
   environment: EnvironmentKind,
   id: string,
 ): Promise<PaymentRow | null> => {
-  const addresses = await walletAddressesFor(orgId, environment);
+  const wallets = await walletsFor(orgId, environment);
 
-  if (addresses.length === 0) {
+  if (wallets.length === 0) {
     return null;
   }
 
   const row = await prisma.payment.findFirst({
     where: {
       id,
-      OR: [
-        { payerAddress: { in: addresses } },
-        { recipientAddress: { in: addresses } },
-      ],
+      OR: [...paidBy(wallets), ...paidTo(wallets)],
       ...inEnvironment(environment),
     },
     select: PAYMENT_SELECT,
   });
 
-  return row ? toRow(row, new Set(addresses)) : null;
+  return row ? toRow(row, keysOf(wallets)) : null;
 };
 
 export interface ReportResolution {
@@ -513,7 +540,7 @@ export const reportPayment = async (
         });
         return {
           kind: "created",
-          row: toRow(row, new Set([data.recipientAddress])),
+          row: toRow(row, new Set()),
           redeemable: isRedeemable(row),
         };
       } catch (error) {
@@ -589,7 +616,7 @@ export const reportPayment = async (
     if (row) {
       return {
         kind: "updated",
-        row: toRow(row, new Set([data.recipientAddress])),
+        row: toRow(row, new Set()),
         redeemable: isRedeemable(row),
       };
     }
@@ -678,7 +705,7 @@ export const paymentStats = async (
   months: number,
 ): Promise<PaymentStats> => {
   const keys = monthKeys(months);
-  const addresses = await walletAddressesFor(orgId, environment);
+  const wallets = await walletsFor(orgId, environment);
 
   const empty = (): MonthlyBucket[] =>
     keys.map((month) => ({
@@ -688,7 +715,7 @@ export const paymentStats = async (
       volume: [],
     }));
 
-  if (addresses.length === 0) {
+  if (wallets.length === 0) {
     return {
       months: keys,
       received: empty(),
@@ -699,24 +726,27 @@ export const paymentStats = async (
   }
 
   const since = new Date(`${keys[0]}-01T00:00:00.000Z`);
-  const owned = Prisma.join(addresses);
+  const sent = ownedSql("payer_address", wallets);
+  const received = ownedSql("recipient_address", wallets);
+  const sentByP = ownedSql("payer_address", wallets, "p.");
+  const receivedByP = ownedSql("recipient_address", wallets, "p.");
   const networks = Prisma.join(networksForEnvironment(environment));
 
   const [counts, volumes, listings, agents] = await Promise.all([
     prisma.$queryRaw<CountRow[]>`
       SELECT to_char(date_trunc('month', created_at), 'YYYY-MM') AS month,
-             CASE WHEN payer_address IN (${owned}) THEN 'sent' ELSE 'received' END AS direction,
+             CASE WHEN ${sent} THEN 'sent' ELSE 'received' END AS direction,
              status::text AS status,
              COUNT(*) AS count
         FROM payments
        WHERE created_at >= ${since}
          AND network::text IN (${networks})
-         AND (payer_address IN (${owned}) OR recipient_address IN (${owned}))
+         AND (${sent} OR ${received})
        GROUP BY 1, 2, 3
     `,
     prisma.$queryRaw<VolumeRow[]>`
       SELECT to_char(date_trunc('month', created_at), 'YYYY-MM') AS month,
-             CASE WHEN payer_address IN (${owned}) THEN 'sent' ELSE 'received' END AS direction,
+             CASE WHEN ${sent} THEN 'sent' ELSE 'received' END AS direction,
              network::text AS network,
              asset_address,
              SUM(amount) AS amount
@@ -724,7 +754,7 @@ export const paymentStats = async (
        WHERE created_at >= ${since}
          AND status = 'SETTLED'
          AND network::text IN (${networks})
-         AND (payer_address IN (${owned}) OR recipient_address IN (${owned}))
+         AND (${sent} OR ${received})
        GROUP BY 1, 2, 3, 4
     `,
     prisma.$queryRaw<RankedRow[]>`
@@ -734,7 +764,7 @@ export const paymentStats = async (
        WHERE p.created_at >= ${since}
          AND p.status = 'SETTLED'
          AND p.network::text IN (${networks})
-         AND p.recipient_address IN (${owned})
+         AND ${receivedByP}
        GROUP BY 1, 2, 3
        ORDER BY amount DESC
        LIMIT ${TOP_LIMIT}
@@ -746,7 +776,7 @@ export const paymentStats = async (
        WHERE p.created_at >= ${since}
          AND p.status = 'SETTLED'
          AND p.network::text IN (${networks})
-         AND p.payer_address IN (${owned})
+         AND ${sentByP}
        GROUP BY 1, 2, 3
        ORDER BY amount DESC
        LIMIT ${TOP_LIMIT}

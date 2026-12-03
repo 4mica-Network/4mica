@@ -86,6 +86,7 @@ vi.mock("@4mica/db", () => ({
   Prisma: {
     join: (values: unknown[]) => ({ values }),
     sql: (strings: TemplateStringsArray) => ({ strings }),
+    raw: (text: string) => ({ text }),
   },
   prisma: {
     ...tenancy,
@@ -265,7 +266,9 @@ describe("payment routes", () => {
     authenticateRequest.mockResolvedValue(signedIn());
     upsert.mockResolvedValue(AUTH_USER);
 
-    wallet.findMany.mockResolvedValue([{ address: MY_ADDRESS }]);
+    wallet.findMany.mockResolvedValue([
+      { address: MY_ADDRESS, network: "BASE_SEPOLIA" },
+    ]);
     wallet.findFirst.mockResolvedValue({ id: "wallet_1" });
     payment.findMany.mockResolvedValue([storedPayment()]);
     payment.findFirst.mockResolvedValue(storedPayment());
@@ -364,8 +367,8 @@ describe("payment routes", () => {
       });
       const where = payment.findMany.mock.calls[0][0].where;
       expect(where.OR).toEqual([
-        { payerAddress: { in: [MY_ADDRESS] } },
-        { recipientAddress: { in: [MY_ADDRESS] } },
+        { payerAddress: MY_ADDRESS, network: "BASE_SEPOLIA" },
+        { recipientAddress: MY_ADDRESS, network: "BASE_SEPOLIA" },
       ]);
 
       await instance.close();
@@ -386,14 +389,13 @@ describe("payment routes", () => {
         in: ["BASE"],
       });
 
-      await instance.inject({
+      const outside = await instance.inject({
         method: "GET",
         url: "/me/payments?network=BASE",
         headers: AUTH,
       });
-      expect(payment.findMany.mock.calls[1][0].where.network).toEqual({
-        in: [],
-      });
+      expect(outside.json()).toMatchObject({ items: [], total: 0 });
+      expect(payment.findMany).toHaveBeenCalledTimes(1);
 
       await instance.inject({
         method: "GET",
@@ -439,8 +441,8 @@ describe("payment routes", () => {
 
     it("narrows the list to one of the caller's wallets", async () => {
       wallet.findMany.mockResolvedValue([
-        { address: MY_ADDRESS },
-        { address: OTHER_ADDRESS },
+        { address: MY_ADDRESS, network: "BASE_SEPOLIA" },
+        { address: OTHER_ADDRESS, network: "BASE_SEPOLIA" },
       ]);
       const instance = await app();
 
@@ -451,8 +453,8 @@ describe("payment routes", () => {
       });
 
       expect(payment.findMany.mock.calls[0][0].where.OR).toEqual([
-        { payerAddress: { in: [MY_ADDRESS] } },
-        { recipientAddress: { in: [MY_ADDRESS] } },
+        { payerAddress: MY_ADDRESS, network: "BASE_SEPOLIA" },
+        { recipientAddress: MY_ADDRESS, network: "BASE_SEPOLIA" },
       ]);
 
       await instance.close();
@@ -517,9 +519,9 @@ describe("payment routes", () => {
         url: "/me/payments?direction=sent",
         headers: AUTH,
       });
-      expect(payment.findMany.mock.calls[0][0].where).toMatchObject({
-        payerAddress: { in: [MY_ADDRESS] },
-      });
+      expect(payment.findMany.mock.calls[0][0].where.OR).toEqual([
+        { payerAddress: MY_ADDRESS, network: "BASE_SEPOLIA" },
+      ]);
 
       payment.findMany.mockClear();
       await instance.inject({
@@ -527,9 +529,9 @@ describe("payment routes", () => {
         url: "/me/payments?direction=received",
         headers: AUTH,
       });
-      expect(payment.findMany.mock.calls[0][0].where).toMatchObject({
-        recipientAddress: { in: [MY_ADDRESS] },
-      });
+      expect(payment.findMany.mock.calls[0][0].where.OR).toEqual([
+        { recipientAddress: MY_ADDRESS, network: "BASE_SEPOLIA" },
+      ]);
 
       await instance.close();
     });
