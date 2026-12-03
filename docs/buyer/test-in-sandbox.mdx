@@ -5,7 +5,7 @@ description: "Test payment flows safely before production."
 
 Use Base Sepolia (`eip155:84532`) until your agent can deposit collateral, sign guarantees, retry paid requests, enforce limits, and produce useful logs. Ethereum Sepolia (`eip155:11155111`) works the same way when you need to test on Ethereum.
 
-Sandbox is where you prove the guardrails, not only the happy path.
+"Sandbox" here means the public testnets. 4Mica has no separate sandbox environment: the testnets run the same protocol as mainnet with free test tokens. This is where you prove the guardrails, not only the happy path.
 
 ## What to test first
 
@@ -17,17 +17,17 @@ Sandbox is where you prove the guardrails, not only the happy path.
     Call one test seller route and confirm the agent can receive a paid response.
   </Step>
   <Step title="Reject over-budget work">
-    Configure a low per-request or per-task limit and confirm the agent refuses payments above it.
+    Set a low `spend.perPayment` and confirm `client.fetch` throws `SpendLimitError` above it. Do the same for your own per-task budget.
   </Step>
   <Step title="Require approval">
-    Add an approval threshold and confirm the agent pauses before signing larger payments.
+    Add an approval threshold in your application and confirm the agent pauses before it calls `client.fetch` for larger payments.
   </Step>
   <Step title="Audit the task">
     Confirm you can connect each payment to a task, reason, request, seller, and result.
   </Step>
 </Steps>
 
-Run the sandbox flow while watching activity in [4mica dashboard](https://app.4mica.io), so each guarantee and payment attempt is visible.
+Link the test wallet in the [4Mica dashboard](https://app.4mica.io) and watch its Payments page while you run the flow, or check it with `4mica status`.
 
 ## Sandbox scenarios
 
@@ -43,7 +43,7 @@ Run the sandbox flow while watching activity in [4mica dashboard](https://app.4m
 
 ## Ready for production
 
-Move beyond sandbox when you can answer:
+Move to mainnet when you can answer:
 
 - What is the maximum this agent can spend?
 - Which sellers can it pay?

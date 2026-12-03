@@ -3,7 +3,7 @@ title: "Facilitator URLs"
 description: "Understand when seller middleware uses the facilitator."
 ---
 
-You use the facilitator from server-side middleware. Buyers usually should not call a hosted facilitator URL directly. They call your API, receive HTTP 402, sign a guarantee, and retry your protected route.
+You use the facilitator from server-side middleware. For a paid request, buyers do not call the facilitator: they call your API, receive HTTP 402, sign a guarantee, and retry your protected route. Buyer SDKs call it separately for gasless deposits, withdrawals, and cycle payments, which has nothing to do with your routes.
 
 That distinction matters because you own the commercial context: route, price, accepted networks, accepted assets, `payTo` address, logging, and abuse policy.
 
@@ -13,7 +13,7 @@ That distinction matters because you own the commercial context: route, price, a
 | --- | --- | --- |
 | Protected route | Buyer or buyer agent | Requests the paid resource. |
 | Facilitator API | Your middleware | Verifies and settles signed payment guarantees. |
-| Core4Mica contracts | Payer or seller through protocol operations | Collateral, settlement, claim, and withdrawal enforcement. |
+| `Treasury` and `ClearingHouse` contracts | Payer or seller, directly or through the facilitator | `Treasury` holds collateral and runs withdrawals. `ClearingHouse` settles each cycle: debtors pay, creditors claim. |
 
 ## Keep facilitator calls server-side
 
@@ -40,4 +40,4 @@ Server-side facilitator calls let you:
 
 - Log every verification and settlement request with route, buyer, network, price, guarantee ID, and response.
 - Reject guarantees for routes, prices, assets, or networks you no longer accept.
-- Treat unexpected direct facilitator usage as an integration smell unless you explicitly documented it.
+- Do not ask buyers to call `/verify` or `/settle` for your routes themselves. Those calls belong to your server.

@@ -11,14 +11,14 @@ The goal is not to let the agent spend as freely as possible. The goal is to let
 
 - Use a dedicated service wallet, hardware-backed signer, MPC wallet, or hosted key management system.
 - Keep automated signing separate from personal or treasury wallets.
-- Set per-request, per-task, and time-window spend limits.
+- Set the session's `spend` limits (`perPayment`, `total`, `payTo`), and enforce per-task and time-window budgets in your own policy.
 - Allowlist trusted sellers or domains before enabling broader discovery.
 - Require approval above defined thresholds.
 - Log every paid request with reason, seller, route, amount, and task ID.
 - Alert on failed payments, blocked sellers, budget exhaustion, and unusual spend.
-- Check open guarantees and settlement obligations before withdrawing collateral.
+- Check open guarantees and settlement obligations before withdrawing collateral. A withdrawal is finalized after a grace period set per deployment, so plan for the wait.
 
-Use [4mica dashboard](https://app.4mica.io) as the final check for collateral, open obligations, and spend controls.
+Use the [4Mica dashboard](https://app.4mica.io), or `4mica balance` and `4mica cycles` from the [CLI](/sdks/cli), as the final check for collateral and open cycles.
 
 ## Switch to mainnet
 

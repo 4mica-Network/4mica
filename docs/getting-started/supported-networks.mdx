@@ -26,7 +26,7 @@ Use the network ID in payment requirements and scheme registration. Use the SDK 
 | Base Sepolia | `https://base.sepolia.api.4mica.io/` | `https://testnet.payment.4mica.io/` |
 | Ethereum Sepolia | `https://ethereum.sepolia.api.4mica.io/` | `https://testnet.payment.4mica.io/` |
 
-The SDKs and the CLI fill in both URLs when you name a network, so you rarely type them. The hosted facilitator sponsors gas for deposits, withdrawals, and settlement on its networks. One testnet facilitator serves both testnets and routes each request by its network ID.
+The SDKs and the CLI fill in both URLs when you name a network, so you rarely type them. The hosted facilitator sponsors gas for ERC-20 deposits, withdrawals, and cycle payments on its networks. One testnet facilitator serves both testnets and routes each request by its network ID.
 
 Ask a facilitator which networks it serves with [`GET /supported`](/api-reference/facilitator/supported).
 
@@ -42,6 +42,8 @@ On the testnets, core accepts Aave's test tokens:
 | Ethereum Sepolia | `0x94a9D9AC8a22534E3FaCa9F4e7F2E2cf85d5E4C8` | `0xaA8E23Fb1079EA71e0a56F48a2aA51851D8433D0` |
 
 These are not Circle's testnet USDC, so a Circle faucet does not help. Mint them from Aave's faucet contract; see [Get test tokens](/getting-started/test-tokens).
+
+The token list holds ERC-20 tokens only. The Treasury also takes native ETH as collateral, written as the zero address wherever an asset address is needed. An ETH deposit is not gasless, and ETH earns no yield; stablecoin collateral can.
 
 ## Choosing a network
 

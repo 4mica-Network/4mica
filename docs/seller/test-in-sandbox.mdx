@@ -3,12 +3,12 @@ title: "Test in Sandbox"
 description: "Test your agent payment flows safely before production."
 ---
 
-Sandbox testing proves that your route can issue 402 requirements, verify guarantees, settle, serve paid work, and produce useful logs.
+"Sandbox" here means the public testnets. 4Mica has no separate sandbox environment: the testnets run the same protocol as mainnet with free test tokens. Testing there proves that your route can issue 402 requirements, verify payments, settle, serve paid work, and produce useful logs.
 
 Use Base Sepolia (`eip155:84532`) and small prices while you are validating behavior. Ethereum Sepolia (`eip155:11155111`) works the same way. Buyers pay with free test tokens; see [Get test tokens](/getting-started/test-tokens).
 
 <Warning>
-Keep sandbox wallets, keys, and prices separate from production. A test route should never rely on a production seller key or real production pricing.
+Keep testnet wallets, keys, and prices separate from production. A test route should never rely on a production seller key or real production pricing.
 </Warning>
 
 ## What to test first
@@ -26,12 +26,12 @@ Keep sandbox wallets, keys, and prices separate from production. A test route sh
   <Step title="Delivery evidence">
     Confirm logs connect request ID, guarantee ID, payer, route, price, settlement result, and response hash or delivery marker.
   </Step>
-  <Step title="Default path">
-    Exercise the default path in a controlled environment so your team understands how an unpaid net position is covered from locked collateral.
+  <Step title="Cycle settlement">
+    Let a cycle end and claim your net credit with `4mica cycles claim` or the SDK. A debtor that misses the payment deadline is settled from its collateral by core; you do nothing different.
   </Step>
 </Steps>
 
-Watch the sandbox run in [4mica dashboard](https://app.4mica.io) so guarantee issuance, settlement, and delivery evidence are visible together.
+Link the test `payTo` wallet in the [4Mica dashboard](https://app.4mica.io) and watch its Payments page during the run, next to your own delivery logs.
 
 ## Sandbox checklist
 
@@ -39,7 +39,7 @@ Before adding tiers, metering, or complex workflows, prove the smallest paid rou
 
 | Check | What to confirm |
 | --- | --- |
-| Test wallets | You use separate seller and buyer wallets for sandbox. |
+| Test wallets | You use separate seller and buyer wallets for testing. |
 | Small price | The first route uses a low amount, such as `$0.01`. |
 | One protected route | A simple route works before you add pricing complexity. |
 | Server-side facilitator call | Your server, not browser code, talks to the facilitator. |
@@ -55,7 +55,7 @@ Before adding tiers, metering, or complex workflows, prove the smallest paid rou
 - A buyer claims the agent failed after receiving a response.
 - Another client tries to impersonate a known payer or agent.
 
-The expected result is simple: unpaid or invalid requests do not trigger paid work, and every accepted request has a payment record tied to the delivered result.
+The expected result is simple: unpaid or invalid requests do not trigger paid work, a response is released only after settlement succeeds, and every accepted request has a payment record tied to the delivered result.
 
 <Warning>
 If an unpaid, expired, malformed, or mismatched payment reaches paid execution, stop the rollout. Fix that path before testing more pricing models.
@@ -72,7 +72,7 @@ Move toward production only after the payment flow is boring. You should be able
 | What did the buyer pay for? | Route configuration, quote metadata, and request logs. |
 | Which wallet paid? | Payment record and request logs. |
 | Which seller address received the obligation? | Payment requirements and settlement records. |
-| Which route and price were used? | HTTP 402 response, logs, and dashboard activity. |
+| Which route and price were used? | HTTP 402 response and request logs. |
 | Did verification and settlement succeed? | Middleware result and facilitator records. |
 | What did the agent return? | Response hash, delivery marker, or stored result metadata. |
-| What happens if a net debtor does not settle? | Default-path test notes and clearing records. |
+| What happens if a net debtor does not pay? | Core settles the debit from the debtor's collateral after the payment deadline. Your claim does not change. |

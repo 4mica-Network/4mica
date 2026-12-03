@@ -1,5 +1,6 @@
 ---
-title: "Quick Start"
+title: "Seller quick start"
+sidebarTitle: "Quick start"
 description: "Turn an agent, API, model, dataset, or workflow into a paid 4Mica resource."
 ---
 
@@ -29,14 +30,14 @@ For your agent service, the product is usually not a static file. It is work:
     Configure x402 payment requirements for that route: scheme, price, network, accepted asset, and your `payTo` address.
   </Step>
   <Step title="Verify before work">
-    When the buyer retries with a payment header, verify and settle the guarantee through the facilitator before running the paid operation.
+    When the buyer retries with a payment header, the middleware verifies it through the facilitator before your handler runs, then settles it before the response leaves your server.
   </Step>
   <Step title="Record what happened">
     Log the request ID, guarantee ID, payer address, your `payTo` address, price, route, settlement result, and response hash or delivery marker.
   </Step>
 </Steps>
 
-When the route and `payTo` address are ready, finish setup from [4mica dashboard](https://app.4mica.io).
+The route, price, and `payTo` address live in your code. The [4Mica dashboard](https://app.4mica.io) is optional: link the `payTo` wallet there to see the payments it receives, and list the API on your profile if you want buyers to find it.
 
 To start from a working project, scaffold one with the [CLI](/sdks/cli). It runs in demo mode until its `.env` sets `PAY_TO`:
 
@@ -71,11 +72,11 @@ app.post("/agent/research", async (req, res) => {
 });
 ```
 
-The middleware handles the payment loop. Your handler should only run after the payment has been validated for the protected route.
+The middleware handles the payment loop. Your handler runs only after the payment has been verified, and the buyer receives the response only after `/settle` succeeds.
 
 ## How you earn money
 
-You earn by attaching prices to protected work. You can charge per request, task, API call, model invocation, usage unit, or tiered route. The pricing model belongs in your route configuration and application logic. 4Mica supplies payment guarantees, verification, clearing, settlement, and default coverage.
+You earn by attaching prices to protected work. You can charge per request, task, API call, model invocation, usage unit, or tiered route. The pricing model belongs in your route configuration and application logic. 4Mica supplies payment guarantees, verification, netting, cycle settlement, and default coverage.
 
 For pricing patterns, see [Pricing and Monetization](/seller/pricing-and-monetization).
 
@@ -91,11 +92,11 @@ A payment guarantee proves that a specific payer authorized a specific amount fo
 
 For delivery evidence, see [Proof and Disputes](/seller/proof-and-disputes).
 
-If a buyer asks for proof, start from the payment activity and attach the matching request and response logs.
+If a buyer asks for proof, start from the guarantee receipt your server stored and attach the matching request and response logs.
 
 ## How you protect your agent
 
-Do not run expensive work before payment validation succeeds. Add rate limits, free-trial limits, per-buyer caps, allowlists or blocklists, cost ceilings, and monitoring around failed verifications. 4Mica gives you the payment enforcement path; your application controls abuse policy.
+Do not run expensive work on a payment that is only verified: core accepts it at `/settle`, which the middleware calls after your handler. For expensive routes, settle first; see [payment middleware](/seller/payment-middleware#failure-behavior). Add rate limits, free-trial limits, per-buyer caps, allowlists or blocklists, cost ceilings, and monitoring around failed verifications. 4Mica gives you the payment enforcement path; your application controls abuse policy.
 
 For abuse controls, see [Risk and Abuse Prevention](/seller/risk-and-abuse-prevention).
 
@@ -103,4 +104,4 @@ For suspicious traffic or repeated invalid payments, gather the guarantee and re
 
 ## Next steps
 
-Protect routes with [Payment Middleware](/seller/payment-middleware), then prove the flow in [Test in Sandbox](/seller/test-in-sandbox) before production.
+Protect routes with [Payment Middleware](/seller/payment-middleware), then prove the flow on a testnet with [Test in Sandbox](/seller/test-in-sandbox) before production.

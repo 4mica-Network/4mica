@@ -18,11 +18,14 @@ For a protected route, the middleware handles the payment gate before your appli
   <Step title="Accept the paid retry">
     The buyer signs a guarantee with a unique request ID and retries with an x402 payment header.
   </Step>
-  <Step title="Verify and settle">
-    The middleware verifies the signed guarantee and settles through the facilitator.
+  <Step title="Verify">
+    The middleware sends the signed payment to the facilitator's `/verify`, which checks the signed payment but does not ask core, so collateral is not checked yet. If the payment is refused, the buyer gets `402` and your handler does not run.
   </Step>
   <Step title="Run your handler">
-    Your paid handler runs only after payment validation succeeds.
+    Your paid handler runs, and the middleware holds its response.
+  </Step>
+  <Step title="Settle and respond">
+    The middleware calls `/settle`, which records the payment: core issues the guarantee and returns a signed receipt. The held response is released only if that succeeds. A handler that answers with status 400 or above is not settled, so the buyer is not charged for it.
   </Step>
 </Steps>
 
@@ -47,17 +50,74 @@ app.use(
 );
 ```
 
-After changing route pricing or `payTo`, confirm the advertised values in [4mica dashboard](https://app.4mica.io).
+After changing route pricing or `payTo`, call the route without a payment header and read the `402` response: that is what buyers see. These values come from your code, not from the 4Mica dashboard.
 
 ## Fields you should make explicit
 
 | Field | Your decision |
 | --- | --- |
 | `scheme` | Use `4mica-credit` for collateral-backed off-chain guarantees. |
-| `price` | Set the amount for this unit of work. Start small in sandbox. |
+| `price` | Set the amount for this unit of work. A `"$0.02"` style price is charged in the stablecoin core lists for the network. Start small on a testnet. |
 | `network` | Use Base Sepolia (`eip155:84532`) or Ethereum Sepolia (`eip155:11155111`) for testing, and Base (`eip155:8453`) for production. |
 | `payTo` | Use your wallet address that should receive payment. |
-| Guarantee version | Use V1 for immediately payable work or V2 for validation-gated work. |
+| `extra.validation` | Optional. Add `{ validator, subject, deadline?, params? }` when the payment should become payable only after a validator on core's allowlist approves it. Leave it out for work that is payable as soon as the guarantee is issued. |
+
+A validated guarantee that the validator does not approve before its deadline is cancelled or disputed, and the buyer's collateral is released. See [transaction lifecycle](/core-concepts/transaction-lifecycle).
+
+## Python
+
+`4mica-x402` ships the same middleware for FastAPI and Flask. It takes the same route configuration and follows the same verify, handler, settle order.
+
+<CodeGroup>
+
+```python FastAPI
+from fastapi import FastAPI
+from fourmica_x402.http import fastapi_payment_middleware_from_config
+
+app = FastAPI()
+
+routes = {
+    "POST /agent/summarize": {
+        "accepts": {
+            "scheme": "4mica-credit",
+            "price": "$0.02",
+            "network": "eip155:84532",
+            "payTo": "0xYourSellerAddress",
+        },
+    },
+}
+
+middleware = fastapi_payment_middleware_from_config(routes)
+
+
+@app.middleware("http")
+async def x402_middleware(request, call_next):
+    return await middleware(request, call_next)
+```
+
+```python Flask
+from flask import Flask
+from fourmica_x402.http import flask_payment_middleware_from_config
+
+app = Flask(__name__)
+
+routes = {
+    "POST /agent/summarize": {
+        "accepts": {
+            "scheme": "4mica-credit",
+            "price": "$0.02",
+            "network": "eip155:84532",
+            "payTo": "0xYourSellerAddress",
+        },
+    },
+}
+
+flask_payment_middleware_from_config(app, routes)
+```
+
+</CodeGroup>
+
+Install it with `pip install "4mica-x402[fastapi]"` or `pip install "4mica-x402[flask]"`. The [FastAPI](/quick-start/fastapi) and [Flask](/quick-start/flask) quick starts have complete servers and clients. There is no middleware for Rust; a Rust service can sit behind one of these or call the facilitator itself.
 
 ## Pricing dynamic work
 
@@ -87,19 +147,19 @@ Log enough information to connect payment, request, and result.
 | Payer address and `payTo` address | Shows who paid and which seller address received the obligation. |
 | Quoted price | Shows what the buyer authorized. |
 | Payment header version | Helps debug client compatibility. |
-| Verification and settle result | Shows whether payment validation succeeded. |
+| Verify and settle result | Shows whether the payment was accepted and the guarantee issued. |
 | Response status and delivery marker | Connects payment to the response you delivered. |
 
 These records are how you answer "which request was paid for?" and "what response did the agent deliver?"
 
-Keep these logs close to dashboard settlement records so support can trace buyer claims quickly.
+Store the guarantee receipt from the settle result with these logs so support can trace buyer claims quickly.
 
 ## Failure behavior
 
-If verification or settlement fails, do not run the paid handler. Return a clear payment failure response and include a stable error code that your support team can map back to logs.
+If verification fails, the middleware returns `402` and your handler never runs. If settlement fails after the handler has run, the middleware discards the held response and returns `402` with the facilitator's reason, so the buyer does not receive unpaid work. Your handler has already done its work by then, and core checks the buyer's collateral only at `/settle`. For expensive work, or work that cannot be undone, call `/settle` yourself before you start and proceed only when it returns a receipt. See [verify vs settle](/core-concepts/how-x402-works#verify-vs-settle).
 
 If a buyer retries repeatedly with invalid payment headers, rate limit the payer, guarantee, IP, or agent identity depending on what your application can observe.
 
 <Warning>
-Do not treat payment middleware failures as ordinary application errors. A failed verification means the paid handler should not run.
+Do not treat payment middleware failures as ordinary application errors. A failed verification means the paid handler does not run, and a failed settlement means the buyer does not get the response.
 </Warning>

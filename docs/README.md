@@ -1,55 +1,38 @@
-# Mintlify Starter Kit
+# 4Mica docs
 
-Use the starter kit to get your docs deployed and ready to customize.
+The source of the 4Mica developer documentation, published at [docs.4mica.io](https://docs.4mica.io). The site is built with [Mintlify](https://mintlify.com): pages are MDX files with YAML frontmatter, and `docs.json` holds the navigation and site settings.
 
-Click the green **Use this template** button at the top of this repo to copy the Mintlify starter kit. The starter kit contains examples with
+## Preview locally
 
-- Guide pages
-- Navigation
-- Customizations
-- API reference pages
-- Use of popular components
-
-**[Follow the full quickstart guide](https://starter.mintlify.com/quickstart)**
-
-## AI-assisted writing
-
-Set up your AI coding tool to work with Mintlify:
+Install the [Mintlify CLI](https://www.npmjs.com/package/mint) and run it from this folder, where `docs.json` lives:
 
 ```bash
-npx skills add https://mintlify.com/docs
-```
-
-This command installs Mintlify's documentation skill for your configured AI tools like Claude Code, Cursor, Windsurf, and others. The skill includes component reference, writing standards, and workflow guidance.
-
-See the [AI tools guides](/ai-tools) for tool-specific setup.
-
-## Development
-
-Install the [Mintlify CLI](https://www.npmjs.com/package/mint) to preview your documentation changes locally. To install, use the following command:
-
-```
 npm i -g mint
-```
-
-Run the following command at the root of your documentation, where your `docs.json` is located:
-
-```
 mint dev
 ```
 
-View your local preview at `http://localhost:3000`.
+The preview runs at `http://localhost:3000`. `mint broken-links` checks internal links.
 
-## Publishing changes
+## Layout
 
-Install our GitHub app from your [dashboard](https://dashboard.mintlify.com/settings/organization/github-app) to propagate changes from your repo to your deployment. Changes are deployed to production automatically after pushing to the default branch.
+| Folder | What it holds |
+| --- | --- |
+| `getting-started/` | Introduction, quickstart, supported networks, test tokens. |
+| `quick-start/` | One page per framework or language. |
+| `background/`, `core-concepts/` | How the protocol works. |
+| `buyer/`, `seller/` | Guides for each side of a payment. |
+| `sdks/` | TypeScript, Python, Rust, and CLI reference. |
+| `api-reference/` | The core and facilitator HTTP APIs. |
+| `webhooks/` | Webhook events and security. |
+| `support/`, `updates/` | FAQs and the changelog. |
+| `assets/`, `logo/` | Images. |
 
-## Need help?
+A page appears in the sidebar only when `docs.json` lists it under `navigation`. When you move or delete a page, add an entry under `redirects` in `docs.json` so existing links keep working.
 
-### Troubleshooting
+`LOCAL_STACK.md` describes how to run core, the facilitator, and a local chain to test against. `AGENTS.md` holds instructions for AI coding tools that edit these docs.
 
-- If your dev environment isn't running: Run `mint update` to ensure you have the most recent version of the CLI.
-- If a page loads as a 404: Make sure you are running in a folder with a valid `docs.json`.
+## Writing
 
-### Resources
-- [Mintlify documentation](https://mintlify.com/docs)
+- Name the network in every code sample. The SDKs default to Base mainnet.
+- Take behaviour from the source, not from another page.
+- Use the same words for the same things: "4Mica core", "guarantee receipt", "settlement cycle", "grace period", "4Mica dashboard".

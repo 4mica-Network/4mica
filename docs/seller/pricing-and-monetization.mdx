@@ -18,7 +18,7 @@ You are not limited to one checkout model. You can charge for work in the unit t
 | Tiered pricing | Basic/pro/enterprise agent capabilities | Use separate routes, metadata, or policy checks for each tier. |
 | Subscription entitlement | Ongoing access with periodic billing elsewhere | Use 4Mica for overages, one-off agent calls, or machine-initiated usage. |
 
-Model the first version of your pricing in [4mica dashboard](https://app.4mica.io) before exposing it to buyers.
+Prices are set in your route configuration. Try the first version on a testnet route before exposing it to buyers.
 
 ## Show the price before payment
 
@@ -28,7 +28,7 @@ Agents need clear prices because they make decisions without a human checkout sc
 - price
 - accepted scheme, network, and asset
 - your `payTo` address
-- guarantee version and validation requirements
+- the validation requirement, if payment depends on a validator's approval
 - quote limits or expiration rules
 
 That information lets a buyer agent compare the payment requirement with its own policy before it commits. It also gives both sides a clean record if the request later needs support, refund review, or dispute handling.
@@ -76,7 +76,7 @@ For valuable or expensive work, prefer tiny paid trials over unlimited free acce
 
 4Mica is designed for very small payments, but your economics still matter. Set a minimum that covers model cost, infrastructure, logging, support, fraud risk, and downstream paid calls.
 
-For extremely small units, batch work at the application level and let clearing cycles aggregate payable guarantees before settlement.
+For extremely small units, batch work at the application level and let the settlement cycle net payable guarantees before anything moves on-chain.
 
 ## Pricing checklist
 
@@ -91,4 +91,4 @@ Before production, review the choices that affect both revenue and buyer trust.
 | Pricing structure | You use tiers or quotes instead of hidden surcharges. |
 | Review cycle | You revisit pricing once you have real traffic, failure rates, and support data. |
 
-Before launch, compare these decisions with your configuration in the dashboard.
+Before launch, compare these decisions with the `402` response each route returns.

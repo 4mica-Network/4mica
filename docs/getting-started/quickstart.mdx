@@ -7,11 +7,11 @@ After you complete this guide, you will have deposited collateral into 4Mica and
 
 ## Before you begin
 
-4Mica's approach is to deposit collateral once, sign payment guarantees as requests happen, and settle net positions through clearing cycles instead of sending an on-chain transaction for every paid request. To start, you need:
+4Mica's approach is to deposit collateral once, sign payment guarantees as requests happen, and settle net positions once per settlement cycle instead of sending an on-chain transaction for every paid request. To start, you need:
 
 - A wallet private key or supported signer for your agent or service.
 - Collateral in a token core accepts on the network: on Base Sepolia, Aave's test USDC or USDT.
-- [Node.js](https://nodejs.org/) and TypeScript 5.2 or later if you want to follow the example below.
+- [Node.js](https://nodejs.org/) 18 or later and TypeScript 5.2 or later if you want to follow the example below.
 
 This guide runs on Base Sepolia (`eip155:84532`), a testnet. The deposit there is gasless through the hosted facilitator, so the wallet needs no ETH for it. The same code runs on Base mainnet (`eip155:8453`) with real funds when you change the network; see [supported networks](/getting-started/supported-networks).
 
@@ -37,6 +37,8 @@ Put the key in an environment variable:
 ```bash
 export PRIVATE_KEY=0xYourPrivateKey
 ```
+
+The examples below pass `PRIVATE_KEY` to the SDK explicitly. When you pass no key, the SDK reads `FOURMICA_WALLET_PRIVATE_KEY` instead; see [Configuration](/sdks/typescript/configuration).
 
 <Warning>Keep private keys in environment variables instead of committing them to your code.</Warning>
 
@@ -104,17 +106,17 @@ async def main() -> None:
 asyncio.run(main())
 ```
 
-If the request succeeds, your client received the protected response and the seller received a settled payment guarantee. For the full setup, see the [Buyer Quick Start](/buyer/quick-start).
+If the request succeeds, your client received the protected response and the seller holds a guarantee receipt for the payment. Money moves later, when the settlement cycle is netted and paid. For the full setup, see the [Buyer Quick Start](/buyer/quick-start).
 
 ## Do the same from a terminal
 
-The [CLI](/sdks/cli) covers the same steps without any code. It uses Base Sepolia unless you name another network.
+The [CLI](/sdks/cli) covers the same steps without any code. It needs Node.js 22 or later, and it uses Base Sepolia unless you name another network.
 
 ```bash
 npm install --global @4mica/cli
 
 4mica wallets create                        # a new wallet; prints its address
-4mica deposit 5 --asset USDC                # collateral, gasless on the testnets
+4mica deposit 5 --asset USDC                # collateral; the hosted facilitator pays the gas
 4mica fetch https://api.example.com/data    # pays if the URL asks for payment
 4mica balance
 ```
@@ -167,7 +169,7 @@ app.use(paymentMiddlewareFromConfig({
 }));
 ```
 
-The middleware returns HTTP 402 responses, verifies payment payloads, settles guarantees, and serves the protected route after payment succeeds. For the full setup, see the [Seller Quick Start](/seller/quick-start).
+The middleware returns HTTP 402 to unpaid requests, verifies the payment on the retry, runs your route, and releases the response once the facilitator's `/settle` has recorded the payment. For the full setup, see the [Seller Quick Start](/seller/quick-start).
 
 ## Confirm it worked
 
@@ -175,8 +177,8 @@ A successful first run should end with:
 
 - The buyer receiving a normal HTTP response from the protected route.
 - `client.paymentFor(response)` reporting what was paid.
-- The seller receiving a settled guarantee for the request amount.
-- A payable guarantee that can enter a clearing cycle.
+- The seller's settle result carrying a guarantee receipt signed by core.
+- A payable guarantee in the current settlement cycle.
 
 ## See it in action
 

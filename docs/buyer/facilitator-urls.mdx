@@ -3,10 +3,13 @@ title: "Facilitator URLs"
 description: "Understand which endpoints participate in a 4Mica payment flow."
 ---
 
-Most buyer integrations do not call the hosted facilitator directly. Your agent
-calls the seller's API, receives payment requirements, signs a guarantee, and
-retries the protected route. The seller's middleware talks to the facilitator
-from the server side.
+For a paid HTTP request, your agent talks only to the seller. It calls the
+seller's API, receives payment requirements, signs a guarantee, and retries the
+protected route. The seller's middleware talks to the facilitator from the
+server side.
+
+The SDK does call the hosted facilitator on your behalf for the gasless routes:
+deposits, withdrawals, and paying or claiming a cycle's net position.
 
 The safest mental model is: verify the seller and payment terms before signing.
 
@@ -15,8 +18,8 @@ The safest mental model is: verify the seller and payment terms before signing.
 | Endpoint | Who owns it | Your agent uses it to |
 | --- | --- | --- |
 | Protected route | Seller | The API, agent, model, or dataset your agent wants to use. |
-| Facilitator API | 4Mica or self-hosted operator | Usually called by seller middleware, not directly by your agents. |
-| Core4Mica contracts | Protocol layer | Used for collateral, settlement, claims, and withdrawals. |
+| Facilitator API | 4Mica, or whoever hosts one | Called by seller middleware for each paid request, and by the SDK for gasless deposits, withdrawals, and cycle payments. |
+| `Treasury` and `ClearingHouse` contracts | Protocol layer | `Treasury` holds collateral and runs withdrawals. `ClearingHouse` settles each cycle. |
 
 ## What you should verify
 
@@ -42,5 +45,4 @@ sign; escalate the mismatch through [support](mailto:support@4mica.io).
 | Base Sepolia | `https://testnet.payment.4mica.io/` |
 | Ethereum Sepolia | `https://testnet.payment.4mica.io/` |
 
-The SDKs select the right one when you name a network. Your buyer applications normally see these only indirectly. Keep them pointed at
-seller APIs and let seller middleware handle facilitator calls.
+The SDKs select the right one when you name a network, so you rarely type these URLs. Point your agent at seller APIs and let the SDK and the seller's middleware make the facilitator calls.

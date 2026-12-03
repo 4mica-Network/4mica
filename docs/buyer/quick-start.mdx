@@ -1,5 +1,6 @@
 ---
-title: "Quick Start"
+title: "Buyer quick start"
+sidebarTitle: "Quick start"
 description: "Give an AI agent spending power with limits, visibility, and payment proof."
 ---
 
@@ -31,7 +32,7 @@ You should control:
     Open a `FourMica` session for the wallet on the network your target sellers accept.
   </Step>
   <Step title="Deposit collateral">
-    Deposit ETH or a supported <Tooltip headline="ERC-20" tip="Ethereum's standard interface for fungible tokens. It defines common functions for balances, transfers, approvals, and allowances so wallets and applications can interact with tokens consistently.">ERC-20</Tooltip> into 4Mica with `client.deposit`, on that same network.
+    Deposit a token core accepts on that same network with `client.deposit`: USDC or USDT on the hosted networks ([`GET /core/tokens`](/api-reference/operator/tokens) lists them), or native ETH, which you deposit with your own gas.
   </Step>
   <Step title="Define spending policy">
     Set the session's `spend` limits for amount per payment, total per session, and allowed payees. Keep task, route, time-window, and approval rules in your agent's own policy.
@@ -44,7 +45,7 @@ You should control:
   </Step>
 </Steps>
 
-When you are ready to create the wallet and policy, continue in the [dashboard](https://app.4mica.io).
+The wallet, the deposit, and the limits all live in your code. To see the wallet's collateral and payments in a browser, link it in the [4Mica dashboard](https://app.4mica.io).
 
 ## Make a Paid Request
 
@@ -106,4 +107,4 @@ Every paid request should produce a record that explains what happened:
 
 For audit trails, see [Payment Proof and Audit](/buyer/payment-proof-and-audit).
 
-Use the activity view in [4mica app](https://app.4mica.io) to compare the payment trail with your task logs.
+The Payments page of the [4Mica dashboard](https://app.4mica.io) lists what a linked wallet sent and whether it settled. Compare it with your task logs.

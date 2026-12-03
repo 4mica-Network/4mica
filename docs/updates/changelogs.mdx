@@ -25,9 +25,9 @@ Track product, SDK, protocol, and network changes that affect builders. Changelo
     moves real funds. Before this release the default was Base Sepolia.
   - **Each network brings its hosted facilitator.** Naming `base` selects
     `https://payment.4mica.io/`; naming `base-sepolia` or `ethereum-sepolia` selects
-    `https://testnet.payment.4mica.io/`. Deposits, withdrawals, and settlement are gasless there
-    without further configuration.
-  - **Ethereum Sepolia runs the current protocol.** It is no longer limited to x402 v1. It was
+    `https://testnet.payment.4mica.io/`. ERC-20 deposits, withdrawals, and cycle payments are
+    gasless there without further configuration.
+  - **Ethereum Sepolia runs the current protocol.** It is no longer limited to x402 version 1. It was
     redeployed, so balances there start empty and collateral is Aave's test USDC and USDT, as on
     Base Sepolia. See [Get test tokens](/getting-started/test-tokens).
   - **Every SDK request to a facilitator names its network**, so one facilitator can serve several
@@ -46,8 +46,8 @@ Track product, SDK, protocol, and network changes that affect builders. Changelo
   ## CLI
 
   [`@4mica/cli`](/sdks/cli) now does more than scaffold a project. It creates and imports wallets,
-  deposits and withdraws collateral, pays for a 402-protected URL with `4mica fetch`, settles
-  clearing cycles, and signs in to your 4Mica account with `4mica auth login`. It uses Base Sepolia
+  deposits and withdraws collateral, pays for a 402-protected URL with `4mica fetch`, pays and
+  claims settlement cycles, and signs in to your 4Mica account with `4mica auth login`. It uses Base Sepolia
   unless you name another network.
 
   ## What you need to change
@@ -69,8 +69,14 @@ Track product, SDK, protocol, and network changes that affect builders. Changelo
 >
   ## SDK 2.0 and the tab-free protocol
 
-  `@4mica/sdk` 2.0.0-alpha, its framework packages, and `@4mica/x402` 2.0.0-alpha ship the protocol that
-  4Mica core runs today. What changes for you:
+  <Note>
+    This entry is history. The December 2026 entry above supersedes its defaults and install
+    commands: the 2.x packages are on `latest`, the SDKs default to Base mainnet, and Ethereum
+    Sepolia runs the current protocol.
+  </Note>
+
+  `@4mica/sdk` 2.0.0-alpha and `@4mica/x402` 2.0.0-alpha shipped the tab-free protocol. What
+  changed:
 
   - **No tab handshake.** A payer signs its guarantee claim straight from the seller's payment
     requirements with a random request id. `openTab`, `extra.tabEndpoint` and `POST /tabs` are gone.
@@ -81,14 +87,15 @@ Track product, SDK, protocol, and network changes that affect builders. Changelo
     sponsored Permit2 approval for tokens without it.
   - **Prices resolve against core.** A `"$0.10"` price advertises the stablecoin core lists for the
     network, and the client accepts it under `@x402/fetch` spend controls.
-  - **Base Sepolia first.** The SDKs now default to Base Sepolia, core at
-    `https://base.sepolia.api.4mica.io/` and the facilitator at `https://testnet.payment.4mica.io/`. Base
-    mainnet stays on the previous protocol version until its upgrade; Ethereum Sepolia is legacy,
-    x402 v1 only.
+  - **Base Sepolia first.** At this release the SDKs defaulted to Base Sepolia, core at
+    `https://base.sepolia.api.4mica.io/` and the facilitator at `https://testnet.payment.4mica.io/`.
+    Base mainnet stayed on the previous protocol version until its upgrade, and Ethereum Sepolia
+    was limited to x402 version 1.
 
-  Migration: install the alpha packages (`pnpm install @4mica/x402@alpha`, `@4mica/sdk@alpha`; `latest` stays on 1.x until Base mainnet upgrades) and remove any tab configuration. Everything else is
-  unchanged for a seller using
-  `paymentMiddlewareFromConfig` or a buyer using `wrapFetchWithPaymentFromConfig`.
+  Migration at the time: install both packages from the `alpha` tag, while `latest` stayed on 1.x,
+  and remove any tab configuration. Everything else was unchanged for a seller using
+  `paymentMiddlewareFromConfig` or a buyer using `wrapFetchWithPaymentFromConfig`. Do not use
+  the `alpha` tag now.
 </Update>
 
 <Update

@@ -2,7 +2,7 @@
   "$schema": "https://mintlify.com/docs.json",
   "theme": "almond",
   "name": "4Mica docs",
-  "description": "The clearinghouse for the agentic economy",
+  "description": "The clearing house for the agentic economy",
   "colors": {
     "primary": "#000",
     "light": "#ffffff",
@@ -12,6 +12,32 @@
     "light": "/logo/light.svg",
     "dark": "/logo/dark.svg"
   },
+  "redirects": [
+    {
+      "source": "/installation",
+      "destination": "/getting-started/quickstart"
+    },
+    {
+      "source": "/client-integration",
+      "destination": "/buyer/make-paid-requests-automatically"
+    },
+    {
+      "source": "/server-integration",
+      "destination": "/seller/payment-middleware"
+    },
+    {
+      "source": "/registration",
+      "destination": "/core-concepts/deposits-and-withdrawals"
+    },
+    {
+      "source": "/verified-payments",
+      "destination": "/core-concepts/transaction-lifecycle#validated-guarantees"
+    },
+    {
+      "source": "/core-concepts/http-402",
+      "destination": "/core-concepts/how-x402-works"
+    }
+  ],
   "navigation": {
     "pages": [
       {
@@ -30,7 +56,7 @@
         "group": "Quick Start",
         "pages": [
           {
-            "group": "NodeJS",
+            "group": "Node.js",
             "pages": [
               "quick-start/nodejs",
               "quick-start/nextjs",
@@ -178,18 +204,31 @@
               "api-reference/facilitator/health",
               "api-reference/facilitator/supported",
               "api-reference/facilitator/verify",
-              "api-reference/facilitator/settle"
+              "api-reference/facilitator/settle",
+              "api-reference/facilitator/deposit",
+              "api-reference/facilitator/withdraw",
+              "api-reference/facilitator/clearing-pay",
+              "api-reference/facilitator/clearing-claim"
             ]
           },
           {
-            "group": "Operator",
+            "group": "Core",
             "pages": [
               "api-reference/operator/create-nonce",
               "api-reference/operator/verify-siwe",
+              "api-reference/operator/refresh-token",
+              "api-reference/operator/logout",
               "api-reference/operator/health",
               "api-reference/operator/public-params",
               "api-reference/operator/tokens",
-              "api-reference/operator/issue-guarantee"
+              "api-reference/operator/issue-guarantee",
+              "api-reference/operator/active-cycle",
+              "api-reference/operator/checkpoint-batch",
+              "api-reference/operator/submit-checkpoint",
+              "api-reference/operator/list-guarantees",
+              "api-reference/operator/positions",
+              "api-reference/operator/clearing-action",
+              "api-reference/operator/balance"
             ]
           },
           "api-reference/payment-flow"

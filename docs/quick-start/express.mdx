@@ -52,7 +52,7 @@ PAY_TO=0xYourSellerAddress
 
 ## Deposit collateral
 
-Deposit collateral for the buyer wallet before it calls the protected route. Use Base Sepolia (`eip155:84532`) while you test, then wait for the deposit to finalize.
+Deposit collateral for the buyer wallet before it calls the protected route. Use Base Sepolia (`eip155:84532`) while you test. The deposit is usable once `client.deposit` or `4mica deposit` reports it as spendable; see the [quickstart](/getting-started/quickstart).
 
 To learn more about collateral setup, see [Deposits and Withdrawals](/core-concepts/deposits-and-withdrawals).
 
@@ -113,4 +113,4 @@ console.log(data);
 1. The buyer requests `/premium-content` without payment.
 2. Express returns HTTP 402 with payment requirements.
 3. The wrapper creates a unique request ID, signs a guarantee, and retries with a payment header.
-4. The middleware verifies and settles the payment before your handler serves the response.
+4. The middleware verifies the payment, runs your handler, then settles through the facilitator and releases the response.

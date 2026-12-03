@@ -18,8 +18,8 @@ For role-specific questions, see the [buyer FAQs](/buyer/faqs) or
 
 Instead of sending an on-chain transaction for every paid HTTP request, a buyer
 signs a payment guarantee backed by deposited collateral. 4Mica verifies the
-guarantee quickly, groups payable obligations into clearing cycles, and settles
-net positions later. This makes frequent, low-value payments practical for
+guarantee quickly, groups payable obligations into settlement cycles, and
+settles net positions later. This makes frequent, low-value payments practical for
 agents, APIs, applications, and other automated services.
 
 Read [the introduction](/getting-started/introduction) for the basic model or
@@ -60,12 +60,12 @@ request sequence.
 later, rather than transferring funds on-chain for every request.
 
 The `4mica-credit` scheme separates fast payment authorization from slower
-on-chain settlement. Many obligations can be combined into a clearing cycle,
-and only each participant's net position needs to move on-chain. The standard
+on-chain settlement. Every obligation in a settlement cycle is netted, and
+only each participant's net position needs to move on-chain. The standard
 `exact` scheme is still useful when you want a direct transfer for each request.
 
 Compare the flows in [how x402 works](/core-concepts/how-x402-works) and learn
-about batching in [bilateral netting cycles](/core-concepts/bilateral-netting-cycles).
+about batching in [netting cycles](/core-concepts/bilateral-netting-cycles).
 
 ### Is 4Mica a bank, wallet, or marketplace?
 
@@ -77,15 +77,17 @@ marketplace discovery, identity, ratings, subscriptions, invoicing, and support
 workflows on top.
 
 See [all products](/getting-started/all-products) for the boundary between the
-protocol, facilitator, developer tools, and hosted app.
+protocol, facilitator, developer tools, and the 4Mica dashboard.
 
 ### What does the facilitator do?
 
-The facilitator connects the seller's HTTP payment flow to 4Mica Core.
+The facilitator connects the seller's HTTP payment flow to 4Mica core.
 
-It verifies payment payloads, submits guarantees to Core, and returns settlement
-results and certificates. Buyers call the seller's protected route; the
-seller's middleware communicates with the facilitator from the server side.
+It verifies payment payloads, submits them to core, and returns the guarantee
+receipt core signs. Buyers call the seller's protected route; the seller's
+middleware talks to the facilitator from the server side. The hosted
+facilitator also sponsors gas for deposits, withdrawals, and cycle payments,
+which buyer and seller SDKs send to it directly.
 
 Read [facilitator](/core-concepts/facilitator) for its responsibilities and
 [facilitator URLs](/buyer/facilitator-urls) for the safe endpoint model.
@@ -95,7 +97,7 @@ Read [facilitator](/core-concepts/facilitator) for its responsibilities and
 4Mica is designed around protocol-controlled collateral and cryptographic
 authorization, not a centralized prepaid seller balance.
 
-Buyers deposit collateral into protocol contracts. Each payment is authorized
+Buyers deposit collateral into the `Treasury` contract. Each payment is authorized
 by an EIP-712 signature, and settlement or default handling follows the
 protocol's rules. Hosted services help operate the flow, but critical payment
 guarantees are enforced by signatures, collateral, and contracts.
@@ -107,12 +109,14 @@ Read [no custodial risk](/core-concepts/no-custodial-risk) and
 
 ### Do I need a 4Mica account?
 
-You do not need a seller-specific account for every API you use.
+No. A wallet key is enough to deposit, pay, get paid, and withdraw.
 
 To pay with 4Mica credit, you need an EVM wallet or compatible signer and
-collateral registered on the network you plan to use. The hosted
-[4Mica app](https://app.4mica.io) can make setup easier, while SDK integrations
-can manage the flow directly.
+collateral deposited on the network you plan to use. You also do not need an
+account with each seller. A 4Mica account is optional: signing in to the
+[4Mica dashboard](https://app.4mica.io), or running `4mica auth login` in the
+[CLI](/sdks/cli), lets you link wallets and see their collateral and payments
+in one place. It grants no authority over funds.
 
 Follow the [quickstart](/getting-started/quickstart) to prepare a wallet and make
 your first request.
@@ -132,11 +136,14 @@ See [deposits and withdrawals](/core-concepts/deposits-and-withdrawals) and
 
 ### Do I need a wallet and gas?
 
-Yes, you need a wallet or signer. You also need gas for actions that touch the
-blockchain, such as depositing, withdrawing, or settling.
+You need a wallet or signer. On the hosted networks you usually need no gas.
 
-Ordinary payment guarantees are signed off-chain, so each paid HTTP request
-does not require its own blockchain transaction. For production, use a
+Payment guarantees are signed off-chain, so a paid HTTP request is not a
+blockchain transaction. The hosted facilitator sponsors the gas for ERC-20
+deposits, withdrawals, and paying or claiming a cycle's net position on Base,
+Base Sepolia, and Ethereum Sepolia. You pay gas yourself when you deposit
+native ETH, pay a net debit in native ETH, choose the self-funded route, or use
+a network with no hosted facilitator. For production, use a
 dedicated service wallet, hardware-backed signer, MPC wallet, or managed key
 system rather than a personal wallet.
 
@@ -145,11 +152,12 @@ See the wallet setup in the [quickstart](/getting-started/quickstart) and the
 
 ### Which assets does 4Mica support?
 
-4Mica supports ETH and deployment-configured <Tooltip headline="ERC-20" tip="Ethereum's standard interface for fungible tokens. It defines common functions for balances, transfers, approvals, and allowances so wallets and applications can interact with tokens consistently.">ERC-20</Tooltip> assets.
+4Mica accepts the tokens that core lists for each network.
 
-USDC and USDT are the default stablecoins where the active deployment enables
-them. A route can only accept assets advertised in its payment requirements, so
-the buyer must use the same asset, network, and token address as the seller.
+On the hosted networks those are the stablecoins USDC and USDT, both <Tooltip headline="ERC-20" tip="Ethereum's standard interface for fungible tokens. It defines common functions for balances, transfers, approvals, and allowances so wallets and applications can interact with tokens consistently.">ERC-20</Tooltip> tokens; the testnets use Aave's test versions. [`GET /core/tokens`](/api-reference/operator/tokens) lists them. The Treasury
+also takes native ETH, which is not in that list. A route can only
+accept assets advertised in its payment requirements, so the buyer must use the
+same asset, network, and token address as the seller.
 
 Check [supported networks](/getting-started/supported-networks) before
 integrating, and inspect each route's payment requirements for its accepted
@@ -182,10 +190,18 @@ from the 4Mica guarantee and settlement protocol.
 
 Learn what agents pay with in [agentic payments](/background/agentic-payments).
 
+### What does 4Mica cost?
+
+The standard rate is 0.5% of net settled volume, charged once per settlement
+cycle. Larger volumes can agree a lower rate. There is no fee per request, and
+the testnets are free. The fee is a commercial term, not something the
+contracts deduct. See [pricing](https://4mica.io/pricing).
+
 ### What costs should I plan for?
 
-Plan for the seller's price, eventual network gas, and the operating costs of
-your own application.
+Plan for the seller's price, 4Mica's fee on settled volume, and the operating
+costs of your own application. Gas is sponsored by the hosted facilitator for
+most actions; see [Do I need a wallet and gas?](#do-i-need-a-wallet-and-gas).
 
 One task can also trigger paid model calls, data access, compute, storage,
 retries, or downstream agents. 4Mica reduces the need for per-request on-chain
@@ -216,13 +232,14 @@ Follow the [buyer quick start](/buyer/quick-start) or use the
 A payment guarantee is the buyer's signed commitment to pay a specific amount
 to a specific recipient.
 
-It binds the payer, recipient, amount, asset, request ID, and timestamp. 4Mica
-Core checks the signature and collateral before issuing a BLS certificate. The
-certificate tells the seller that Core accepted the obligation and provides
-the evidence needed for settlement or a default claim.
+It binds the payer, recipient, amount, asset, settlement cycle, request ID,
+and timestamp. 4Mica core checks the signature and the payer's collateral,
+reserves the amount, and returns a guarantee receipt signed with its guarantee
+signer's ECDSA key. The receipt tells the seller that core accepted the
+obligation, and anyone can verify it offline.
 
 Read [transaction lifecycle](/core-concepts/transaction-lifecycle) for the
-signed fields, certificate fields, and states.
+signed fields, receipt fields, and statuses.
 
 ### How do I know the price before paying?
 
@@ -240,12 +257,16 @@ design clear terms with [pricing and monetization](/seller/pricing-and-monetizat
 
 ### Can I limit or approve what an agent spends?
 
-Yes. Spending policy belongs in the buyer application.
+Yes. The SDK enforces three limits, and the rest belongs in the buyer
+application.
 
-You can set limits per request, task, seller, category, asset, network, or time
-window. You can also require manual approval for new sellers, high-value
-payments, purchases, or any request that exceeds an automatic-spend threshold.
-If the budget is exhausted, the agent should stop before signing.
+`FourMica.connect({ spend })` takes a cap per payment (`perPayment`, 1 USDC by
+default), a total for the session (`total`, counted in memory by the process),
+and an allowlist of seller addresses (`payTo`). A payment that breaks one
+throws `SpendLimitError` before anything is signed. Limits per task, category,
+or time window, and manual approval for new sellers or high-value payments,
+are rules your application applies before it asks the SDK to pay. 4Mica does
+not run approvals.
 
 See [budgets and spending limits](/buyer/budgets-and-spending-limits) and
 [safety and permissions](/buyer/safety-and-permissions).
@@ -307,8 +328,9 @@ seller's published retry, credit, or refund policy.
 
 4Mica can prove payment authorization and settlement state, but it does not
 automatically decide whether subjective AI output was good enough. For outcomes
-that can be validated objectively, a V2 guarantee can make payment conditional
-on a trusted validation policy.
+that can be checked objectively, a validated guarantee makes payment
+conditional: it becomes payable only if a validator on core's allowlist
+approves it before the deadline.
 
 Read [quality and outcomes](/buyer/quality-and-outcomes) and
 [proof and disputes](/seller/proof-and-disputes).
@@ -344,9 +366,11 @@ See [seller quick start](/seller/quick-start) and
 Protect a route with 4Mica-compatible x402 middleware and configure its price,
 network, asset, and recipient address.
 
-The middleware should return `402` before expensive work, verify or settle the
-payment, and only then serve the protected response. Start with one inexpensive
-route on Base Sepolia before adding dynamic pricing or production traffic.
+The middleware returns `402` to an unpaid request, verifies the payment on the
+retry, runs your handler, and releases the response only after the
+facilitator's `/settle` has recorded the payment. Express, FastAPI, and Flask
+are supported. Start with one inexpensive route on Base Sepolia before adding
+dynamic pricing or production traffic.
 
 Follow the [seller quick start](/seller/quick-start) and
 [payment middleware guide](/seller/payment-middleware).
@@ -368,7 +392,7 @@ Yes, if the asset precision and your product economics support it.
 
 4Mica avoids an on-chain transaction for every request, which makes tiny
 payments more practical. You should still account for compute, data, support,
-failed requests, settlement, and eventual network fees when choosing a minimum
+failed requests, and 4Mica's fee on settled volume when choosing a minimum
 price.
 
 Use the checklist in [microtransactions](/seller/microtransactions).
@@ -397,13 +421,16 @@ Follow [trust and legitimacy](/seller/trust-and-legitimacy).
 
 ### When is it safe to deliver the paid response?
 
-Deliver after the payment has passed the verification level appropriate for the
-cost and risk of the work.
+Deliver once `/settle` has succeeded. The shipped middleware does this for
+you: a buyer never receives a response that was not paid for.
 
-For inexpensive resources, you can settle directly and serve after success. For
-expensive compute, call the facilitator's verification endpoint before doing
-the work, then settle when you are ready to accept the guarantee. Persist the
-returned certificate and connect it to your delivery record.
+The order matters for expensive work. The middleware calls `/verify`, runs
+your handler with its response held back, then calls `/settle` and releases
+the response only if that succeeds. `/verify` checks the signed payment but
+does not ask core, so collateral is first checked at `/settle`, after your
+handler has done its work. For inexpensive routes that is fine. For expensive
+compute, call `/settle` yourself before you start, and do the work only when
+it returns a receipt. Store the guarantee receipt with your delivery record.
 
 See [verify vs settle](/core-concepts/how-x402-works#verify-vs-settle) and
 [payment middleware failure behavior](/seller/payment-middleware#failure-behavior).
@@ -412,10 +439,11 @@ See [verify vs settle](/core-concepts/how-x402-works#verify-vs-settle) and
 
 Do not serve paid work when the guarantee cannot be issued.
 
-Core rejects a guarantee that is not adequately backed. If an accepted payable
-obligation later reaches default, the settlement process can use locked
-collateral to cover the recipient according to the active deployment's rules
-and deadlines.
+Core refuses a guarantee that is not backed in full, so `/settle` fails and
+the buyer gets `402`. If a buyer with accepted guarantees then does not pay its
+net debit by the cycle's payment deadline, core takes the debit from the
+buyer's locked collateral. You claim your net credit the same way in both
+cases.
 
 Read [microtransaction failure handling](/seller/microtransactions#handle-insufficient-buyer-balance)
 and [transaction lifecycle](/core-concepts/transaction-lifecycle).
@@ -435,59 +463,66 @@ See [risk and abuse prevention](/seller/risk-and-abuse-prevention).
 
 ### When does settlement happen?
 
-Payable guarantees enter a clearing cycle and settle according to that
-deployment's configured cycle phases.
+Once per settlement cycle. A cycle is 24 hours by default.
 
-A cycle accepts guarantees, closes, computes net positions, commits the clearing
-result on-chain, and opens payment and finality windows. Timings are
-configuration values, so integrations should read current deployment
-parameters rather than hard-code assumptions from an example.
+After a cycle ends, core waits for open validations to resolve (6 hours by
+default), computes one net position per participant and asset, and commits the
+result on-chain. Net debtors then have a payment window (2 hours by default),
+and net creditors claim. These timings are deployment parameters, and the
+hosted testnets run shorter windows, so read each cycle's payment deadline
+from the SDK or `4mica cycles` instead of hard-coding it.
 
-See [settlement cycle phases](/core-concepts/transaction-lifecycle#how-settlement-cycles-affect-both-versions)
+See [how the cycle settles](/core-concepts/transaction-lifecycle#how-the-cycle-settles)
 and [settlements](/core-concepts/settlements).
 
-### What is bilateral netting?
+### What is netting?
 
-Bilateral netting offsets what two parties owe each other before funds move.
+Netting offsets what a participant owes against what it is owed before funds
+move.
 
-If two agents repeatedly buy from one another, 4Mica can reduce the gross set
-of obligations to a smaller net position. Clearing cycles then settle net
-debits and credits instead of every individual request.
+4Mica nets across everyone, not pair by pair. At the end of a cycle each
+participant has one net position per asset: everything it was guaranteed minus
+everything it guaranteed to others. Only that net debit or net credit moves
+on-chain, instead of every individual request.
 
-Read [bilateral netting cycles](/core-concepts/bilateral-netting-cycles).
+Read [netting cycles](/core-concepts/bilateral-netting-cycles).
 
-### What is the difference between V1 and V2 guarantees?
+### What is a validated guarantee?
 
-V1 becomes payable after Core verifies it. V2 waits for its validation
-condition to resolve.
+A guarantee that becomes payable only after a validator approves it.
 
-Use V1 for known-party or agreed payments that do not need external outcome
-validation. Use V2 when payment should depend on a trusted validation registry,
-validator identity, score threshold, job hash, or other signed policy fields.
+A plain guarantee is payable as soon as core issues it. A validated guarantee
+carries a validation requirement (`validator`, `subject`, and an optional
+`deadline` and `params`) and waits. Core asks the validator: approved before
+the deadline, the guarantee becomes payable; rejected, it is disputed; still
+pending at the deadline, it is cancelled. In the last two cases the buyer's
+collateral is released. Validators are allowlisted per deployment, and the
+deadline never runs past the cycle's resolution cutoff.
 
-See the [V1 and V2 comparison](/core-concepts/transaction-lifecycle#v1-and-v2-comparison).
+See [plain and validated guarantees compared](/core-concepts/transaction-lifecycle#plain-and-validated-guarantees-compared).
 
 ### How are disputes handled?
 
 Payment facts and delivery quality are separate questions.
 
-4Mica records signatures, guarantees, certificates, lifecycle state, and
+4Mica records signatures, guarantees, guarantee receipts, statuses, and
 settlement evidence. Your product policy handles subjective quality, retries,
-refunds, and support. For objectively verifiable jobs, V2 can enforce a signed
-validation policy before the obligation becomes payable or before the
-validation-based remuneration path succeeds.
+refunds, and support. For jobs a validator can check, a validated guarantee
+makes the check part of the payment: the obligation becomes payable only when
+the validator approves it in time.
 
-Read [proof and disputes](/seller/proof-and-disputes) and the
-[V2 lifecycle](/core-concepts/transaction-lifecycle#how-v2-works).
+Read [proof and disputes](/seller/proof-and-disputes) and
+[validated guarantees](/core-concepts/transaction-lifecycle#validated-guarantees).
 
 ### Does deposited collateral earn yield?
 
-Supported stablecoin deposits can earn yield when the active deployment routes
-them through its configured yield strategy.
+Stablecoin collateral can. ETH does not.
 
-Yield behavior, rates, supported assets, and risk depend on the deployment and
-underlying protocol. Treat yield as variable rather than guaranteed, and verify
-the current configuration before depositing production funds.
+The `Treasury` contract pools each stablecoin and can place the pool in a
+yield strategy, which is Aave v3 where one is set. Yield accrues to the
+depositor's own position, net of a protocol yield fee where one is set, and is
+not shared with sellers. It is variable and not guaranteed, so check the
+current configuration before depositing production funds.
 
 See [earning yield](/core-concepts/earning-yield) for the protocol model.
 
@@ -495,10 +530,12 @@ See [earning yield](/core-concepts/earning-yield) for the protocol model.
 
 Withdrawals use a request-and-finalize process rather than an immediate exit.
 
-The delay gives the protocol time to account for open guarantees, clearing
-cycles, and claims. A withdrawal can only be finalized after the configured
-grace period and when no obligation prevents it. Check current deployment
-parameters instead of assuming a fixed duration.
+You request a withdrawal, wait out the grace period, then finalize it. The
+grace period gives the protocol time to settle the cycles your collateral
+still backs. Its length is set per deployment, so read `readyAt` on the
+pending withdrawal from the SDK, or run `4mica withdrawals`, instead of
+assuming a duration. There is one pending withdrawal per asset: a new request
+for the same asset replaces the earlier one and restarts the grace period.
 
 Read [deposits and withdrawals](/core-concepts/deposits-and-withdrawals).
 
@@ -506,11 +543,12 @@ Read [deposits and withdrawals](/core-concepts/deposits-and-withdrawals).
 
 ### Which languages and frameworks can I use?
 
-4Mica provides integration paths for TypeScript and Node.js, Python, and Rust.
+4Mica has SDKs for TypeScript, Python, and Rust, and a [CLI](/sdks/cli).
 
-The documentation also includes framework-specific quick starts for Next.js,
-Express, Hono, Nuxt, SvelteKit, Remix, Bun, FastAPI, and Flask. Choose the
-closest example, then use the backend SDK reference for lower-level control.
+Seller middleware exists for Express (`@4mica/x402`) and for FastAPI and Flask
+(`4mica-x402`). The quick starts for Next.js, Hono, Nuxt, SvelteKit, Remix,
+and Bun mount the Express middleware beside the framework and are not stable
+yet. The Rust SDK is the paying side only.
 
 Browse the [quick-start guides](/quick-start/nodejs) and
 [backend SDKs](/sdks/backend).
@@ -524,8 +562,8 @@ request wrapper. On the seller side, configure middleware that advertises the
 scheme and verifies signed guarantees. Your normal HTTP route and response body
 can remain unchanged.
 
-Start with the [client integration](/client-integration) or
-[server integration](/server-integration) guide.
+Start with [make paid requests automatically](/buyer/make-paid-requests-automatically)
+for clients or [payment middleware](/seller/payment-middleware) for servers.
 
 ### Should I test on mainnet?
 
@@ -544,16 +582,13 @@ go-live guide.
 
 ### How can my application monitor payment and collateral changes?
 
-Use durable application logs for request-level context and webhooks for
-asynchronous state changes.
+Use durable application logs for request-level context, and poll core through
+the SDK or CLI for collateral and cycle state.
 
-Webhooks can update dashboards, entitlements, collateral state, and settlement
-status after the original HTTP request has finished. Verify every webhook
-signature, store event IDs, ignore duplicates, and fetch current state when
-events arrive out of order.
-
-Start with the [webhooks overview](/webhooks/overview), then follow the
-[webhook security guide](/webhooks/security).
+Webhooks are not delivered yet. The 4Mica dashboard lets you register an
+endpoint and choose events, but no deliveries are sent and no signature scheme
+is published, so do not build on them. The
+[webhooks overview](/webhooks/overview) describes what is planned.
 
 ### Why did my paid request fail?
 
@@ -606,4 +641,4 @@ Include:
 - What you expected and what happened instead.
 
 Do not include private keys or seed phrases. You can also inspect wallet and
-collateral state in the [4Mica app](https://app.4mica.io).
+collateral state in the [4Mica dashboard](https://app.4mica.io).
