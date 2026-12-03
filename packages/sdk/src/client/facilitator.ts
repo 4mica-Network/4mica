@@ -68,11 +68,6 @@ export class Facilitator {
   private fetchFn: FetchFn;
   private network?: string;
 
-  /**
-   * `network` is the CAIP-2 id (`eip155:<chainId>`) sent with every request.
-   * A facilitator serving several networks routes on it; without it, it falls
-   * back to its first configured network, whatever chain the client is on.
-   */
   constructor(
     baseUrl: string | undefined,
     fetchFn: FetchFn = fetch,
