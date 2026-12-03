@@ -300,6 +300,7 @@ describe("bad input is refused before any request", () => {
     [["cycles", "checkpoint", "--asset", "USDC", "--cycle", "nope"]],
     [["fetch", "https://seller.example/x", "--pay-to", "nothex"]],
     [["fetch", "https://seller.example/x", "-o", "/no/such/dir/out"]],
+    [["mcp", "call", "https://seller.example/mcp", "scrape", "{not json"]],
   ])("%j exits 2 and asks nothing", async (argv) => {
     const run = await spawnCli([...argv, "--rpc-url", core.url, "--yes"]);
     expect(run.code).toBe(2);

@@ -7,82 +7,34 @@ import { dirname, join, resolve } from "node:path";
 import { Readable, type Writable } from "node:stream";
 import type { ReadableStream } from "node:stream/web";
 import { Args, Flags } from "@oclif/core";
-import { readInput } from "../core/input.js";
 import { sentPayments } from "../core/outcome.js";
+import {
+  bodyFrom,
+  headersFrom,
+  offersIn,
+  offersTable,
+  requireSpendConsent,
+  spendFlags,
+} from "../core/paying.js";
 import { withSession } from "../core/session.js";
-import { isKnownSafe, networkName } from "../core/settings.js";
+import { networkName } from "../core/settings.js";
 import { EXIT, usageError } from "../errors.js";
-import { address } from "../flags.js";
 import { NetworkCommand } from "../network-command.js";
 import { waiting } from "../ui/log.js";
-import { printable, table } from "../ui/output.js";
 
-const SCHEME = "4mica-credit";
-
-function headersFrom(lines: string[] = []): Headers {
-  const headers = new Headers();
-  for (const line of lines) {
-    const at = line.indexOf(":");
-    if (at < 1) {
-      throw usageError(`"${line}" is not a header`, {
-        code: "BAD_HEADER",
-        suggestions: ['write it as "name: value"'],
-      });
-    }
-    try {
-      headers.append(line.slice(0, at).trim(), line.slice(at + 1).trim());
-    } catch {
-      throw usageError(`"${line}" is not a header http allows`, {
-        code: "BAD_HEADER",
-      });
-    }
-  }
-  return headers;
-}
-
-/** curl's forms: a literal, `@file`, or `@-` (also plain `-`) for stdin. */
-async function bodyFrom(data?: string): Promise<string | undefined> {
-  if (data === undefined) return undefined;
-  if (data === "-") return readInput("-");
-  return data.startsWith("@") ? readInput(data.slice(1)) : data;
-}
-
-interface Offer {
-  network: string;
-  asset: string;
-  amountRaw: string;
-  payTo: string;
-}
-
-/**
- * What a 402 asks for in 4mica credit: in a header (x402 v2) or the body.
- *
- * shortcut: mirrors how the SDK reads a 402
- * (`packages/sdk/src/facade/protocols/x402.ts`), which it does not export.
- * Unlike the SDK it lists an offer it cannot fully parse; nothing is paid
- * on the strength of it, since the SDK reads the 402 again before paying.
- */
-async function offersIn(response: Response): Promise<Offer[]> {
+async function offersInResponse(response: Response) {
   const header = response.headers.get("PAYMENT-REQUIRED");
-  let required: { accepts?: unknown };
   try {
-    required = JSON.parse(
-      header
-        ? Buffer.from(header.trim(), "base64").toString("utf8")
-        : await response.text(),
+    return offersIn(
+      JSON.parse(
+        header
+          ? Buffer.from(header.trim(), "base64").toString("utf8")
+          : await response.text(),
+      ),
     );
   } catch {
     return [];
   }
-  if (!Array.isArray(required?.accepts)) return [];
-  return required.accepts
-    .filter((entry) => entry?.scheme === SCHEME)
-    .map((entry) => ({
-      network: printable(String(entry.network)),
-      asset: printable(String(entry.asset)),
-      amountRaw: printable(String(entry.amount ?? entry.maxAmountRequired)),
-      payTo: printable(String(entry.payTo)),
-    }));
 }
 
 /**
@@ -134,17 +86,11 @@ export default class Fetch extends NetworkCommand {
     url: Args.string({ description: "the url to request", required: true }),
   };
   static flags = {
+    ...spendFlags,
     method: Flags.string({
       char: "X",
       helpValue: "<method>",
       summary: "http method; POST when --data is given, else GET",
-    }),
-    header: Flags.string({
-      char: "H",
-      helpValue: '<"name: value">',
-      multiple: true,
-      multipleNonGreedy: true,
-      summary: "a request header; repeat for more",
     }),
     data: Flags.string({
       char: "d",
@@ -156,23 +102,6 @@ export default class Fetch extends NetworkCommand {
       helpValue: "<file>",
       summary:
         "write the response body to a file instead of stdout; - is stdout",
-    }),
-    max: Flags.string({
-      helpValue: '<"amount asset">',
-      multiple: true,
-      multipleNonGreedy: true,
-      summary:
-        'most to pay for the request, such as "0.50 USDC"; repeat per asset',
-    }),
-    "pay-to": address({
-      multiple: true,
-      multipleNonGreedy: true,
-      summary: "only pay this address; repeat for more",
-    }),
-    yes: Flags.boolean({
-      char: "y",
-      summary:
-        "on a network that may be real funds, pay up to 1 USDC without --max",
     }),
     // Not the shared flag: this dry run cannot promise that nothing is sent.
     "dry-run": Flags.boolean({
@@ -199,24 +128,7 @@ export default class Fetch extends NetworkCommand {
     }
     const output = await outputTarget(flags.output);
     const settings = await this.settings(flags);
-    if (
-      !flags["dry-run"] &&
-      !isKnownSafe(settings) &&
-      !flags.max &&
-      !flags.yes
-    ) {
-      throw usageError(
-        `${networkName(settings)} may be real funds: say how much this may pay`,
-        {
-          code: "MAX_REQUIRED",
-          suggestions: [
-            'pass --max, such as --max "0.50 USDC"',
-            "or --yes to allow up to 1 USDC per payment",
-            "or look first, paying nothing: --dry-run",
-          ],
-        },
-      );
-    }
+    requireSpendConsent(settings, flags);
     const body = await bodyFrom(flags.data);
     const method = (
       flags.method ?? (body === undefined ? "GET" : "POST")
@@ -243,7 +155,8 @@ export default class Fetch extends NetworkCommand {
     const first = await waiting(`Requesting ${args.url}`, () =>
       fetch(args.url, init),
     );
-    const offers = first.status === 402 ? await offersIn(first.clone()) : [];
+    const offers =
+      first.status === 402 ? await offersInResponse(first.clone()) : [];
 
     if (flags["dry-run"]) {
       if (first.status !== 402) {
@@ -259,12 +172,7 @@ export default class Fetch extends NetworkCommand {
           ...(await this.deliver(first, output)),
         };
       }
-      this.log(
-        table(
-          ["NETWORK", "ASSET", "BASE UNITS", "PAY TO"],
-          offers.map((o) => [o.network, o.asset, o.amountRaw, o.payTo]),
-        ),
-      );
+      this.log(offersTable(offers));
       this.note(
         offers.length === 0
           ? "HTTP 402, but with no 4mica payment option"

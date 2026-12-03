@@ -73,6 +73,9 @@
       },
       "auth": {
         "description": "sign the cli in to and out of your 4mica account"
+      },
+      "mcp": {
+        "description": "list and call an MCP server's tools, paying those that ask"
       }
     },
     "plugins": [
@@ -96,6 +99,7 @@
   "dependencies": {
     "@4mica/sdk": "workspace:^",
     "@clack/prompts": "catalog:",
+    "@modelcontextprotocol/sdk": "catalog:",
     "@oclif/core": "catalog:",
     "@oclif/plugin-autocomplete": "catalog:",
     "execa": "catalog:",
