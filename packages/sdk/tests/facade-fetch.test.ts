@@ -4,6 +4,7 @@ import { type FetchContext, payingFetch, SpendLimiter } from "@/facade/fetch";
 import type { PaymentRecord } from "@/facade/models";
 import type { PaymentProtocol, PaymentTerms } from "@/facade/protocols/types";
 import { x402Protocol } from "@/facade/protocols/x402";
+import { httpTransport } from "@/facade/transports/http";
 import { base64ToUtf8, utf8ToBase64 } from "@/x402/base64";
 import {
   fakeClient,
@@ -78,9 +79,19 @@ function context(
   return { ctx, records, session };
 }
 
-describe("x402 adapter", () => {
+const readTerms = async (response: Response) =>
+  x402Protocol.terms(await httpTransport.required(response));
+
+const signedHeaders = async (
+  terms: PaymentTerms,
+  client: Parameters<typeof x402Protocol.pay>[1],
+) =>
+  httpTransport.attach(new Request(URL_), await x402Protocol.pay(terms, client))
+    .headers;
+
+describe("x402 over HTTP", () => {
   it("reads 4mica-credit terms from a v2 header and skips other schemes", async () => {
-    const terms = await x402Protocol.terms(
+    const terms = await readTerms(
       v2Challenge([entry({ scheme: "exact" }), entry()]),
     );
     expect(terms).toHaveLength(1);
@@ -94,7 +105,7 @@ describe("x402 adapter", () => {
   });
 
   it("reads v1 bodies with either amount field, and normalizes shorthand networks", async () => {
-    const terms = await x402Protocol.terms(
+    const terms = await readTerms(
       v1Challenge([
         entry({
           amount: undefined,
@@ -111,11 +122,9 @@ describe("x402 adapter", () => {
   });
 
   it("ignores responses that are not x402", async () => {
+    expect(await readTerms(new Response("nope", { status: 402 }))).toEqual([]);
     expect(
-      await x402Protocol.terms(new Response("nope", { status: 402 })),
-    ).toEqual([]);
-    expect(
-      await x402Protocol.terms(
+      await readTerms(
         new Response("{}", {
           status: 402,
           headers: { "PAYMENT-REQUIRED": "!!not base64!!" },
@@ -126,18 +135,23 @@ describe("x402 adapter", () => {
 
   it("pays v2 in PAYMENT-SIGNATURE and v1 in X-PAYMENT", async () => {
     const fake = fakeClient();
-    const [v2] = await x402Protocol.terms(v2Challenge([entry()]));
-    const v2Headers = await x402Protocol.pay(v2, fake.asClient);
-    const v2Envelope = JSON.parse(base64ToUtf8(v2Headers["PAYMENT-SIGNATURE"]));
+    const [v2] = await readTerms(v2Challenge([entry()]));
+    const v2Headers = await signedHeaders(v2, fake.asClient);
+    const v2Envelope = JSON.parse(
+      base64ToUtf8(v2Headers.get("PAYMENT-SIGNATURE") as string),
+    );
     expect(v2Envelope.x402Version).toBe(2);
     expect(v2Envelope.accepted.payTo).toBe(SELLER);
     expect(v2Envelope.payload.payload.user_address.toLowerCase()).toBe(
       USER.toLowerCase(),
     );
 
-    const [v1] = await x402Protocol.terms(v1Challenge([entry()]));
-    const v1Headers = await x402Protocol.pay(v1, fake.asClient);
-    const v1Envelope = JSON.parse(base64ToUtf8(v1Headers["X-PAYMENT"]));
+    const [v1] = await readTerms(v1Challenge([entry()]));
+    const v1Headers = await signedHeaders(v1, fake.asClient);
+    expect(v1Headers.has("PAYMENT-SIGNATURE")).toBe(false);
+    const v1Envelope = JSON.parse(
+      base64ToUtf8(v1Headers.get("X-PAYMENT") as string),
+    );
     expect(v1Envelope).toMatchObject({
       x402Version: 1,
       scheme: "4mica-credit",
@@ -145,7 +159,7 @@ describe("x402 adapter", () => {
   });
 
   it("signs a valid v2 option that sits beside malformed ones", async () => {
-    const terms = await x402Protocol.terms(
+    const terms = await readTerms(
       v2Challenge([
         "junk",
         { scheme: "exact", network: "eip155:8453" },
@@ -153,8 +167,10 @@ describe("x402 adapter", () => {
       ]),
     );
     expect(terms).toHaveLength(1);
-    const headers = await x402Protocol.pay(terms[0], fakeClient().asClient);
-    const envelope = JSON.parse(base64ToUtf8(headers["PAYMENT-SIGNATURE"]));
+    const headers = await signedHeaders(terms[0], fakeClient().asClient);
+    const envelope = JSON.parse(
+      base64ToUtf8(headers.get("PAYMENT-SIGNATURE") as string),
+    );
     expect(envelope.accepted).toMatchObject({
       scheme: "4mica-credit",
       payTo: SELLER,
@@ -265,21 +281,19 @@ describe("paying fetch", () => {
     });
 
     it("reads the v1 header too, and ignores one it cannot parse", async () => {
-      const response = (headers: Record<string, string>) =>
-        new Response("", { headers });
-      expect(
+      const settledBy = (headers: Record<string, string>) =>
         x402Protocol.settled(
-          response({
-            "X-PAYMENT-RESPONSE": settlement(true)["PAYMENT-RESPONSE"],
-          }),
-        ),
+          httpTransport.report(new Response("", { headers })),
+        );
+      expect(
+        settledBy({
+          "X-PAYMENT-RESPONSE": settlement(true)["PAYMENT-RESPONSE"],
+        }),
       ).toBe(true);
-      expect(
-        x402Protocol.settled(
-          response({ "PAYMENT-RESPONSE": "not base64 json" }),
-        ),
-      ).toBeUndefined();
-      expect(x402Protocol.settled(response({}))).toBeUndefined();
+      expect(settledBy({ "PAYMENT-RESPONSE": "not base64 json" })).toBe(
+        undefined,
+      );
+      expect(settledBy({})).toBeUndefined();
     });
   });
 
@@ -382,7 +396,7 @@ describe("paying fetch", () => {
   describe("with a second protocol", () => {
     const fakeProtocol = (name: string, amount: bigint): PaymentProtocol => ({
       name,
-      terms: async () => [
+      terms: () => [
         {
           protocol: name,
           network: "eip155:84532",
@@ -392,7 +406,7 @@ describe("paying fetch", () => {
           offer: undefined,
         } satisfies PaymentTerms,
       ],
-      pay: vi.fn(async () => ({ "X-PAYMENT": name })),
+      pay: vi.fn(async () => ({ x402Version: 2 })),
       settled: () => undefined,
     });
 

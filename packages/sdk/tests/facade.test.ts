@@ -270,3 +270,156 @@ describe("FourMica.fetch", () => {
     expect(clients[0].client.signPayment).not.toHaveBeenCalled();
   });
 });
+
+describe("FourMica.callTool", () => {
+  const required = (amount: string, entry: Record<string, unknown> = {}) => ({
+    x402Version: 2,
+    resource: { url: "mcp://tool/scrape" },
+    accepts: [
+      {
+        scheme: "4mica-credit",
+        network: "eip155:84532",
+        asset: USDC,
+        amount,
+        payTo: SELLER,
+        ...entry,
+      },
+    ],
+  });
+  // How @x402/mcp asks: an error result carrying the request.
+  const challenge = (asked = required("10000")) => ({
+    isError: true,
+    structuredContent: asked,
+    content: [{ type: "text", text: JSON.stringify(asked) }],
+  });
+  const delivered = () => ({
+    content: [{ type: "text", text: "# Example Domain" }],
+    _meta: { "x402/payment-response": { success: true } },
+  });
+  const call = { name: "scrape", arguments: { url: "https://example.com" } };
+
+  /** A tool that answers `unpaid()` until a call carries a payment. */
+  function tool(unpaid: () => unknown, paid: () => unknown = delivered) {
+    const calls: { _meta?: Record<string, unknown> }[] = [];
+    return {
+      calls,
+      callTool: vi.fn(async (params: (typeof calls)[number]) => {
+        calls.push(params);
+        return params._meta?.["x402/payment"] ? paid() : unpaid();
+      }),
+    };
+  }
+
+  it("pays a tool that asks, in _meta, and says what it paid", async () => {
+    const client = await FourMica.connect({ privateKey: KEY });
+    const mcp = tool(() => challenge());
+    const result = await client.callTool(mcp, call);
+    expect(result.content).toEqual(delivered().content);
+    expect(mcp.calls[1]._meta?.["x402/payment"]).toMatchObject({
+      x402Version: 2,
+      accepted: { amount: "10000", payTo: SELLER },
+      resource: { url: "mcp://tool/scrape" },
+    });
+    expect(client.paymentFor(result)).toMatchObject({
+      protocol: "x402",
+      amount: "0.01",
+      amountRaw: 10_000n,
+      payTo: SELLER,
+    });
+  });
+
+  it("pays a tool that asks with a JSON-RPC error", async () => {
+    const client = await FourMica.connect({ privateKey: KEY });
+    const mcp = tool(() => {
+      throw Object.assign(new Error("payment required"), {
+        code: -32042,
+        data: required("10000"),
+      });
+    });
+    const result = await client.callTool(mcp, call);
+    expect(client.paymentFor(result)).toMatchObject({ amount: "0.01" });
+  });
+
+  it("calls a tool that charges nothing once, and pays nothing", async () => {
+    const client = await FourMica.connect({ privateKey: KEY });
+    const mcp = tool(() => ({ content: [{ type: "text", text: "hello" }] }));
+    const result = await client.callTool(mcp, { name: "echo" });
+    expect(mcp.calls).toHaveLength(1);
+    expect(client.paymentFor(result)).toBeUndefined();
+  });
+
+  it("refuses over the spend limit without signing", async () => {
+    const client = await FourMica.connect({ privateKey: KEY });
+    const mcp = tool(() => challenge(required("2000000")));
+    await expect(client.callTool(mcp, call)).rejects.toThrow(SpendLimitError);
+    expect(mcp.calls).toHaveLength(1);
+    expect(clients[0].client.signPayment).not.toHaveBeenCalled();
+  });
+
+  it("hands back what it cannot pay: a result as it is, an error thrown", async () => {
+    const client = await FourMica.connect({ privateKey: KEY });
+    const elsewhere = required("10000", { network: "eip155:1" });
+    const result = await client.callTool(
+      tool(() => challenge(elsewhere)),
+      call,
+    );
+    expect(result.isError).toBe(true);
+    expect(client.paymentFor(result)).toBeUndefined();
+
+    const refusal = Object.assign(new Error("payment required"), {
+      code: 402,
+      data: elsewhere,
+    });
+    await expect(
+      client.callTool(
+        tool(() => {
+          throw refusal;
+        }),
+        call,
+      ),
+    ).rejects.toBe(refusal);
+  });
+
+  it("releases the amount when the tool asks again after being paid", async () => {
+    const client = await FourMica.connect({
+      privateKey: KEY,
+      spend: { total: "0.015 USDC" },
+    });
+    const refused = await client.callTool(
+      tool(
+        () => challenge(),
+        () => challenge(),
+      ),
+      call,
+    );
+    expect(client.paymentFor(refused)).toBeUndefined();
+    // Released: another 0.01 still fits the 0.015 total.
+    const paid = await client.callTool(
+      tool(() => challenge()),
+      call,
+    );
+    expect(client.paymentFor(paid)).toBeDefined();
+  });
+
+  it("keeps the amount for a paid call the seller did not confirm", async () => {
+    const client = await FourMica.connect({
+      privateKey: KEY,
+      spend: { total: "0.015 USDC" },
+    });
+    const failed = await client.callTool(
+      tool(
+        () => challenge(),
+        () => ({ isError: true, content: [{ type: "text", text: "boom" }] }),
+      ),
+      call,
+    );
+    expect(client.paymentFor(failed)).toBeUndefined();
+    // The seller holds a payment it may redeem: 0.01 more would pass 0.015.
+    await expect(
+      client.callTool(
+        tool(() => challenge()),
+        call,
+      ),
+    ).rejects.toThrow(SpendLimitError);
+  });
+});

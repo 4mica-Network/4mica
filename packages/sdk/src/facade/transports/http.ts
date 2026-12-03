@@ -1,0 +1,49 @@
+import type { PaymentTransport } from "@/facade/protocols/types";
+import { isRecord } from "@/serde";
+import { base64ToUtf8, utf8ToBase64 } from "@/x402/base64";
+
+function decode(header: string | null): unknown {
+  if (!header) return undefined;
+  try {
+    return JSON.parse(base64ToUtf8(header.trim()));
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * x402 over HTTP:
+ * - asks:    402, request in `PAYMENT-REQUIRED` (v2) or the body (v1)
+ * - pays:    `PAYMENT-SIGNATURE` (v2) or `X-PAYMENT` (v1)
+ * - reports: `PAYMENT-RESPONSE` (v2) or `X-PAYMENT-RESPONSE` (v1)
+ */
+export const httpTransport: PaymentTransport<Request, Response> = {
+  async required(response) {
+    if (response.status !== 402) return undefined;
+    const header = response.headers.get("PAYMENT-REQUIRED");
+    if (header) return decode(header) ?? null;
+    try {
+      return JSON.parse(await response.clone().text());
+    } catch {
+      return null;
+    }
+  },
+
+  attach(request, payment) {
+    const headers = new Headers(request.headers);
+    const version = isRecord(payment) ? payment.x402Version : undefined;
+    headers.set(
+      version === 1 ? "X-PAYMENT" : "PAYMENT-SIGNATURE",
+      utf8ToBase64(JSON.stringify(payment)),
+    );
+    return new Request(request, { headers });
+  },
+
+  report: (response) =>
+    decode(
+      response.headers.get("PAYMENT-RESPONSE") ??
+        response.headers.get("X-PAYMENT-RESPONSE"),
+    ),
+
+  delivered: (response) => response.ok,
+};

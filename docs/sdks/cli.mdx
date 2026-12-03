@@ -60,6 +60,7 @@ The CLI uses the Base Sepolia testnet unless told otherwise. Real funds move onl
 | `deposit <amount>` | Deposit collateral. |
 | `withdraw <amount>`, `withdrawals`, `withdrawals finalize`, `withdrawals cancel` | Request a withdrawal, see pending ones, then pay out or cancel. |
 | `fetch <url>` | Request a URL, paying a 402 within `--max`. |
+| `mcp tools <url>`, `mcp call <url> <tool> [arguments]` | List an MCP server's tools, and call one, paying it within `--max` if it asks to be paid. |
 | `cycles`, `cycles checkpoint`, `cycles pay`, `cycles claim` | The open cycle per asset; confirm payments; pay or collect a closed cycle's net amount. |
 | `payments` | Payments guaranteed to this wallet. |
 | `guarantees verify <file>` | Check that a guarantee receipt was signed by 4Mica. Needs no wallet. |
@@ -107,7 +108,19 @@ Commands that sign (`deposit`, the `withdrawals` actions, `cycles pay`, `cycles 
 - **On mainnet**, or a core given by URL that is not on this machine, the question asks you to type the network's name (or the core's host), not `y`.
 - **Once something is sent**, its transaction hash is printed straight away. A failure or Ctrl-C after that point is reported as `OUTCOME_UNKNOWN`, with where to check: the transaction may still land, so do not run the command again until `balance`, `withdrawals` or `cycles` shows what happened.
 
-`fetch` does not ask: `--max` is the consent. On a testnet it defaults to 1 USDC a payment; anywhere that may be real funds it needs `--max`, or `--yes` to accept that default, and stops with `MAX_REQUIRED` before sending anything otherwise. A URL that charges nothing needs no wallet. `fetch --dry-run` shows what a URL charges without paying. It still sends the request once, unpaid, and a URL that charges nothing answers it for real.
+`fetch` and `mcp call` do not ask: `--max` is the consent. On a testnet they default to 1 USDC a payment; anywhere that may be real funds they need `--max`, or `--yes` to accept that default, and stop with `MAX_REQUIRED` before sending anything otherwise. A URL or tool that charges nothing needs no wallet. `--dry-run` shows what it charges without paying. It still makes the call once, unpaid, so a URL or tool that charges nothing answers it for real.
+
+## Paying MCP tools
+
+An MCP server can charge for a tool in 4Mica credit. `mcp call` calls the tool, and if it asks to be paid, pays it and calls it again:
+
+```bash
+4mica mcp tools https://seller.example/mcp                       # the tools and their arguments
+4mica mcp call https://seller.example/mcp scrape '{"url":"https://example.com"}' --dry-run
+4mica mcp call https://seller.example/mcp scrape '{"url":"https://example.com"}' --max "0.05 USDC"
+```
+
+The arguments are a JSON object: written out, `@file`, or `-` for standard input. The tool's text goes to standard output and what was paid to standard error; `--json` has the whole result and a `payment` field. Pass the server's credentials with `-H "authorization: Bearer <token>"`. A tool that answers with an error exits 1, and a slow tool may need a longer `--request-timeout` than the default 30 seconds.
 
 After a deposit is mined, the CLI waits up to `--timeout` seconds for core to count it. If that runs out, the deposit is reported as `pending` and the command exits 0. Do not send it again.
 
