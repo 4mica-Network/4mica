@@ -16,7 +16,7 @@
   "overview.empty.description": "Publiez une API et encaissez votre premier paiement — la checklist dans le coin vous guide. Les revenus et les tendances apparaissent ici dès que l’argent circule.",
   "overview.kpi.available": "Garantie disponible",
   "overview.kpi.locked": "Bloquée",
-  "overview.kpi.lockedHint": "Couvre les garanties que vous avez émises jusqu’au règlement du cycle",
+  "overview.kpi.lockedHint": "Couvre vos garanties en cours",
   "overview.kpi.earned": "Total gagné",
   "overview.kpi.spent": "Total dépensé",
   "overview.kpi.acrossWallets_one": "sur {{count}} portefeuille",

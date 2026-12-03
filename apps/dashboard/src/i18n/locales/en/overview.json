@@ -15,7 +15,7 @@
   "overview.empty.description": "Publish an API and take your first payment — the checklist in the corner walks you through it. Earnings and trends appear here as soon as money moves.",
   "overview.kpi.available": "Available collateral",
   "overview.kpi.locked": "Locked",
-  "overview.kpi.lockedHint": "Backs guarantees you have issued until the cycle settles",
+  "overview.kpi.lockedHint": "Backs your open guarantees",
   "overview.kpi.earned": "Total earned",
   "overview.kpi.spent": "Total spent",
   "overview.kpi.acrossWallets_one": "across {{count}} wallet",

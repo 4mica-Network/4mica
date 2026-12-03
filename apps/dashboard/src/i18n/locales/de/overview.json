@@ -15,7 +15,7 @@
   "overview.empty.description": "Veröffentlichen Sie eine API und erhalten Sie Ihre erste Zahlung – die Checkliste in der Ecke führt Sie durch die Schritte. Einnahmen und Trends erscheinen hier, sobald Geld fließt.",
   "overview.kpi.available": "Verfügbare Sicherheiten",
   "overview.kpi.locked": "Gesperrt",
-  "overview.kpi.lockedHint": "Sichert von Ihnen ausgestellte Garantien ab, bis der Zyklus abgerechnet ist",
+  "overview.kpi.lockedHint": "Sichert Ihre offenen Garantien",
   "overview.kpi.earned": "Gesamteinnahmen",
   "overview.kpi.spent": "Gesamtausgaben",
   "overview.kpi.acrossWallets_one": "aus {{count}} Wallet",

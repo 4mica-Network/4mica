@@ -16,7 +16,7 @@
   "overview.empty.description": "Publique una API y reciba su primer pago; la lista de tareas de la esquina le guía paso a paso. Los ingresos y las tendencias aparecerán aquí en cuanto se mueva dinero.",
   "overview.kpi.available": "Garantía disponible",
   "overview.kpi.locked": "Bloqueada",
-  "overview.kpi.lockedHint": "Respalda las garantías que ha emitido hasta que se liquide el ciclo",
+  "overview.kpi.lockedHint": "Respalda sus garantías abiertas",
   "overview.kpi.earned": "Total ingresado",
   "overview.kpi.spent": "Total gastado",
   "overview.kpi.acrossWallets_one": "en {{count}} billetera",
