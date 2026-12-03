@@ -65,6 +65,17 @@ describe("audit retention", () => {
       where: {
         organizationId: ORG_A,
         createdAt: { lt: new Date("2026-10-28T03:15:00Z") },
+        action: {
+          notIn: [
+            "member.removed",
+            "member.left",
+            "member.deprovisioned",
+            "scim.user.created",
+            "scim.user.reactivated",
+            "scim.user.deactivated",
+            "scim.user.deleted",
+          ],
+        },
       },
     });
   });

@@ -1,7 +1,14 @@
 import { prisma } from "@4mica/db";
 import { writeAudit } from "@controllers/audit/repository";
+import { DEPARTURE_ACTIONS } from "@controllers/domains/repository";
+import { USER_LIFECYCLE_ACTIONS } from "@/scim/repository";
 
 const DAY_MS = 86_400_000;
+
+export const RETAINED_STATE_ACTIONS = [
+  ...DEPARTURE_ACTIONS,
+  ...USER_LIFECYCLE_ACTIONS,
+];
 
 export interface RetentionPolicy {
   organizationId: string;
@@ -43,6 +50,7 @@ export const purgeExpiredAuditLogs = (
       where: {
         organizationId: policy.organizationId,
         createdAt: { lt: before },
+        action: { notIn: RETAINED_STATE_ACTIONS },
       },
     });
 
