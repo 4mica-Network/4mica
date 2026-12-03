@@ -47,14 +47,14 @@ const MAX_DELAY_MS = 3_600_000;
 const claim = async (
   db: Pick<Db, "$queryRaw">,
   paymentId: string,
-): Promise<ReconciliationState | null> =>
+): Promise<{ state: ReconciliationState; status: PaymentStatus } | null> =>
   (
-    await db.$queryRaw<{ state: ReconciliationState }[]>`
-      SELECT reconciliation_state::text AS state
+    await db.$queryRaw<{ state: ReconciliationState; status: PaymentStatus }[]>`
+      SELECT reconciliation_state::text AS state, status::text AS status
         FROM payments
        WHERE id = ${paymentId}
          FOR UPDATE`
-  )[0]?.state ?? null;
+  )[0] ?? null;
 
 const markCounted = (db: Pick<Db, "payment">, paymentId: string, now: Date) =>
   db.payment.updateMany({
@@ -160,12 +160,13 @@ export const countReportedPayment = async (
   let raised: [string, AlertRow[]][] | null;
   try {
     raised = await prisma.$transaction(async (tx) => {
-      if ((await claim(tx, payment.id)) === "RECONCILED") {
+      const locked = await claim(tx, payment.id);
+      if (!locked || locked.state === "RECONCILED") {
         return null;
       }
       const done: [string, AlertRow[]][] = [];
       const owners =
-        payment.status === "FAILED"
+        locked.status === "FAILED"
           ? []
           : await ownersOfPayerWallet(
               tx,

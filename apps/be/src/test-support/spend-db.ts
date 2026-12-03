@@ -73,7 +73,9 @@ export const createSpendDb = () => {
     async (strings: TemplateStringsArray, ...values: unknown[]) => {
       if (strings.join("?").includes("FROM payments")) {
         const found = payment.rows.find((row) => row.id === values[0]);
-        return found ? [{ state: found.reconciliationState }] : [];
+        return found
+          ? [{ state: found.reconciliationState, status: found.status }]
+          : [];
       }
       return (await accessLockRows(tenancy, strings, values)) ?? [];
     },
