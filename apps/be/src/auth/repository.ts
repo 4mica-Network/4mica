@@ -193,30 +193,48 @@ export const ensurePersonalOrganization = async (
     return null;
   }
 
-  const create = (handle: string | null) =>
-    prisma.membership.create({
-      data: {
-        role: "OWNER",
-        user: { connect: { id: userId } },
-        organization: {
-          create: {
-            personal: true,
-            handle,
-            name: user.name,
-            environments: environmentsCreate(),
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      return await prisma.$transaction(async (tx) => {
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`personal-org:${userId}`}, 0))`;
+        const existing = await tx.membership.findFirst({
+          where: {
+            userId,
+            organization: { personal: true, deletedAt: null },
           },
-        },
-      },
-      select: MEMBERSHIP_SELECT,
-    });
-
-  try {
-    return toTenant(userId, await create(user.username));
-  } catch (error) {
-    if (!isUniqueViolation(error)) {
-      throw error;
+          select: MEMBERSHIP_SELECT,
+        });
+        if (existing) {
+          return toTenant(userId, existing);
+        }
+        const handleTaken =
+          user.username !== null &&
+          (await tx.organization.findUnique({
+            where: { handle: user.username },
+            select: { id: true },
+          })) !== null;
+        const created = await tx.membership.create({
+          data: {
+            role: "OWNER",
+            user: { connect: { id: userId } },
+            organization: {
+              create: {
+                personal: true,
+                handle: handleTaken ? null : user.username,
+                name: user.name,
+                environments: environmentsCreate(),
+              },
+            },
+          },
+          select: MEMBERSHIP_SELECT,
+        });
+        return toTenant(userId, created);
+      });
+    } catch (error) {
+      if (attempt > 0 || !isUniqueViolation(error)) {
+        throw error;
+      }
     }
-    return toTenant(userId, await create(null));
   }
 };
 
