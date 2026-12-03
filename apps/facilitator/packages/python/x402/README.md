@@ -56,12 +56,13 @@ middleware = fastapi_payment_middleware_from_config(
 
 ## Networks
 
-| Network      | CAIP-2         | Hosted facilitator                 |
-| ------------ | -------------- | ---------------------------------- |
-| Base mainnet | `eip155:8453`  | `https://payment.4mica.io`         |
-| Base Sepolia | `eip155:84532` | `https://testnet.payment.4mica.io` |
+| Network          | CAIP-2            | Hosted facilitator                 |
+| ---------------- | ----------------- | ---------------------------------- |
+| Base mainnet     | `eip155:8453`     | `https://payment.4mica.io`         |
+| Base Sepolia     | `eip155:84532`    | `https://testnet.payment.4mica.io` |
+| Ethereum Sepolia | `eip155:11155111` | `https://testnet.payment.4mica.io` |
 
-The middleware registers the 4mica scheme for both and routes each network to its
+The middleware registers the 4mica scheme for each of them and routes each network to its
 own hosted facilitator (`FACILITATOR_URLS`). An app whose routes are all on one
 network doesn't depend on the other network's facilitator: an unreachable hosted
 facilitator logs a warning, and x402 only fails startup when a route's own network

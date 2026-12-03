@@ -298,6 +298,7 @@ def test_leaves_the_refusal_for_the_caller_when_the_checkpoint_fails():
 
 MAINNET_CORE = "https://base.api.4mica.io"
 SEPOLIA_CORE = "https://base.sepolia.api.4mica.io"
+ETHEREUM_SEPOLIA_CORE = "https://ethereum.sepolia.api.4mica.io"
 
 
 def _connect_failing_on(monkeypatch, failing_url):
@@ -319,7 +320,10 @@ def test_default_scheme_skips_a_default_network_whose_core_is_down(monkeypatch, 
     with caplog.at_level("WARNING"):
         create_default_client_scheme("0x" + "11" * 32)
 
-    assert [url.rstrip("/") for url in connected] == [SEPOLIA_CORE]
+    assert [url.rstrip("/") for url in connected] == [
+        SEPOLIA_CORE,
+        ETHEREUM_SEPOLIA_CORE,
+    ]
     assert "eip155:8453" in caplog.text
 
 

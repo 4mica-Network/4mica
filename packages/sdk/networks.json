@@ -24,7 +24,7 @@
     "chainId": 11155111,
     "label": "Ethereum Sepolia",
     "rpcUrl": "https://ethereum.sepolia.api.4mica.io/",
-    "facilitatorUrl": null,
+    "facilitatorUrl": "https://testnet.payment.4mica.io/",
     "explorerUrl": "https://sepolia.etherscan.io",
     "nativeSymbol": "ETH",
     "testnet": true

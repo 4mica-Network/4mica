@@ -105,6 +105,8 @@ def test_network_brings_its_hosted_facilitator():
     cfg = ConfigBuilder().network("base-sepolia").wallet_private_key(KEY).build()
     assert cfg.facilitator_url == "https://testnet.payment.4mica.io/"
     cfg = ConfigBuilder().network("ethereum-sepolia").wallet_private_key(KEY).build()
+    assert cfg.facilitator_url == "https://testnet.payment.4mica.io/"
+    cfg = ConfigBuilder().network("base").wallet_private_key(KEY).build()
     assert cfg.facilitator_url is None
 
 

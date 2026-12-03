@@ -116,6 +116,13 @@
 
 ### Fixed
 
+- Every request to the facilitator now names the client's network
+  (`network: "eip155:<chain_id>"`). A facilitator that serves several networks
+  routes on it; before, it fell back to its first configured network, so a
+  gasless deposit, withdrawal, payment or claim on any other network was sent
+  to the wrong chain and failed with `chain_unavailable`.
+- The `ethereum-sepolia` preset now brings the hosted testnet facilitator,
+  `https://testnet.payment.4mica.io/`, as `base-sepolia` does.
 - Integers above `2**256 - 1`, negative ones and `True`/`False` are refused
   wherever a u256 is read, including deposit and withdrawal amounts, where
   a negative amount is now an `InvalidParamsError` rather than

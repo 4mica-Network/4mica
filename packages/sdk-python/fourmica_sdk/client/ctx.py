@@ -73,7 +73,9 @@ class ClientCtx:
         )
         self.signer = signer
         self.payer_signer = PayerSigner(signer)
-        self.facilitator = Facilitator(cfg.facilitator_url)
+        self.facilitator = Facilitator(
+            cfg.facilitator_url, network=f"eip155:{self.chain_id}"
+        )
         if public_params.core_domain_separator:
             self.core_domain_separator = bytes.fromhex(
                 public_params.core_domain_separator.removeprefix("0x")

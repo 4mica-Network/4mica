@@ -62,9 +62,14 @@ class Facilitator:
         self,
         base_url: str | None,
         client: httpx.AsyncClient | None = None,
+        network: str | None = None,
     ) -> None:
+        # `network` is the CAIP-2 id (`eip155:<chain_id>`) sent with every
+        # request. A facilitator serving several networks routes on it; without
+        # it, it falls back to its first configured network.
         self._base_url = base_url
         self._client = client or httpx.AsyncClient(timeout=30.0)
+        self._network = network
 
     def is_configured(self) -> bool:
         return self._base_url is not None
@@ -76,6 +81,8 @@ class Facilitator:
         if self._base_url is None:
             raise FacilitatorNotConfiguredError()
         base = self._base_url if self._base_url.endswith("/") else self._base_url + "/"
+        if self._network is not None and "network" not in body:
+            body = {**body, "network": self._network}
 
         try:
             response = await self._client.post(base + path, json=body)

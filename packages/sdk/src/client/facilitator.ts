@@ -66,10 +66,21 @@ export function neverArrived(err: unknown): boolean {
 export class Facilitator {
   private baseUrl?: string;
   private fetchFn: FetchFn;
+  private network?: string;
 
-  constructor(baseUrl: string | undefined, fetchFn: FetchFn = fetch) {
+  /**
+   * `network` is the CAIP-2 id (`eip155:<chainId>`) sent with every request.
+   * A facilitator serving several networks routes on it; without it, it falls
+   * back to its first configured network, whatever chain the client is on.
+   */
+  constructor(
+    baseUrl: string | undefined,
+    fetchFn: FetchFn = fetch,
+    network?: string,
+  ) {
     this.baseUrl = baseUrl;
     this.fetchFn = fetchFn;
+    this.network = network;
   }
 
   isConfigured(): boolean {
@@ -94,7 +105,11 @@ export class Facilitator {
       response = await fetchFn(base + path, {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify(body),
+        body: JSON.stringify(
+          this.network === undefined || "network" in body
+            ? body
+            : { ...body, network: this.network },
+        ),
       });
     } catch (err) {
       const message = `facilitator request failed: ${err instanceof Error ? err.message : String(err)}`;
