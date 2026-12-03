@@ -45,17 +45,11 @@ export default class McpTools extends NetworkCommand {
       connectMcp(url, headers, this.config.version),
     );
     try {
-      const tools = [];
-      let cursor: string | undefined;
-      try {
-        do {
-          const page = await mcp.listTools({ cursor }, { timeout });
-          tools.push(...page.tools);
-          cursor = page.nextCursor;
-        } while (cursor);
-      } catch (error) {
-        throw mcpError(error, url.origin, flags["request-timeout"]);
-      }
+      const { tools } = await mcp
+        .listTools(undefined, { timeout })
+        .catch((error: unknown) => {
+          throw mcpError(error, url.origin, flags["request-timeout"]);
+        });
 
       this.log(
         table(

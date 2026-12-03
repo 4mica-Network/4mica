@@ -313,18 +313,13 @@ describe("FourMica.callTool", () => {
   it("pays a tool that asks, in _meta, and says what it paid", async () => {
     const client = await FourMica.connect({ privateKey: KEY });
     const mcp = tool(() => challenge());
-    const result = await client.callTool(mcp, call, { timeout: 5 });
+    const result = await client.callTool(mcp, call);
     expect(result.content).toEqual(delivered().content);
     expect(mcp.calls[1]._meta?.["x402/payment"]).toMatchObject({
       x402Version: 2,
       accepted: { amount: "10000", payTo: SELLER },
       resource: { url: "mcp://tool/scrape" },
     });
-    expect(mcp.callTool).toHaveBeenLastCalledWith(
-      expect.anything(),
-      undefined,
-      { timeout: 5 },
-    );
     expect(client.paymentFor(result)).toMatchObject({
       protocol: "x402",
       amount: "0.01",

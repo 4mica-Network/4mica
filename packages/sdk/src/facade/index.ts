@@ -296,16 +296,12 @@ export class FourMica {
     );
   }
 
-  /**
-   * Calls an MCP tool, paying it within the spend limits if it asks to be paid.
-   * `options` are the client's request options, e.g. `{ timeout }`.
-   */
+  /** Calls an MCP tool, paying it within the spend limits if it asks to be paid. */
   async callTool(
     client: McpToolClient,
     call: McpToolCall,
-    options?: unknown,
   ): Promise<McpToolResult> {
-    return payingMcpCall(await this.payingCtx(), client, call, options);
+    return payingMcpCall(await this.payingCtx(), client, call);
   }
 
   paymentFor(answer: object): PaymentRecord | undefined {

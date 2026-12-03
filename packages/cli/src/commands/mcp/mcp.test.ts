@@ -51,27 +51,22 @@ const records = new WeakMap<object, typeof record>();
 
 /** Stands in for the SDK's `callTool`. */
 const client = {
-  callTool: vi.fn(
-    async (mcp: McpToolClient, call: McpToolCall, options?: unknown) => {
-      const unpaid = await mcp
-        .callTool(call, undefined, options)
-        .catch((error: unknown) => error);
-      if (!payable || !paymentRequestIn(unpaid)) {
-        if (unpaid instanceof Error) throw unpaid;
-        return unpaid;
-      }
-      const paid = (await mcp.callTool(
-        { ...call, _meta: { "x402/payment": envelope } },
-        undefined,
-        options,
-      )) as CallToolResult;
-      const report = paid._meta?.["x402/payment-response"] as
-        | { success?: boolean }
-        | undefined;
-      if (report?.success) records.set(paid, record);
-      return paid;
-    },
-  ),
+  callTool: vi.fn(async (mcp: McpToolClient, call: McpToolCall) => {
+    const unpaid = await mcp.callTool(call).catch((error: unknown) => error);
+    if (!payable || !paymentRequestIn(unpaid)) {
+      if (unpaid instanceof Error) throw unpaid;
+      return unpaid;
+    }
+    const paid = (await mcp.callTool({
+      ...call,
+      _meta: { "x402/payment": envelope },
+    })) as CallToolResult;
+    const report = paid._meta?.["x402/payment-response"] as
+      | { success?: boolean }
+      | undefined;
+    if (report?.success) records.set(paid, record);
+    return paid;
+  }),
   paymentFor: (answer: object) => records.get(answer),
 };
 
@@ -285,11 +280,10 @@ describe("mcp call", () => {
       expect.any(Function),
       { spend: { perPayment: ["0.05 USDC"], payTo: [SELLER] } },
     );
-    expect(client.callTool).toHaveBeenCalledWith(
-      expect.anything(),
-      { name: "scrape", arguments: { url: "https://example.com" } },
-      { timeout: 30_000 },
-    );
+    expect(client.callTool).toHaveBeenCalledWith(expect.anything(), {
+      name: "scrape",
+      arguments: { url: "https://example.com" },
+    });
     expect(mcp.calls).toEqual([
       {
         name: "scrape",

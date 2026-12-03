@@ -1,12 +1,11 @@
-import type { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
-import { failure, usageError } from "../errors.js";
+import type { CallToolResult, Client } from "@modelcontextprotocol/client";
+import { CliError, failure, usageError } from "../errors.js";
 import { printable } from "../ui/output.js";
 
 export const PAYMENT_META = "x402/payment";
 
 const PAYMENT_REQUIRED_CODES = new Set([402, -32042]);
-const REQUEST_TIMEOUT = -32001;
+const REQUEST_TIMEOUT = "REQUEST_TIMEOUT";
 
 export function mcpUrl(url: string): URL {
   if (!URL.canParse(url) || !/^https?:$/.test(new URL(url).protocol)) {
@@ -21,31 +20,32 @@ export async function connectMcp(
   headers: Headers,
   version: string,
 ): Promise<Client> {
-  const [{ Client }, { StreamableHTTPClientTransport, StreamableHTTPError }] =
-    await Promise.all([
-      import("@modelcontextprotocol/sdk/client/index.js"),
-      import("@modelcontextprotocol/sdk/client/streamableHttp.js"),
-    ]);
+  const { Client, SdkHttpError, StreamableHTTPClientTransport } = await import(
+    "@modelcontextprotocol/client"
+  );
   const client = new Client({ name: "4mica-cli", version });
   try {
     await client.connect(
       new StreamableHTTPClientTransport(url, { requestInit: { headers } }),
     );
   } catch (error) {
-    if (!(error instanceof StreamableHTTPError)) throw error;
-    if (error.code === 401 || error.code === 403) {
-      throw failure(`${url.href} needs authorization (HTTP ${error.code})`, {
+    if (!(error instanceof SdkHttpError)) throw error;
+    const { status } = error;
+    if (status === 401 || status === 403) {
+      throw failure(`${url.href} needs authorization (HTTP ${status})`, {
         code: "MCP_UNAUTHORIZED",
         suggestions: [
           'pass its credentials with -H, such as -H "authorization: Bearer <token>"',
         ],
       });
     }
-    const status = error.code && error.code > 0 ? ` (HTTP ${error.code})` : "";
-    throw failure(`${url.href} did not answer as an MCP server${status}`, {
-      code: "NOT_MCP_SERVER",
-      suggestions: ["check the url is the server's MCP endpoint"],
-    });
+    throw failure(
+      `${url.href} did not answer as an MCP server (HTTP ${status})`,
+      {
+        code: "NOT_MCP_SERVER",
+        suggestions: ["check the url is the server's MCP endpoint"],
+      },
+    );
   }
   return client;
 }
@@ -57,7 +57,7 @@ export function mcpError(
   suggestions: string[] = [],
 ): unknown {
   const code = (error as { code?: unknown }).code;
-  if (typeof code !== "number") return error;
+  if (error instanceof CliError || code === undefined) return error;
   if (code === REQUEST_TIMEOUT) {
     return failure(`no response from ${origin} within ${timeoutSecs}s`, {
       code: "TIMEOUT",

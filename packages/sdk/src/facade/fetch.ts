@@ -224,15 +224,10 @@ export async function payingMcpCall(
   ctx: PayingContext,
   client: McpToolClient,
   call: McpToolCall,
-  options?: unknown,
 ): Promise<McpToolResult> {
   const send = async (params: McpToolCall): Promise<McpAnswer> => {
     try {
-      return (await client.callTool(
-        params,
-        undefined,
-        options,
-      )) as McpToolResult;
+      return (await client.callTool(params)) as McpToolResult;
     } catch (error) {
       if (asksPayment(error)) return { error };
       throw error;

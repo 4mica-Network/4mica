@@ -99,7 +99,7 @@
   "dependencies": {
     "@4mica/sdk": "workspace:^",
     "@clack/prompts": "catalog:",
-    "@modelcontextprotocol/sdk": "catalog:",
+    "@modelcontextprotocol/client": "catalog:",
     "@oclif/core": "catalog:",
     "@oclif/plugin-autocomplete": "catalog:",
     "execa": "catalog:",
@@ -112,6 +112,7 @@
   "devDependencies": {
     "@4mica/tsconfig": "workspace:*",
     "@4mica/url": "workspace:*",
+    "@modelcontextprotocol/sdk": "catalog:",
     "@types/node": "catalog:node24",
     "publint": "catalog:",
     "tsup": "catalog:",
