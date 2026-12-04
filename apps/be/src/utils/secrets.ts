@@ -59,6 +59,12 @@ export const generateWalletNonce = (): string =>
 export const generateCliToken = (): GeneratedSecret =>
   generate(CLI_TOKEN_NAMESPACE);
 
+export const generateTunnelProbeToken = (): string =>
+  randomBytes(32).toString("base64url");
+
+export const generateTunnelLabel = (): string =>
+  `t${randomBytes(10).toString("hex")}`;
+
 export const generateDeviceCode = (): string =>
   randomBytes(32).toString("base64url");
 

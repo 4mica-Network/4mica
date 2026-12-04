@@ -55,6 +55,7 @@ const SCOPE_LABELS: Record<string, string> = {
   "wallets:read": "developer.cli.authorize.scope.walletsRead",
   "wallets:link": "developer.cli.authorize.scope.walletsLink",
   "wallets:unlink": "developer.cli.authorize.scope.walletsUnlink",
+  "tunnels:write": "developer.cli.authorize.scope.tunnelsWrite",
 };
 
 function CliSessionRow({ session }: { session: CliSession }) {

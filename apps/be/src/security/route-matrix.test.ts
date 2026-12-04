@@ -86,6 +86,10 @@ const API_KEY_ROUTES = new Set([
 const CLI_TOKEN_ROUTES = new Set([
   "GET /v1/cli/session",
   "DELETE /v1/cli/session",
+  "POST /v1/tunnels",
+  "POST /v1/tunnels/:id/activate",
+  "POST /v1/tunnels/:id/heartbeat",
+  "DELETE /v1/tunnels/:id",
 ]);
 
 const ID = "019fce62-0000-7000-8000-00000000beef";
@@ -306,12 +310,16 @@ describe("authentication matrix", () => {
     expect(lookedUp.sort()).toEqual([
       "DELETE /me/wallets/:id",
       "DELETE /v1/cli/session",
+      "DELETE /v1/tunnels/:id",
       "GET /me/agents",
       "GET /me/agents/:id",
       "GET /me/wallets",
       "GET /v1/cli/session",
       "POST /me/wallets",
       "POST /me/wallets/siwe-nonce",
+      "POST /v1/tunnels",
+      "POST /v1/tunnels/:id/activate",
+      "POST /v1/tunnels/:id/heartbeat",
     ]);
   });
 

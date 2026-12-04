@@ -99,6 +99,21 @@ const EnvSchema = v.object({
       ),
     ),
   ]),
+  NGROK_API_KEY: v.string(),
+  TUNNEL_DOMAIN_SUFFIX: v.union([
+    v.literal(""),
+    v.pipe(
+      v.string(),
+      v.regex(
+        /^([a-z0-9-]+\.)+[a-z]{2,}$/,
+        "TUNNEL_DOMAIN_SUFFIX must be a domain such as ngrok.app",
+      ),
+    ),
+  ]),
+  TUNNEL_MAX_ACTIVE: numeric("TUNNEL_MAX_ACTIVE", 1, 50),
+  TUNNEL_LEASE_SECONDS: numeric("TUNNEL_LEASE_SECONDS", 15, 600),
+  TUNNEL_MAX_SECONDS: numeric("TUNNEL_MAX_SECONDS", 300, 86_400),
+  TUNNEL_SWEEP_MS: numeric("TUNNEL_SWEEP_MS", 1_000, 300_000),
   ONBOARDING_TICK_MS: numeric("ONBOARDING_TICK_MS", 10_000, 3_600_000),
   ONBOARDING_BATCH_SIZE: numeric("ONBOARDING_BATCH_SIZE", 1, 500),
   ONBOARDING_STEP_GAP_MS: numeric(
@@ -149,6 +164,12 @@ export const parseEnv = (source: NodeJS.ProcessEnv): Env => {
     CORE_SIGNER_KEY: source.CORE_SIGNER_KEY ?? "",
     SANDBOX_CORE_URL: source.SANDBOX_CORE_URL ?? "",
     SANDBOX_CORE_SIGNER_KEY: source.SANDBOX_CORE_SIGNER_KEY ?? "",
+    NGROK_API_KEY: source.NGROK_API_KEY ?? "",
+    TUNNEL_DOMAIN_SUFFIX: source.TUNNEL_DOMAIN_SUFFIX ?? "ngrok.app",
+    TUNNEL_MAX_ACTIVE: source.TUNNEL_MAX_ACTIVE ?? "3",
+    TUNNEL_LEASE_SECONDS: source.TUNNEL_LEASE_SECONDS ?? "60",
+    TUNNEL_MAX_SECONDS: source.TUNNEL_MAX_SECONDS ?? "28800",
+    TUNNEL_SWEEP_MS: source.TUNNEL_SWEEP_MS ?? "15000",
     ONBOARDING_TICK_MS: source.ONBOARDING_TICK_MS ?? "300000",
     ONBOARDING_BATCH_SIZE: source.ONBOARDING_BATCH_SIZE ?? "25",
     ONBOARDING_STEP_GAP_MS: source.ONBOARDING_STEP_GAP_MS ?? "259200000",
@@ -238,6 +259,9 @@ export const productionWarnings = (env: Env): string[] => {
       "CORE_URL or CORE_SIGNER_KEY is unset; reported payments are not verified against 4mica core",
     );
   }
+  if (env.NGROK_API_KEY === "") {
+    warnings.push("NGROK_API_KEY is unset; `4mica tunnel` is disabled");
+  }
   if (env.PLAYGROUND_URL === "" || env.REVALIDATE_SECRET === "") {
     warnings.push(
       "PLAYGROUND_URL or REVALIDATE_SECRET is unset; public profiles refresh on their 60s timer only",
@@ -294,6 +318,14 @@ export const config = {
   core: {
     url: env.CORE_URL || undefined,
     signerKey: (env.CORE_SIGNER_KEY || undefined) as `0x${string}` | undefined,
+  },
+  tunnels: {
+    ngrokApiKey: env.NGROK_API_KEY || undefined,
+    domainSuffix: env.TUNNEL_DOMAIN_SUFFIX || "ngrok.app",
+    maxActive: env.TUNNEL_MAX_ACTIVE,
+    leaseSeconds: env.TUNNEL_LEASE_SECONDS,
+    maxSeconds: env.TUNNEL_MAX_SECONDS,
+    sweepMs: env.TUNNEL_SWEEP_MS,
   },
   sandboxCore: {
     url: env.SANDBOX_CORE_URL || undefined,

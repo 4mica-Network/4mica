@@ -77,6 +77,7 @@
   "developer.cli.authorize.scope.walletsRead": "lire les wallets",
   "developer.cli.authorize.scope.walletsLink": "associer des wallets",
   "developer.cli.authorize.scope.walletsUnlink": "retirer des wallets",
+  "developer.cli.authorize.scope.tunnelsWrite": "ouvrir des tunnels sandbox",
   "developer.cli.authorize.noFunds": "Elle ne peut pas déplacer de fonds.",
   "developer.cli.authorize.approve": "Approuver",
   "developer.cli.authorize.deny": "Refuser",

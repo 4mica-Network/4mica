@@ -153,6 +153,7 @@ describe("parseEnv", () => {
         expect.stringContaining("RATE_LIMIT_ENABLED"),
         expect.stringContaining("PUBLIC_API_URL"),
         expect.stringContaining("CORE_URL"),
+        expect.stringContaining("NGROK_API_KEY"),
       ]),
     );
     expect(
@@ -165,6 +166,7 @@ describe("parseEnv", () => {
           CORE_SIGNER_KEY: `0x${"1".repeat(64)}`,
           PLAYGROUND_URL: "http://4mica-playground:3100",
           REVALIDATE_SECRET: "s".repeat(32),
+          NGROK_API_KEY: "ngrok-api-key",
         }),
       ),
     ).toEqual([]);

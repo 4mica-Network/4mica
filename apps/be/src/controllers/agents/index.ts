@@ -11,6 +11,7 @@ import {
   sandboxNotPublishable,
   sellerWalletError,
 } from "@controllers/shared";
+import { closeTunnelsQuietly } from "@controllers/tunnels/lifecycle";
 import {
   resolvePayerWallet,
   resolveSellerWallet,
@@ -442,6 +443,7 @@ export const deleteAgentHandler: RouteHandler = async (request, reply) => {
   const deleted = await softDeleteAgent(scope, id);
 
   if (deleted) {
+    closeTunnelsQuietly({ agentId: id }, "target_deleted");
     appLogger.info("Agent removed", { userId: scope.ownerId, agentId: id });
     return reply.code(204).send();
   }
@@ -464,6 +466,9 @@ export const batchDeleteAgentsHandler: RouteHandler = async (
   }
 
   const result = await batchSoftDeleteAgents(scope, parsed.data.ids);
+  if (result.deleted.length > 0) {
+    closeTunnelsQuietly({ agentId: { in: result.deleted } }, "target_deleted");
+  }
   appLogger.info("Agents removed", {
     userId: scope.ownerId,
     count: result.deleted.length,

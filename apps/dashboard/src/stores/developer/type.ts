@@ -25,7 +25,8 @@ export type CliScope =
   | "agents:read"
   | "wallets:read"
   | "wallets:link"
-  | "wallets:unlink";
+  | "wallets:unlink"
+  | "tunnels:write";
 
 export interface NewCliToken {
   name: string;

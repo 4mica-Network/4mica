@@ -10,6 +10,7 @@ import {
   startOnboardingDrip,
   stopOnboardingDrip,
 } from "./jobs/onboarding/index";
+import { startTunnelSweeper, stopTunnelSweeper } from "./jobs/tunnels/index";
 import { installShutdownHandlers, isAcceptingTraffic } from "./lifecycle/index";
 import { appLogger } from "./logger/index";
 import { genReqId, installHttpHardening } from "./plugins/http-hardening";
@@ -83,6 +84,8 @@ export const initApp = async (
   registerPlaygroundRevalidation(app);
 
   app.addHook("onClose", stopOnboardingDrip);
+
+  app.addHook("onClose", stopTunnelSweeper);
 
   app.addHook("onClose", closeCoreClient);
 
@@ -251,6 +254,7 @@ export const runServer = async (): Promise<FastifyInstance> => {
   }
 
   await startOnboardingDrip(app);
+  startTunnelSweeper();
 
   return app;
 };

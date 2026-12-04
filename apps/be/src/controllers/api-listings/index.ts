@@ -10,6 +10,7 @@ import {
   sandboxNotPublishable,
   sellerWalletError,
 } from "@controllers/shared";
+import { closeTunnelsQuietly } from "@controllers/tunnels/lifecycle";
 import { resolveSellerWallet } from "@controllers/wallets/repository";
 import { appLogger } from "@logger/index";
 import { resolvePriceAsset } from "@utils/price-asset";
@@ -345,6 +346,7 @@ export const deleteApiListingHandler: RouteHandler = async (request, reply) => {
   const deleted = await softDeleteApiListing(scope, id);
 
   if (deleted) {
+    closeTunnelsQuietly({ listingId: id }, "target_deleted");
     appLogger.info("Listing removed", { userId: scope.ownerId, listingId: id });
     return reply.code(204).send();
   }
@@ -367,6 +369,12 @@ export const batchDeleteApiListingsHandler: RouteHandler = async (
   }
 
   const result = await batchSoftDeleteApiListings(scope, parsed.data.ids);
+  if (result.deleted.length > 0) {
+    closeTunnelsQuietly(
+      { listingId: { in: result.deleted } },
+      "target_deleted",
+    );
+  }
   appLogger.info("Listings removed", {
     scope,
     count: result.deleted.length,

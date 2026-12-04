@@ -279,7 +279,8 @@ describe("cli sign-in", () => {
       expect(granted.statusCode).toBe(200);
       expect(granted.json()).toMatchObject({
         token_type: "Bearer",
-        scope: "account:read agents:read wallets:read wallets:link",
+        scope:
+          "account:read agents:read wallets:read wallets:link tunnels:write",
       });
       const token = granted.json().access_token as string;
       expect(token).toMatch(/^4mica_cli_/);
@@ -417,7 +418,13 @@ describe("cli sign-in", () => {
       expect(shown.json()).toMatchObject({
         userCode: login.user_code,
         clientName: "ada-laptop",
-        scopes: ["account:read", "agents:read", "wallets:read", "wallets:link"],
+        scopes: [
+          "account:read",
+          "agents:read",
+          "wallets:read",
+          "wallets:link",
+          "tunnels:write",
+        ],
       });
       expect(shown.body).not.toContain(login.device_code);
 
