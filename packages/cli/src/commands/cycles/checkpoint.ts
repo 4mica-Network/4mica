@@ -1,11 +1,10 @@
-import { Flags } from "@oclif/core";
 import { requireAsset } from "../../core/amount.js";
 import { formatAmount, resolveAsset } from "../../core/assets.js";
 import { confirmFunds } from "../../core/confirm.js";
 import { beginSending } from "../../core/outcome.js";
 import { withSession } from "../../core/session.js";
 import { networkName } from "../../core/settings.js";
-import { asset, dryRun, requireCycleId, yes } from "../../flags.js";
+import { asset, dryRun, onchainCycle, yes } from "../../flags.js";
 import { NetworkCommand } from "../../network-command.js";
 import { waiting } from "../../ui/log.js";
 import { fields } from "../../ui/output.js";
@@ -22,10 +21,9 @@ export default class CyclesCheckpoint extends NetworkCommand {
     "signs nothing.";
   static flags = {
     asset,
-    cycle: Flags.string({
-      helpValue: "<id>",
-      parse: async (value) => requireCycleId(value),
-      summary: "a closed cycle, by the id a CHECKPOINT_REQUIRED error names",
+    cycle: onchainCycle({
+      summary:
+        "a closed cycle, by the id a CHECKPOINT_REQUIRED error names or its text id",
     }),
     "dry-run": dryRun,
     yes,

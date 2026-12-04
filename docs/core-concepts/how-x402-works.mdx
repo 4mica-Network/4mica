@@ -12,12 +12,14 @@ x402 implements it. When a server gates a resource behind payment, it returns a 
 Three roles participate in every x402 flow:
 
 - **Client**: the agent or application requesting the protected resource. The client signs the payment and retries the request.
-- **Resource server**: the server protecting the resource. It issues the 402, checks the payment, and returns the response only after the check passes.
-- **Facilitator**: a trusted third party that validates payment payloads and submits settlements on the resource server's behalf. The resource server configures which facilitator to use. The client never contacts the facilitator directly.
+- **Resource server**: the server protecting the resource. It issues the 402, has the payment checked, and returns the response only when the payment is accepted.
+- **Facilitator**: a service that checks payment payloads and submits them on the resource server's behalf. The resource server chooses which facilitator to use. During a paid request the client talks only to the resource server.
+
+With 4Mica, a buyer does call the facilitator for other things: gasless deposits, withdrawals, and cycle payments. See [Facilitator](./facilitator).
 
 ## The 402 response
 
-When the resource server requires payment, it returns a 402 status with a `PaymentRequirements` payload. In x402 version 1, this arrives as a JSON body. In version 2, it comes as a base64-encoded `payment-required` response header.
+When the resource server requires payment, it returns a 402 status with a `PaymentRequirements` payload. In x402 version 1, this arrives as a JSON body. In x402 version 2, it comes as a base64-encoded `payment-required` response header.
 
 The payload contains an `accepts` array listing the payment options the server accepts. The client picks the option that matches its configured scheme and network, then constructs a signed payment from those terms.
 
@@ -28,9 +30,9 @@ The payload contains an `accepts` array listing the payment options the server a
   "accepts": [
     {
       "scheme": "4mica-credit",
-      "network": "eip155:8453",
+      "network": "eip155:84532",
       "maxAmountRequired": "1000000",
-      "asset": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+      "asset": "0xba50Cd2A20f6DA35D788639E581bca8d0B5d4D5f",
       "payTo": "0xRecipientAddress",
       "resource": "https://api.example.com/data",
       "description": "Access to premium market data",
@@ -49,18 +51,18 @@ The payload contains an `accepts` array listing the payment options the server a
 
 | Field               | Type   | Description                                                                            |
 | ------------------- | ------ | -------------------------------------------------------------------------------------- |
-| `scheme`            | string | Payment scheme. `4mica-credit` for 4Mica guarantee flow; `exact` for direct transfer. |
-| `network`           | string | CAIP-2 chain identifier. `eip155:8453` for Base mainnet.                               |
-| `maxAmountRequired` | string | Maximum amount charged, in token base units.                                           |
+| `scheme`            | string | Payment scheme. `4mica-credit` for the 4Mica guarantee flow; `exact` for a direct transfer. |
+| `network`           | string | CAIP-2 chain identifier. `eip155:84532` for Base Sepolia, `eip155:8453` for Base.      |
+| `maxAmountRequired` | string | Maximum amount charged, in token base units. x402 version 2 names this field `amount`. |
 | `asset`             | string | ERC-20 token contract address for the settlement asset.                                |
 | `payTo`             | string | Recipient wallet address.                                                              |
 | `resource`          | string | URL of the protected resource.                                                         |
 | `description`       | string | Human-readable description of what the resource provides.                              |
 | `mimeType`          | string | MIME type of the response the client receives after paying.                            |
-| `maxTimeoutSeconds` | number | Maximum seconds allowed between the client signing and settlement completing.          |
-| `extra`             | object | Optional scheme-specific data, including V2 validation policy fields.                |
+| `maxTimeoutSeconds` | number | Maximum seconds allowed between the client signing and the server submitting the payment. |
+| `extra`             | object | Optional scheme-specific data. For `4mica-credit`, an optional `validation` requirement. |
 
-The server decides which schemes, networks, and prices to advertise. The client decides which options it can fulfill. The `accepts` array lists options; neither side is locked into a single payment method.
+The server decides which schemes, networks, and prices to advertise, and can list several options in `accepts`. The client decides which option it can fulfill. Neither side is locked into a single payment method.
 
 ## The general flow
 
@@ -76,8 +78,9 @@ sequenceDiagram
     C->>R: GET /resource (X-PAYMENT header)
     R->>F: POST /verify
     F-->>R: isValid: true
+    R->>R: Run the handler, hold the response
     R->>F: POST /settle
-    F-->>R: success + receipt
+    F-->>R: success
     R-->>C: 200 + resource body
 ```
 
@@ -85,72 +88,82 @@ If the client has payment requirements cached from a previous call to this resou
 
 ## The 4Mica credit flow
 
-When the scheme is `4mica-credit`, the payment is a signed guarantee backed by collateral held in 4Mica Core, not a direct on-chain token transfer.
+When the scheme is `4mica-credit`, the payment is a signed guarantee backed by collateral the payer deposited in the `Treasury` contract, not a direct on-chain token transfer.
 
 ```mermaid
 sequenceDiagram
     participant C as Client
     participant R as Resource Server
-    participant F as 4Mica Facilitator
-    participant Core as 4Mica Core
+    participant F as 4Mica facilitator
+    participant Core as 4Mica core
 
     C->>R: GET /resource
     R-->>C: 402 + PaymentRequirements (scheme: 4mica-credit)
-    C->>C: Generate unique reqId
-    C->>C: Sign guarantee (reqId, amount, asset, payTo)
+    C->>C: Mint a random reqId, name the active cycle
+    C->>C: Sign the payment (EIP-712)
     C->>R: GET /resource (X-PAYMENT: signed payload)
     R->>F: POST /verify
     F-->>R: isValid: true
+    R->>R: Run the handler, hold the response
     R->>F: POST /settle
     F->>Core: POST /core/guarantees
-    Core-->>F: BLS certificate
-    F-->>R: success + BLS certificate
+    Core-->>F: Guarantee receipt
+    F-->>R: success + receipt
     R-->>C: 200 + resource body
 ```
 
 ### The guarantee
 
-The guarantee is a signed claim: the payer commits to a specific amount, recipient, asset, and request identifier. The resource server submits that claim to the facilitator at `/settle`. The facilitator passes it to Core, which locks the corresponding collateral and returns a BLS certificate.
+The guarantee is the payer's signed promise to pay. The payer signs an EIP-712 payment authorization that names the payer, the recipient, the amount, the asset, the settlement cycle, a timestamp, and a request identifier. There is no setup step with the seller before signing.
 
-Each guarantee carries a unique `reqId`. Reusing the same signed identity is rejected, which ties every guarantee to one request and prevents replay.
+The resource server submits the signed payment to the facilitator at `/settle`. The facilitator passes it to 4Mica core. Core checks the signature, the cycle, and the payer's collateral, reserves the amount against that collateral, and returns a guarantee receipt: the guarantee plus an ECDSA signature from core's guarantee signer.
 
-The BLS certificate is the payment authorization and settlement evidence. Payable guarantees enter clearing cycles, where obligations are netted before on-chain settlement.
+Each guarantee carries a random `reqId` minted by the payer. Core refuses a second guarantee with the same identity, which ties every guarantee to one request and prevents replay.
+
+The receipt is the seller's evidence that core accepted the obligation. No tokens move at this point. Guarantees are netted when their settlement cycle ends, and only each participant's net position settles on-chain.
 
 ### Why not settle on-chain per request
 
-The standard `exact` scheme settles every request with an individual on-chain transaction. That works at low volume. At the request rates agents generate, per-request chain writes exhaust block space and add settlement latency to every call.
+The standard `exact` scheme settles every request with an individual on-chain transaction. That works at low volume. At the request rates agents generate, per-request chain writes add cost and settlement latency to every call.
 
-The `4mica-credit` scheme separates authorization from settlement. The guarantee is an off-chain cryptographic commitment that signs and verifies in milliseconds, with no chain write required per request. Obligations accumulate across all participants and net in a clearing cycle. Only the net amounts settle on-chain.
+The `4mica-credit` scheme separates authorization from settlement. The guarantee is an off-chain signed commitment, so no chain write is needed per request. Obligations accumulate over a cycle and are netted. Only the net amounts settle on-chain.
 
 ## Payment headers
 
 | Header              | Direction       | Contents                                                                    |
 | ------------------- | --------------- | --------------------------------------------------------------------------- |
-| `payment-required`  | Server → Client | Base64-encoded JSON with `x402Version`, `error`, and `accepts` array (v2). |
-| `X-PAYMENT`         | Client → Server | Base64-encoded `PaymentPayload` with signed guarantee (v1).                |
-| `PAYMENT-SIGNATURE` | Client → Server | Signed payment for v2 flows.                                               |
-| `payment-response`  | Server → Client | Base64-encoded settlement receipt on a successful 200 response.            |
+| `payment-required`  | Server → Client | Base64-encoded JSON with `x402Version`, `error`, and the `accepts` array (x402 version 2). |
+| `X-PAYMENT`         | Client → Server | Base64-encoded signed payment (x402 version 1).                             |
+| `PAYMENT-SIGNATURE` | Client → Server | Base64-encoded signed payment (x402 version 2).                             |
+| `PAYMENT-RESPONSE`  | Server → Client | Base64-encoded JSON of the facilitator's `/settle` response. On a 200 it carries the guarantee receipt. On a 402 after a refused settlement it carries `errorReason` and `errorMessage`. x402 version 1 names it `X-PAYMENT-RESPONSE`. |
 
 ## Verify vs settle
 
-`POST /verify` checks the payment payload without issuing a guarantee or contacting Core. Use it as a preflight before doing expensive work. If it fails, return a new 402 with the reason rather than a 400.
+`POST /verify` checks the signed payment against the payment requirements and checks the payer's signature. It does not call core, so it does not check collateral, reserve anything, or issue a guarantee.
 
-`POST /settle` validates and submits the guarantee to Core. The facilitator returns the BLS certificate on success. Call this once you are ready to accept the guarantee as payment.
+`POST /settle` submits the payment to core. Core accepts or refuses it. On success the facilitator returns the guarantee receipt. This is the only step that makes a payment count.
 
-For inexpensive resources, skip `/verify` and call `/settle` directly. For compute-heavy or high-value responses, verify first to avoid doing work for a payment that fails.
+The payment middleware in `@4mica/x402` and `4mica-x402` uses both in a fixed order:
+
+1. It calls `/verify`. A payment that fails gets a new 402.
+2. It runs your handler and holds the response back.
+3. If the handler succeeded, it calls `/settle`. A handler that returns an error status is not charged.
+4. It releases the response only when `/settle` succeeds. If core refuses the payment, the client gets a 402 with the reason in `PAYMENT-RESPONSE` and never sees the response.
+
+The buyer cannot receive a response it did not pay for. But the handler's work is done before core confirms collateral, so a payment that passes `/verify` and fails `/settle` costs you that work. For expensive work, call `/settle` from your own code before you start, instead of relying on the middleware order.
 
 ## Builder guidance
 
 As a resource server:
 
-- Return the 402 response before doing any work. Never serve content before the payment is verified.
+- Return the 402 before doing any work.
 - Set `maxAmountRequired` in token base units: for USDC (6 decimals), $1.00 is `"1000000"`.
 - Set `maxTimeoutSeconds` to the time you are willing to wait between the client signing and your `/settle` call. 300 seconds is a reasonable starting point.
-- Persist the BLS certificate from `/settle` and connect it to the request and delivery record.
+- Store the guarantee receipt from `/settle` with the request and delivery record.
 
 As a client:
 
-- Generate a unique `reqId` for every guarantee. Never reuse a signed request identity.
-- If the server returns a new 402 on the retry, read `invalidReason` before signing again.
+- Mint a new `reqId` for every guarantee. Never reuse a signed request identity.
+- If the server answers the retry with another 402, read the reason in `PAYMENT-RESPONSE` before signing again. The SDKs recover from the refusals a payer can fix, such as a changed cycle.
 
-See [Transaction lifecycle](./transaction-lifecycle) for how guarantees move through Core and into clearing cycles.
+See [Transaction lifecycle](./transaction-lifecycle) for how guarantees move through core and into cycle settlement.

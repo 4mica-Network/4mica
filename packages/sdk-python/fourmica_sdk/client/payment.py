@@ -34,7 +34,7 @@ from ..models import (
     PayerGuaranteesPage,
     PaymentRequest,
     PaymentRequestPayload,
-    RecipientPaymentInfo,
+    RecipientGuaranteesPage,
     SignedCheckpoint,
     StaleTimestampDetails,
     TimestampNotPastCutoffDetails,
@@ -159,8 +159,15 @@ class PaymentClient:
             self._ctx.guarantee_signer,
         )
 
-    async def list_received(self) -> list[RecipientPaymentInfo]:
-        return await self._ctx.rpc.list_recipient_payments(self._ctx.signer_address)
+    async def list_received(
+        self,
+        cycle_id: str,
+        limit: int | None = None,
+        after: str | None = None,
+    ) -> RecipientGuaranteesPage:
+        return await self._ctx.rpc.list_recipient_guarantees(
+            self._ctx.signer_address, cycle_id, limit=limit, after=after
+        )
 
     async def list_issued(
         self,

@@ -1,0 +1,54 @@
+---
+title: "Log out"
+description: "Revoke a refresh token."
+---
+
+`POST /auth/logout`
+
+No authentication. Revokes the refresh token so it can no longer be exchanged. An access token already issued stays valid until it expires.
+
+## Request body
+
+<ParamField path="refresh_token" type="string" required />
+
+## Responses
+
+<ResponseField name="revoked" type="boolean" required>
+  `true` when the token was active and is now revoked. `false` when it was unknown or already revoked.
+</ResponseField>
+
+<RequestExample>
+```bash cURL
+curl -X POST "https://base.sepolia.api.4mica.io/auth/logout" \
+  -H "Content-Type: application/json" \
+  -d '{ "refresh_token": "refresh_3f9a..." }'
+```
+```javascript title="Fetch"
+const response = await fetch("https://base.sepolia.api.4mica.io/auth/logout", {
+  method: "POST",
+  headers: {
+    "Content-Type": "application/json",
+  },
+  body: JSON.stringify({ refresh_token: refreshToken }),
+});
+console.log(await response.json());
+```
+```python Python
+import requests
+url = "https://base.sepolia.api.4mica.io/auth/logout"
+print(requests.post(url, json={"refresh_token": refresh_token}).json())
+```
+</RequestExample>
+
+<ResponseExample>
+```json 200 OK
+{ "revoked": true }
+```
+</ResponseExample>
+
+## Status codes
+
+| Code | Description |
+| --- | --- |
+| `200` | The request was processed. Check `revoked`. |
+| `500` | Core could not revoke the token. |

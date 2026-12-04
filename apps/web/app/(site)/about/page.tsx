@@ -1,8 +1,8 @@
+import CareersButton from "@components/CareersButton";
 import Footer from "@components/Footer";
 import Header from "@components/Header";
 import JsonLd from "@components/JsonLd";
 import ShinyHoverBorder from "@components/ShinyHoverBorder";
-import ViewOpenRolesButton from "@components/ViewOpenRolesButton";
 import { pageSchema } from "@seo/structuredData";
 import Image from "next/image";
 import Link from "next/link";
@@ -186,7 +186,7 @@ export default function AboutPage() {
               {messages.about.careersTitle}
             </h2>
             <div className="mt-8 flex flex-col items-center justify-center gap-3 sm:flex-row">
-              <ViewOpenRolesButton />
+              <CareersButton />
               <Link
                 href="/team"
                 className="inline-flex items-center justify-center gap-1.5 rounded-md bg-ink-strong px-5 py-2.5 font-semibold text-md text-surface-deep transition-colors hover:bg-ink-strong/90"

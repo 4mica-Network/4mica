@@ -39,8 +39,7 @@ export const NETWORKS: Readonly<Record<string, NetworkInfo>> = Object.freeze(
   ),
 );
 
-/** `base` once the 2.0 mainnet upgrade lands. */
-export const DEFAULT_NETWORK = "base-sepolia";
+export const DEFAULT_NETWORK = "base";
 
 export function resolveNetwork(
   network: string,

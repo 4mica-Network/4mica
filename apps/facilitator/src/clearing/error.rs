@@ -104,6 +104,7 @@ impl From<NoRelayer> for ClaimError {
         match err {
             NoRelayer::NotConfigured => Self::NoRelayerConfigured,
             NoRelayer::Network(network) => Self::NoRelayer(network),
+            unavailable @ NoRelayer::Unavailable(_) => Self::Chain(unavailable.into()),
         }
     }
 }
@@ -295,6 +296,7 @@ impl From<NoRelayer> for PayError {
         match err {
             NoRelayer::NotConfigured => Self::NoRelayerConfigured,
             NoRelayer::Network(network) => Self::NoRelayer(network),
+            unavailable @ NoRelayer::Unavailable(_) => Self::Chain(unavailable.into()),
         }
     }
 }
@@ -552,12 +554,6 @@ fn describe(error: &ClearingHouseErrors) -> String {
             "claim would take total claims to {}, above the committed {}",
             e.attempted, e.total
         ),
-        ClearingHouseErrors::NativeTransferFailed(e) => {
-            format!(
-                "paying {} failed; it may reject native transfers",
-                e.recipient
-            )
-        }
         ClearingHouseErrors::ClaimConversionShortfall(e) => {
             format!("escrow returned {} of the {} requested", e.got, e.requested)
         }

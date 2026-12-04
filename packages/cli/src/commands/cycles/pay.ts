@@ -72,7 +72,7 @@ export default class CyclesPay extends NetworkCommand {
 
       await confirmFunds(preview, settings, flags);
       beginSending(`the payment of ${amount} for cycle ${terms.cycleIdText}`, [
-        "4mica cycles",
+        "4mica cycles positions",
       ]);
       const receipt = await step(
         `Paying ${amount}`,

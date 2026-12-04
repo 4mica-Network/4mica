@@ -1,48 +1,105 @@
 ---
 title: "Verify a payment"
-description: "Validate an x402 payment payload without issuing a guarantee."
+description: "Check an x402 payment against its payment requirements without issuing a guarantee."
 ---
 
 `POST /verify`
 
-Use verification as a preflight before expensive work. It checks the decoded
-payment envelope against the original payment requirements without contacting
-4Mica Core.
+Verification is a local check. The facilitator confirms that the payment matches the requirements it was made for and that the payer's signature is valid. It does not contact core, so it does not check collateral, the settlement cycle, or duplicates. Those are checked when you call [`POST /settle`](/api-reference/facilitator/settle).
+
+A valid result is not a payment. The shipped seller middleware calls `/verify` first, runs the route handler with its response held back, then calls `/settle`, and releases the response only if `/settle` succeeds.
+
+## What is checked
+
+- The scheme and network are ones this facilitator serves.
+- The payment's recipient, asset, and amount equal `payTo`, `asset`, and the required amount. The amount must match exactly.
+- A validation requirement is present in both the payment and `paymentRequirements.extra.validation`, or in neither, and the two are identical. The validator must be one core allowlists, and a `deadline`, if set, must not have passed. Core also refuses a deadline closer than its minimum validation window. It does not publish that window, so only `/settle` can report it, as `invalid_payload`.
+- The payer's EIP-712 signature recovers to `user_address` under the `ClearingHouse` domain.
 
 ## Request body
 
 <ParamField path="x402Version" type="number" post={["1|2"]}>
-  If omitted, the facilitator resolves the version from `paymentPayload`.
+  Optional. When present it must equal `paymentPayload.x402Version`.
 </ParamField>
-<ParamField path="paymentPayload" type="object" required />
+<ParamField path="paymentPayload" type="object" required>
+  The decoded payment header.
+</ParamField>
 <ParamField path="paymentPayload.x402Version" type="number" required post={["1|2"]} />
-<ParamField path="paymentPayload.scheme" type="string" />
-<ParamField path="paymentPayload.network" type="string" />
-<ParamField path="paymentPayload.payload.claims" type="object" required />
-<ParamField path="paymentPayload.payload.claims.user_address" type="string" required />
-<ParamField path="paymentPayload.payload.claims.recipient_address" type="string" required />
-<ParamField path="paymentPayload.payload.claims.req_id" type="string" required />
-<ParamField path="paymentPayload.payload.claims.amount" type="string" required />
-<ParamField path="paymentPayload.payload.claims.asset_address" type="string" required />
-<ParamField path="paymentPayload.payload.claims.timestamp" type="number" required />
-<ParamField path="paymentPayload.payload.claims.version" type="number" required post={["1|2"]} />
-<ParamField path="paymentPayload.payload.signature" type="string" required />
-<ParamField path="paymentPayload.payload.scheme" type="string" required placeholder="eip712" />
+<ParamField path="paymentPayload.scheme" type="string">
+  x402 version 1 only. `4mica-credit`.
+</ParamField>
+<ParamField path="paymentPayload.network" type="string">
+  x402 version 1 only. CAIP-2 network ID.
+</ParamField>
+<ParamField path="paymentPayload.accepted" type="object">
+  x402 version 2 only. The payment requirements the payer accepted.
+</ParamField>
+<ParamField path="paymentPayload.payload" type="object" required>
+  The signed payment request.
+</ParamField>
+<ParamField path="paymentPayload.payload.payload" type="object" required>
+  The fields the payer signed.
+</ParamField>
+<ParamField path="paymentPayload.payload.payload.version" type="string" required placeholder="v1" />
+<ParamField path="paymentPayload.payload.payload.user_address" type="string" required>
+  The payer.
+</ParamField>
+<ParamField path="paymentPayload.payload.payload.recipient_address" type="string" required />
+<ParamField path="paymentPayload.payload.payload.cycle_id" type="string" required>
+  On-chain settlement cycle ID, 32 bytes as hex.
+</ParamField>
+<ParamField path="paymentPayload.payload.payload.req_id" type="string" required>
+  Random `uint256` chosen by the payer, as a hex quantity.
+</ParamField>
+<ParamField path="paymentPayload.payload.payload.amount" type="string" required>
+  Base units, as a hex quantity.
+</ParamField>
+<ParamField path="paymentPayload.payload.payload.asset_address" type="string" required>
+  Token address. The zero address means native ETH.
+</ParamField>
+<ParamField path="paymentPayload.payload.payload.timestamp" type="number" required>
+  Unix seconds.
+</ParamField>
+<ParamField path="paymentPayload.payload.payload.salt" type="string" required>
+  Random 32 bytes as hex.
+</ParamField>
+<ParamField path="paymentPayload.payload.payload.validation" type="object">
+  Present only for a validated guarantee: `{ validator, subject, deadline?, params? }`.
+</ParamField>
+<ParamField path="paymentPayload.payload.signature" type="string" required>
+  The payer's 65-byte EIP-712 signature as hex.
+</ParamField>
 <ParamField path="paymentRequirements" type="object" required />
-<ParamField path="paymentRequirements.scheme" type="string" required />
+<ParamField path="paymentRequirements.scheme" type="string" required placeholder="4mica-credit" />
 <ParamField path="paymentRequirements.network" type="string" required />
-<ParamField path="paymentRequirements.maxAmountRequired" type="string" />
-<ParamField path="paymentRequirements.amount" type="string" />
+<ParamField path="paymentRequirements.maxAmountRequired" type="string">
+  The required amount for x402 version 1. Decimal or hex.
+</ParamField>
+<ParamField path="paymentRequirements.amount" type="string">
+  The required amount for x402 version 2. Decimal or hex.
+</ParamField>
 <ParamField path="paymentRequirements.payTo" type="string" required />
 <ParamField path="paymentRequirements.asset" type="string" required />
-<ParamField path="paymentRequirements.extra" type="object" nullable />
+<ParamField path="paymentRequirements.extra" type="object">
+  Set `extra.validation` to require a validated guarantee.
+</ParamField>
 
 ## Responses
 
+Every request the facilitator can parse returns `200`. Read `isValid`.
+
 <ResponseField name="isValid" type="boolean" required />
-<ResponseField name="invalidReason" type="string" nullable />
-<ResponseField name="certificate" type="object" nullable>
-  Verification does not issue a certificate.
+<ResponseField name="payer" type="string">
+  The payer's address. Present when valid.
+</ResponseField>
+<ResponseField name="invalidReason" type="string">
+  A machine-readable reason code. Present when invalid.
+</ResponseField>
+<ResponseField name="invalidMessage" type="string">
+  A sentence describing the failure. Present when invalid.
+</ResponseField>
+<ResponseField name="extra.retryable" type="boolean">
+  Whether repeating the same request later may succeed. Present when invalid.
 </ResponseField>
 
 <RequestExample>
@@ -56,17 +113,18 @@ curl -X POST "https://testnet.payment.4mica.io/verify" \
       "scheme": "4mica-credit",
       "network": "eip155:84532",
       "payload": {
-        "claims": {
+        "payload": {
+          "version": "v1",
           "user_address": "0x1111111111111111111111111111111111111111",
           "recipient_address": "0x2222222222222222222222222222222222222222",
-          "req_id": "0x1",
+          "cycle_id": "0x4444444444444444444444444444444444444444444444444444444444444444",
+          "req_id": "0x9f2c51b7a0e34d68",
           "amount": "0x186a0",
-          "asset_address": "0x3333333333333333333333333333333333333333",
-          "timestamp": 1782122400,
-          "version": 1
+          "asset_address": "0xba50Cd2A20f6DA35D788639E581bca8d0B5d4D5f",
+          "timestamp": 1796292000,
+          "salt": "0x5555555555555555555555555555555555555555555555555555555555555555"
         },
-        "signature": "0xSignedPayment",
-        "scheme": "eip712"
+        "signature": "0xPayerSignature"
       }
     },
     "paymentRequirements": {
@@ -74,7 +132,7 @@ curl -X POST "https://testnet.payment.4mica.io/verify" \
       "network": "eip155:84532",
       "maxAmountRequired": "100000",
       "payTo": "0x2222222222222222222222222222222222222222",
-      "asset": "0x3333333333333333333333333333333333333333"
+      "asset": "0xba50Cd2A20f6DA35D788639E581bca8d0B5d4D5f"
     }
   }'
 ```
@@ -121,27 +179,42 @@ func main() {
 
 <ResponseExample>
 ```json 200 Valid
-{ "isValid": true, "invalidReason": null, "certificate": null }
+{
+  "isValid": true,
+  "payer": "0x1111111111111111111111111111111111111111"
+}
 ```
 ```json 200 Invalid
 {
   "isValid": false,
-  "invalidReason": "Payment amount does not match the advertised requirements",
-  "certificate": null
+  "invalidReason": "invalid_4mica_credit_amount_mismatch",
+  "invalidMessage": "payment amount 90000 does not match maxAmountRequired 100000",
+  "extra": { "retryable": false }
 }
 ```
-```json 400 Bad Request
-{ "error": "Invalid payment payload" }
-```
 </ResponseExample>
+
+## Reason codes
+
+| `invalidReason` | Meaning |
+| --- | --- |
+| `invalid_payload` | The payment is malformed, the signature is empty or does not recover to the payer, or the two `x402Version` values disagree. |
+| `invalid_payment_requirements` | `payTo`, `asset`, the amount, or `extra.validation` in the requirements is malformed, or `extra.validation.deadline` has passed. Get fresh requirements from the resource server. |
+| `invalid_x402_version` | The x402 version is not 1 or 2. |
+| `unsupported_scheme` | The facilitator does not serve this scheme. |
+| `invalid_network` | The facilitator serves the scheme, but not on this network. |
+| `invalid_4mica_credit_recipient_mismatch` | The payment's recipient is not `payTo`. |
+| `invalid_4mica_credit_asset_mismatch` | The payment's asset is not the required asset. |
+| `invalid_4mica_credit_amount_mismatch` | The payment's amount is not the required amount. |
+| `invalid_4mica_credit_validation_mismatch` | The payment's validation requirement differs from `extra.validation`. |
+| `invalid_4mica_credit_validator_not_allowed` | Core does not allowlist the validator. |
+| `unexpected_verify_error` | The facilitator failed for a reason that is not the request's fault. |
 
 ## Status codes
 
 | Code | Description |
 | --- | --- |
-| `200` | Verification completed. Check `isValid`. |
-| `400` | The request body or payment envelope is malformed. |
-| `500` | The facilitator could not complete verification. |
+| `200` | Verification ran. Check `isValid`. |
+| `400`, `415`, `422` | The body is not JSON the endpoint can parse. The response is plain text, not the JSON above. |
 
-Call [`POST /settle`](/api-reference/facilitator/settle) when you are ready to
-accept the guarantee.
+The same response shape answers the preflights for sponsored actions: [`/deposit/verify`](/api-reference/facilitator/deposit), [`/withdraw/verify`](/api-reference/facilitator/withdraw), [`/clearing/pay/verify`](/api-reference/facilitator/clearing-pay), and [`/clearing/claim/verify`](/api-reference/facilitator/clearing-claim).

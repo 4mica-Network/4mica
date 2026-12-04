@@ -1,12 +1,13 @@
 ---
-title: "FAQs"
+title: "Seller FAQs"
+sidebarTitle: "FAQs"
 description: "Answers to common questions about selling AI agents, paid APIs, models, datasets, and workflows."
 ---
 
 ## Trust and legitimacy
 
 **Why should I trust this payment platform for my AI agent?**  
-4Mica is built for x402 agent payments: buyers sign collateral-backed guarantees, you verify and settle before serving paid work, and payable guarantees are netted in clearing cycles.
+4Mica is built for x402 agent payments: buyers sign collateral-backed guarantees, your middleware verifies each one before the work and settles it before the response leaves, and payable guarantees are netted once per settlement cycle.
 
 **How do buyers know my agent is legitimate?**  
 Publish a consistent domain, your `payTo` address, agent name, route list, and support policy. Marketplaces or registries can add verified profiles on top.
@@ -35,7 +36,7 @@ Yes. Use payment records plus delivery outcomes such as success rate, latency, r
 **What happens if another agent impersonates my agent?**  
 You should reject mismatched domains or seller addresses. You should publish canonical identity information and report fake listings to the marketplace or registry.
 
-For profile, address, or impersonation questions, use the dashboard first, then contact [support](mailto:support@4mica.io) if anything does not match.
+For profile, address, or impersonation questions, check your profile and linked wallets in the [4Mica dashboard](https://app.4mica.io) first, then contact [support](mailto:support@4mica.io) if anything does not match.
 
 ## Pricing and monetization
 
@@ -69,7 +70,7 @@ Yes, if your application can distinguish the context and publishes the terms cle
 **Can I set minimum payment amounts?**  
 Yes. Set minimums that cover your costs and support burden.
 
-Use [4mica dashboard](https://app.4mica.io) to review the seller pricing state buyers will see.
+The price a buyer pays is the one your middleware advertises in the `402` response. If you also list the API on your profile in the [4Mica dashboard](https://app.4mica.io), keep the listed price the same.
 
 ## Microtransactions
 
@@ -80,28 +81,28 @@ Yes. 4Mica separates fast authorization from later settlement so small payments 
 Yes, if that price makes sense for your product economics.
 
 **Are fees low enough for microtransactions to make sense?**  
-The model avoids settling every request on-chain. You should still measure your own compute, data, and support costs.
+There is no per-request fee and no on-chain transaction per request. 4Mica charges on net settled volume per cycle; see [pricing](https://4mica.io/pricing). You should still measure your own compute, data, and support costs.
 
 **Can multiple small payments be batched?**  
-Yes. Clearing cycles and deferred settlement let many small obligations accumulate before settlement.
+Yes. Every guarantee in a settlement cycle is netted into one position per participant and asset, so many small obligations settle together.
 
 **How often are microtransactions settled?**  
-Settlement depends on the guarantee state, clearing cycle, payment window, and active deployment configuration.
+Once per settlement cycle. A cycle is 24 hours by default, followed by a resolution cutoff and a payment window; the exact timings are deployment parameters, and the SDK reports each cycle's payment deadline.
 
 **What happens if the buyer does not have enough balance?**  
-They cannot produce a valid collateral-backed guarantee, and your server should not serve paid work.
+Core refuses the guarantee at `/settle`, and the middleware answers `402` instead of releasing your response.
 
 **Can I require prepayment before my agent starts working?**  
-Yes. Require a valid guarantee, prepayment, or staged payment before expensive execution.
+Yes. For expensive work, call `/settle` yourself and require the guarantee receipt, a prepayment, or a staged payment before execution. The middleware by default settles after your handler has run.
 
 **Can I lock payment until the task is completed?**  
-You can design completion and release rules in your application. 4Mica provides guarantees, clearing, settlement, and default coverage.
+You can design completion and release rules in your application. For a rule a validator can check, advertise `extra.validation`: the guarantee becomes payable only when the validator approves it before the deadline.
 
 **Can I refund tiny payments easily?**  
 Use automated credit or refund rules for failures on your side, duplicates, or timeouts. Tiny manual refunds can cost more than they are worth.
 
 **Can I avoid losing money on gas fees or network fees?**  
-Use 4Mica credit, clearing cycles, and deferred settlement instead of sending an on-chain transaction for every small call.
+Yes. Requests are signed off-chain, and you claim one net credit per cycle. The hosted facilitator sponsors the gas for that claim on the networks it serves.
 
 ## Agent-to-agent payments
 

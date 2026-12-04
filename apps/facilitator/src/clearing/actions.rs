@@ -12,13 +12,13 @@ use std::str::FromStr;
 use std::sync::Arc;
 
 use alloy::primitives::{Address, B256, U256};
-use reqwest::Url;
+use reqwest::{StatusCode, Url};
 use rpc::{ClearingParticipantRole, ClearingSettlementAction, ClearingSettlementActionResponse};
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use tracing::warn;
 
-use crate::auth::AuthSession;
+use crate::auth::{AuthSession, SessionError};
 use crate::error_body::parse_error_message;
 
 use super::{ClaimError, PayError};
@@ -109,33 +109,61 @@ impl ClearingActions {
     }
 
     async fn get_json<T: DeserializeOwned>(&self, url: Url) -> Result<T, String> {
-        let mut request = self.client.get(url);
-        if let Some(auth) = &self.auth {
-            let token = auth.access_token().await.map_err(|err| {
-                warn!(error = %err, "could not authenticate with core");
-                "could not authenticate with core".to_string()
-            })?;
+        let body = match &self.auth {
+            None => self.get(&url, None).await,
+            Some(auth) => {
+                let fetched = auth
+                    .with_token(
+                        |token| self.get(&url, Some(token)),
+                        |failure: &CoreFailure| failure.status == Some(StatusCode::UNAUTHORIZED),
+                    )
+                    .await;
+                match fetched {
+                    Ok(body) => Ok(body),
+                    Err(SessionError::Call(failure)) => Err(failure),
+                    Err(SessionError::Auth(err)) => {
+                        warn!(error = %err, "could not authenticate with core");
+                        return Err("could not authenticate with core".to_string());
+                    }
+                }
+            }
+        }
+        .map_err(|failure| failure.message)?;
+
+        serde_json::from_slice(&body)
+            .map_err(|err| format!("could not decode core's response: {err}"))
+    }
+
+    async fn get(&self, url: &Url, token: Option<String>) -> Result<Vec<u8>, CoreFailure> {
+        let mut request = self.client.get(url.clone());
+        if let Some(token) = token {
             request = request.bearer_auth(token);
         }
 
         // Transport errors are logged here and not returned: they name the URL they failed against.
         let unreachable = |err: reqwest::Error| {
             warn!(error = %err, "could not reach core");
-            "could not reach core".to_string()
+            CoreFailure {
+                status: None,
+                message: "could not reach core".to_string(),
+            }
         };
         let response = request.send().await.map_err(unreachable)?;
         let status = response.status();
-        let bytes = response.bytes().await.map_err(unreachable)?;
+        let body = response.bytes().await.map_err(unreachable)?;
         if !status.is_success() {
-            return Err(format!(
-                "core returned {status}: {}",
-                parse_error_message(&bytes)
-            ));
+            return Err(CoreFailure {
+                status: Some(status),
+                message: format!("core returned {status}: {}", parse_error_message(&body)),
+            });
         }
-
-        serde_json::from_slice(&bytes)
-            .map_err(|err| format!("could not decode core's response: {err}"))
+        Ok(body.to_vec())
     }
+}
+
+struct CoreFailure {
+    status: Option<StatusCode>,
+    message: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -283,7 +311,7 @@ mod tests {
             function_name: "claimNetCredit".to_string(),
             action,
             cycle_id: format!("{:#x}", B256::repeat_byte(0xaa)),
-            cycle_id_text: "eth:1800000000".to_string(),
+            cycle_id_text: "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913:1800000000".to_string(),
             asset_address: Address::ZERO.to_string(),
             participant: participant.to_string(),
             amount: "1000".to_string(),
@@ -380,6 +408,21 @@ mod tests {
         let err =
             parse_pay_terms(pay_response(DEBTOR, Address::ZERO), DEBTOR).expect_err("native asset");
         assert_eq!(err.code(), ErrorCode::InvalidPayload);
+    }
+
+    #[tokio::test]
+    async fn a_token_core_no_longer_accepts_is_replaced_and_the_request_sent_again() {
+        let core = crate::fake_core::FakeCore::start().await;
+        let actions = ClearingActions::new(core.url.clone(), Some(core.session()));
+        let cycle = "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913:1800000000";
+        actions.claim_terms(cycle, CREDITOR).await.expect("terms");
+
+        core.rotate_signing_key();
+        let terms = actions.claim_terms(cycle, CREDITOR).await.expect("terms");
+
+        assert_eq!(terms.amount, U256::from(1_000u64));
+        assert_eq!(core.rejected(), 1);
+        assert_eq!(core.refreshes(), 1);
     }
 
     #[test]

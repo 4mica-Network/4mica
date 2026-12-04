@@ -1,13 +1,14 @@
-from x402 import x402ClientSync
-from x402.http.clients import x402_requests
-from fourmica_x402.client_scheme import FourMicaEvmScheme
+import os
+from fourmica_sdk import FourMica
 
-# 1. Create client
-client = x402ClientSync()
-# 2. Register the 4Mica scheme
-client.register("eip155:84532", FourMicaEvmScheme("0xYourPrivateKey"))
-# 3. Wrap requests. That's it.
-session = x402_requests(client)
+# 1. Connect your wallet
+async with await FourMica.connect(
+    private_key=os.environ["PRIVATE_KEY"], network="base-sepolia"
+) as client:
+    # 2. Deposit collateral once. Gasless.
+    await client.deposit("5 USDC")
+    # 3. Pay per request, on credit. That's it.
+    response = await client.fetch("https://api.example.com/data")
 
-# Credit-based, off-chain, instant
-response = session.get("https://api.example.com/data")
+    # What was paid for that response
+    print(client.payment_for(response))

@@ -121,6 +121,8 @@ pub struct HealthResponse {
     pub status: &'static str,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub relayers: Vec<RelayerHealth>,
+    #[serde(rename = "unavailableNetworks", skip_serializing_if = "Vec::is_empty")]
+    pub unavailable_networks: Vec<String>,
 }
 
 #[derive(Serialize)]
@@ -254,7 +256,7 @@ impl VerifyResponse {
 #[derive(Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DepositRequest {
-    /// CAIP-2 network. Omitted uses the facilitator's default (first configured) network.
+    /// CAIP-2 network. Omitted picks the first configured network whose core accepts the asset.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub network: Option<String>,
     pub asset: String,
@@ -386,7 +388,7 @@ pub enum WithdrawAction {
 #[derive(Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct WithdrawRequest {
-    /// CAIP-2 network. Omitted uses the facilitator's default (first configured) network.
+    /// CAIP-2 network. Omitted picks the first configured network whose core accepts the asset.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub network: Option<String>,
     #[serde(flatten)]
@@ -468,10 +470,10 @@ impl WithdrawResponse {
 #[derive(Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ClaimRequest {
-    /// CAIP-2 network. Omitted uses the facilitator's default (first configured) network.
+    /// CAIP-2 network. Omitted picks the first configured network whose core knows the cycle.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub network: Option<String>,
-    /// The cycle as core names it — either the text id or the 0x-prefixed on-chain hash.
+    /// The cycle as core names it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cycle_id: Option<String>,
     pub creditor: String,
@@ -556,10 +558,10 @@ impl CycleClaim {
 #[derive(Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PayRequest {
-    /// CAIP-2 network. Omitted uses the facilitator's default (first configured) network.
+    /// CAIP-2 network. Omitted picks the first configured network whose core knows the cycle.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub network: Option<String>,
-    /// The cycle as core names it — either the text id or the 0x-prefixed on-chain hash.
+    /// The cycle as core names it.
     pub cycle_id: String,
     /// `eip3009` (default) or `permit2`, matching the deposit endpoint. Optional — the
     /// authorization field that is present already identifies the scheme — but a mismatch is
@@ -750,6 +752,7 @@ mod tests {
             original_code: Some("CHECKPOINT_REQUIRED".into()),
             details: Some(json!({ "uncheckpointed": 64 })),
             refused: true,
+            recipient: None,
         });
 
         let failure = err.failure(ErrorCode::UnexpectedSettleError);
@@ -765,6 +768,35 @@ mod tests {
         assert_eq!(body["extra"]["retryable"], false);
         assert_eq!(body["extra"]["details"]["uncheckpointed"], 64);
         assert!(body["extra"].get("receipt").is_none());
+    }
+
+    #[test]
+    fn a_conflict_inside_core_is_reported_retryable() {
+        let payment: rpc::PaymentRequestPayload = serde_json::from_value(json!({
+            "version": "v1",
+            "user_address": "0x00000000000000000000000000000000000000aa",
+            "recipient_address": "0x00000000000000000000000000000000000000bb",
+            "cycle_id": format!("0x{}", "33".repeat(32)),
+            "req_id": "0x1",
+            "amount": "10",
+            "asset_address": "0x0000000000000000000000000000000000000000",
+            "timestamp": 1,
+            "salt": format!("0x{}", "44".repeat(32)),
+        }))
+        .unwrap();
+        let err = ValidationError::IssueGuarantee(IssueError::from_core(
+            rpc::ApiClientError::Api {
+                status: reqwest::StatusCode::CONFLICT,
+                message: "request failed, please retry".into(),
+                code: None,
+                details: None,
+            },
+            &payment,
+        ));
+
+        let failure = err.failure(ErrorCode::UnexpectedSettleError);
+        assert_eq!(failure.reason, "unexpected_settle_error");
+        assert!(failure.retryable);
     }
 
     /// The secrets a response must never carry: an RPC URL with its key, the relayer's balance and

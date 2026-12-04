@@ -28,6 +28,7 @@ from .client.model import (
     Route,
     StablecoinPosition,
     TokenRoute,
+    WithdrawalRequest,
     WithdrawReceipt,
 )
 from .config import AuthConfig, Config, ConfigBuilder
@@ -124,6 +125,8 @@ from .models import (
     PayerGuaranteesPage,
     PaymentRequest,
     PaymentRequestPayload,
+    RecipientGuaranteeInfo,
+    RecipientGuaranteesPage,
     RecipientPaymentInfo,
     SignedCheckpoint,
     StaleTimestampDetails,
@@ -254,6 +257,8 @@ __all__ = [
     "RawBalance",
     "ReceiptSignerMismatchError",
     "ReceiveAuthorization",
+    "RecipientGuaranteeInfo",
+    "RecipientGuaranteesPage",
     "RecipientPaymentInfo",
     "RevertedOnChainError",
     "Route",
@@ -288,6 +293,7 @@ __all__ = [
     "WithdrawReceipt",
     "WithdrawResult",
     "WithdrawalCancelAuthorization",
+    "WithdrawalRequest",
     "WithdrawalRequestAuthorization",
     "X402Error",
     "X402Flow",

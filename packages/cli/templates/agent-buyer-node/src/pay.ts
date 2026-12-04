@@ -62,7 +62,9 @@ let session: Promise<Session> | undefined;
 
 /** One connection for the whole run: connecting logs in to 4mica core. */
 function connected(): Promise<Session> {
-  session ??= import("@4mica/sdk").then(({ FourMica }) => FourMica.connect());
+  session ??= import("@4mica/sdk").then(({ FourMica }) =>
+    FourMica.connect(networkOption()),
+  );
   return session;
 }
 
@@ -110,4 +112,14 @@ export async function payAndFetch<T>(url: string): Promise<PaidResult<T>> {
     body: paid.ok ? ((await paid.json()) as T) : null,
     paid: Number(requirement.amount),
   };
+}
+
+/**
+ * The SDK defaults to Base mainnet, where payments move real funds. Stay on
+ * Base Sepolia unless the env names a network or a self-hosted core.
+ */
+function networkOption(): { network?: string } {
+  const { FOURMICA_NETWORK, FOURMICA_RPC_URL } = process.env;
+  const named = FOURMICA_NETWORK || FOURMICA_RPC_URL;
+  return named ? {} : { network: "base-sepolia" };
 }

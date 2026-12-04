@@ -5,7 +5,7 @@ description: "See what your agent paid for, why it paid, and how payments connec
 
 You should be able to audit the full workflow after a task is done.
 
-4Mica gives the payment layer a record of signed guarantees, clearing cycles, settlement, and default coverage. Your application should connect those records to task logs, reasons, outputs, receipts, and support workflows.
+4Mica gives the payment layer a record of signed guarantees, guarantee receipts, settlement cycles, and default coverage. Your application should connect those records to task logs, reasons, outputs, receipts, and support workflows.
 
 ## What you should record
 
@@ -21,7 +21,7 @@ For every paid request, keep enough information to connect the payment, policy d
 | Response status and output hash | Connects the payment to delivery. |
 | Settlement or obligation status | Shows whether the payment is complete, pending, claimable, or failed. |
 
-Use [4mica dashboard](https://app.4mica.io) to reconcile these records with actual payment activity.
+Use the Payments page of the [4Mica dashboard](https://app.4mica.io) to reconcile these records with actual payment activity.
 
 <Warning>
 Do not store sensitive prompts, payloads, or outputs just to make auditing easier. Store hashes, metadata, or redacted records when the task contains private data.
@@ -46,13 +46,13 @@ Reason codes make support, auditing, and user trust much easier.
 
 For business users, export these records in the format their accounting or compliance process needs.
 
-Use dashboard payment history as the source data for receipts or internal invoices.
+The dashboard's payment history can serve as source data for receipts or internal invoices.
 
 ## Disputes
 
 If you dispute a payment, start with the facts that both sides can verify. Check whether the agent signed under policy, whether the seller received a valid payment guarantee, whether the seller returned the promised response, whether the output met the seller's completion rule, and whether the refund policy applies.
 
-Because 4Mica works through credit-backed guarantees, real money does not need to move at the moment your agent signs each paid request. That makes disputes easier to manage: the payment record, guarantee, request, and delivery evidence can be reviewed before clearing and final settlement complete.
+Because 4Mica works through credit-backed guarantees, money moves when the cycle settles, not when your agent signs. That does not make a signed payment optional: a guarantee core has accepted is still owed, and reviewing it does not cancel it. If payment should depend on an outcome, use a validated guarantee, which core cancels or marks disputed when the validator does not approve it in time.
 
 4Mica helps establish payment facts. Quality disputes, refunds, and support decisions depend on seller terms and application policy.
 

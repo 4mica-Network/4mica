@@ -1088,6 +1088,61 @@ export class PayerGuaranteesPage {
   }
 }
 
+export class RecipientGuaranteeInfo {
+  constructor(
+    public guaranteeId: string,
+    public payer: string,
+    public reqId: bigint,
+    public amount: bigint,
+    public timestamp: number,
+    public status: GuaranteeStatus,
+  ) {}
+
+  static fromRpc(raw: Record<string, unknown>): RecipientGuaranteeInfo {
+    return new RecipientGuaranteeInfo(
+      String(getAny(raw, "guarantee_id", "guaranteeId") ?? ""),
+      normalizeAddress(String(getAny(raw, "payer"))),
+      parseU256(
+        (getAny(raw, "req_id", "reqId") ?? 0) as number | bigint | string,
+      ),
+      parseU256((getAny(raw, "amount") ?? 0) as number | bigint | string),
+      Number(getAny(raw, "timestamp") ?? 0),
+      String(getAny(raw, "status")) as GuaranteeStatus,
+    );
+  }
+}
+
+export class RecipientGuaranteesPage {
+  constructor(
+    public cycleId: string,
+    public cycleIdText: string,
+    public assetAddress: string,
+    public recipient: string,
+    public guarantees: RecipientGuaranteeInfo[],
+    public nextCursor?: string,
+  ) {}
+
+  static fromRpc(raw: Record<string, unknown>): RecipientGuaranteesPage {
+    try {
+      const list = getAny(raw, "guarantees");
+      const cursor = getAny(raw, "next_cursor", "nextCursor");
+      return new RecipientGuaranteesPage(
+        normalizeBytes32Hex(String(getAny(raw, "cycle_id", "cycleId"))),
+        String(getAny(raw, "cycle_id_text", "cycleIdText")),
+        normalizeAddress(String(getAny(raw, "asset_address", "assetAddress"))),
+        normalizeAddress(String(getAny(raw, "recipient"))),
+        (Array.isArray(list) ? list : []).map((item) =>
+          RecipientGuaranteeInfo.fromRpc(item as Record<string, unknown>),
+        ),
+        typeof cursor === "string" && cursor !== "" ? cursor : undefined,
+      );
+    } catch (err) {
+      if (err instanceof InvalidParamsError) throw err;
+      throw new InvalidParamsError(`invalid guarantee list: ${String(err)}`);
+    }
+  }
+}
+
 export class RecipientPaymentInfo {
   constructor(
     public userAddress: string,

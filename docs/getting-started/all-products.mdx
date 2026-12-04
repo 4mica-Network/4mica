@@ -13,13 +13,13 @@ The foundation for collateral, credit, and settlement.
 
 <Columns cols={2}>
   <Card
-    title="Core4Mica contracts"
+    title="Treasury and ClearingHouse"
     icon="landmark"
     href="/core-concepts/deposits-and-withdrawals"
     arrow="true"
     cta="View deposits"
   >
-    Learn how collateral is deposited, withdrawn, and used to secure future payment guarantees.
+    Learn how collateral is deposited into the `Treasury` contract, withdrawn after a grace period, and used to back payment guarantees.
   </Card>
   <Card
     title="Settlement"
@@ -28,7 +28,7 @@ The foundation for collateral, credit, and settlement.
     arrow="true"
     cta="View settlements"
   >
-    Understand how guarantees are cleared, how defaults are covered, and how 4Mica reduces on-chain transactions.
+    Understand how guarantees are netted and settled through the `ClearingHouse` contract, and how defaults are covered.
   </Card>
 </Columns>
 
@@ -61,40 +61,46 @@ The services that make 4Mica usable inside x402 payment flows.
 
 Developer tools for adding 4Mica to your own app, API, agent, or backend service.
 
-<Columns cols={3}>
+<Columns cols={4}>
   <Tile
-    href="/quick-start/nodejs"
-    title="NodeJS"
+    href="/sdks/typescript/overview"
+    title="TypeScript"
   >
     <Icon icon="node-js" iconType="brands" size={40} />
   </Tile>
   <Tile
-    href="/quick-start/python"
+    href="/sdks/python/overview"
     title="Python"
   >
     <Icon icon="python" iconType="brands" size={40} />
   </Tile>
   <Tile
-    href="/quick-start/rust"
+    href="/sdks/rust/overview"
     title="Rust"
   >
     <Icon icon="rust" iconType="brands" size={40} />
+  </Tile>
+  <Tile
+    href="/sdks/cli"
+    title="CLI"
+  >
+    <Icon icon="terminal" size={40} />
   </Tile>
 </Columns>
 
 ### Hosted tools
 
-Hosted tools for getting configured, testing flows, and moving toward production.
+Hosted tools for watching your wallets and choosing a network.
 
 <Columns cols={2}>
   <Card
-    title="4Mica app"
+    title="4Mica dashboard"
     icon="window-maximize"
     href="https://app.4mica.io"
     arrow="true"
-    cta="Launch app"
+    cta="Open dashboard"
   >
-    Set up a wallet and collateral visually before moving the flow into an SDK.
+    Link your wallets and see their collateral, payments, and disputes in a browser. Deposits and payments are still made with an SDK or the CLI.
   </Card>
   <Card
     title="Supported networks"

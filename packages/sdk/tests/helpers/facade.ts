@@ -23,7 +23,11 @@ export function fakeGateway(overrides: Record<string, unknown> = {}) {
     erc20Balance: vi.fn(async () => 100_000_000n),
     nativeBalance: vi.fn(async () => 10n ** 18n),
     getUserAssets: vi.fn(async () => [] as unknown[]),
-    withdrawalGracePeriod: vi.fn(async () => 3600n),
+    withdrawalRequest: vi.fn(async () => ({
+      timestamp: 0n,
+      amount: 0n,
+      gracePeriod: 0n,
+    })),
     ...overrides,
   };
 }

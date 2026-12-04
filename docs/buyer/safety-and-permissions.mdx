@@ -42,10 +42,10 @@ Common modes:
 - require approval for categories like compute, data resale, or purchases;
 - pause when behavior is unexpected.
 
-Configure approval behavior from your controls in [4mica app](https://app.4mica.io) when available.
+Approval is your application's job. 4Mica does not pause a payment for review: the SDK either signs within the session's `spend` limits or throws `SpendLimitError`, so put the approval step before the call to `client.fetch`.
 
 ## Revocation and emergency stop
 
-Build a fast stop path before production. In an emergency, you should be able to pause agent execution, disable signing, remove allowed sellers, rotate the signer, revoke agent credentials where supported, and withdraw available collateral after checking open obligations.
+Build a fast stop path before production. In an emergency, you should be able to pause agent execution, disable signing, remove allowed sellers, rotate the signer, revoke agent credentials, and request a withdrawal of available collateral after checking open obligations. The withdrawal is finalized after the grace period, so it is not an instant exit.
 
 You should never have to let a misbehaving agent keep spending because the key is hard to isolate.

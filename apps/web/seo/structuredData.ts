@@ -178,7 +178,7 @@ export const solutionSchema = (solution: {
       },
       organizationSchema(),
       breadcrumbSchema([
-        { name: "Solutions", path: "/solution" },
+        { name: "Solution", path: "/solution" },
         { name: solution.label, path: `/solutions/${solution.slug}` },
       ]),
     ],

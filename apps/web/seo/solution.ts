@@ -4,7 +4,7 @@ export const SOLUTION_SEO: PageSeo = {
   path: "/solution",
   title: "x402 Credit and Settlement Infrastructure | 4Mica",
   description:
-    "How 4Mica clears and settles x402 payments: collateral-backed payment credit, instant off-chain authorization, and net stablecoin settlement per clearing cycle.",
+    "How 4Mica clears and settles x402 payments: collateral-backed payment credit, instant off-chain authorization, and net stablecoin settlement per cycle.",
   keywords: [
     "4Mica solution",
     "x402",

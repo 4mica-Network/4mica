@@ -53,7 +53,7 @@ Trust has to come before payment. This is why emerging agent standards treat ide
 
 Two standards are emerging at this layer. ERC-8004 is a draft proposal backed by MetaMask, Google, Coinbase, and the Ethereum Foundation. It establishes a shared on-chain registry for agent credentials: who the agent is, how it has behaved, and what capabilities it claims. Any service can query that registry and make a trust decision before accepting the request. Visa TAP (Trusted Agent Protocol) works at the payment network level. It embeds a verifiable credential in each payment request so merchants can confirm the agent is authorized by a real user rather than a bot or scraper, without querying an external registry.
 
-4Mica's x402 model embeds the credential directly in the payment request: the agent presents a signed certificate carrying its signer, policy, and authorization scope so the service can verify identity and payment capacity in a single step.
+4Mica does not add an identity layer of its own. A payment identifies the payer by its wallet address: the agent signs an EIP-712 payment authorization, and 4Mica core checks that signature and the collateral behind the address before it accepts the payment. The agent's policy and delegation stay with the buyer's application. ERC-8004 appears in 4Mica in one place: a guarantee can require approval from an ERC-8004 validation registry before it becomes payable. See [configurable SLAs](/core-concepts/configurable-slas).
 
 ## Builder guidance
 

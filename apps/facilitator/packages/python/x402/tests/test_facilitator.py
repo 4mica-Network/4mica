@@ -179,15 +179,17 @@ def test_a_narrowed_client_reports_nothing_when_its_facilitator_is_down(monkeypa
 def test_hosted_clients_route_each_network_to_its_facilitator():
     assert FACILITATOR_URLS == {
         "eip155:84532": "https://testnet.payment.4mica.io",
+        "eip155:11155111": "https://testnet.payment.4mica.io",
         "eip155:8453": "https://payment.4mica.io",
     }
-    networks = ["eip155:84532", "eip155:8453", "eip155:1"]
+    networks = ["eip155:84532", "eip155:11155111", "eip155:8453", "eip155:1"]
 
     for clients in (
         hosted_facilitator_clients(networks),
         hosted_facilitator_clients_sync(networks),
     ):
         assert [client._url for client in clients] == [
+            "https://testnet.payment.4mica.io",
             "https://testnet.payment.4mica.io",
             "https://payment.4mica.io",
         ]

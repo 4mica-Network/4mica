@@ -8,6 +8,58 @@ Track product, SDK, protocol, and network changes that affect builders. Changelo
 ## Latest Changes
 
 <Update
+  label="December 2026"
+  description="Base mainnet is the default network, Ethereum Sepolia joins the testnets, and the CLI manages wallets and payments"
+  rss={{
+    title: "December 2026 - Base mainnet by default, two testnets, and a CLI for wallets and payments",
+    description: "The SDKs default to Base mainnet, Ethereum Sepolia runs the current protocol, the Python SDK gains FourMica, and @4mica/cli deposits, pays and settles from a terminal."
+  }}
+>
+  ## Networks
+
+  4Mica is live on **Base** mainnet and on two testnets, **Base Sepolia** and **Ethereum Sepolia**.
+  Ethereum mainnet is coming soon. [Supported networks](/getting-started/supported-networks) has
+  the identifiers and endpoints.
+
+  - **The SDKs default to Base mainnet.** A client that names no network now connects to Base and
+    moves real funds. Before this release the default was Base Sepolia.
+  - **Each network brings its hosted facilitator.** Naming `base` selects
+    `https://payment.4mica.io/`; naming `base-sepolia` or `ethereum-sepolia` selects
+    `https://testnet.payment.4mica.io/`. ERC-20 deposits, withdrawals, and cycle payments are
+    gasless there without further configuration.
+  - **Ethereum Sepolia runs the current protocol.** It is no longer limited to x402 version 1. It was
+    redeployed, so balances there start empty and collateral is Aave's test USDC and USDT, as on
+    Base Sepolia. See [Get test tokens](/getting-started/test-tokens).
+  - **Every SDK request to a facilitator names its network**, so one facilitator can serve several
+    networks without sending a request to the wrong chain.
+
+  ## SDKs
+
+  - **`FourMica` in Python.** `sdk-4mica` has the same short way in as the TypeScript SDK: connect
+    once, then `deposit("5 USDC")`, `fetch`, and `withdraw`. See the [Python SDK](/sdks/python/overview).
+  - **Rust SDK reference.** The [Rust SDK](/sdks/rust/overview) now has its own pages.
+  - **Self-funded transactions are more reliable** behind a load-balanced RPC endpoint, where a
+    deposit sent right after its approval could be refused with `nonce too low` or
+    `exceeds allowance`.
+  - **A revert reports its reason**, such as `reverted: ERC20: transfer amount exceeds allowance`.
+
+  ## CLI
+
+  [`@4mica/cli`](/sdks/cli) now does more than scaffold a project. It creates and imports wallets,
+  deposits and withdraws collateral, pays for a 402-protected URL with `4mica fetch`, pays and
+  claims settlement cycles, and signs in to your 4Mica account with `4mica auth login`. It uses Base Sepolia
+  unless you name another network.
+
+  ## What you need to change
+
+  - **Name the network** in every client you build, in code or with `FOURMICA_NETWORK` (`4MICA_NETWORK` in Rust). Code that
+    relied on the default now runs on mainnet.
+  - **Drop the `@alpha` tag** from install commands. `@4mica/sdk` and `@4mica/x402` 2.x are on
+    `latest`.
+  - **On Ethereum Sepolia**, deposit again and use the Aave test token addresses.
+</Update>
+
+<Update
   label="September 2026"
   description="SDK 2.0 and the tab-free protocol on Base Sepolia"
   rss={{
@@ -17,8 +69,14 @@ Track product, SDK, protocol, and network changes that affect builders. Changelo
 >
   ## SDK 2.0 and the tab-free protocol
 
-  `@4mica/sdk` 2.0.0-alpha, its framework packages, and `@4mica/x402` 2.0.0-alpha ship the protocol that
-  4Mica core runs today. What changes for you:
+  <Note>
+    This entry is history. The December 2026 entry above supersedes its defaults and install
+    commands: the 2.x packages are on `latest`, the SDKs default to Base mainnet, and Ethereum
+    Sepolia runs the current protocol.
+  </Note>
+
+  `@4mica/sdk` 2.0.0-alpha and `@4mica/x402` 2.0.0-alpha shipped the tab-free protocol. What
+  changed:
 
   - **No tab handshake.** A payer signs its guarantee claim straight from the seller's payment
     requirements with a random request id. `openTab`, `extra.tabEndpoint` and `POST /tabs` are gone.
@@ -29,14 +87,15 @@ Track product, SDK, protocol, and network changes that affect builders. Changelo
     sponsored Permit2 approval for tokens without it.
   - **Prices resolve against core.** A `"$0.10"` price advertises the stablecoin core lists for the
     network, and the client accepts it under `@x402/fetch` spend controls.
-  - **Base Sepolia first.** The SDKs now default to Base Sepolia, core at
-    `https://base.sepolia.api.4mica.xyz/` and the facilitator at `https://x402.4mica.xyz/`. Base
-    mainnet stays on the previous protocol version until its upgrade; Ethereum Sepolia is legacy,
-    x402 v1 only.
+  - **Base Sepolia first.** At this release the SDKs defaulted to Base Sepolia, core at
+    `https://base.sepolia.api.4mica.io/` and the facilitator at `https://testnet.payment.4mica.io/`.
+    Base mainnet stayed on the previous protocol version until its upgrade, and Ethereum Sepolia
+    was limited to x402 version 1.
 
-  Migration: install the alpha packages (`pnpm install @4mica/x402@alpha`, `@4mica/sdk@alpha`; `latest` stays on 1.x until Base mainnet upgrades) and remove any tab configuration. Everything else is
-  unchanged for a seller using
-  `paymentMiddlewareFromConfig` or a buyer using `wrapFetchWithPaymentFromConfig`.
+  Migration at the time: install both packages from the `alpha` tag, while `latest` stayed on 1.x,
+  and remove any tab configuration. Everything else was unchanged for a seller using
+  `paymentMiddlewareFromConfig` or a buyer using `wrapFetchWithPaymentFromConfig`. Do not use
+  the `alpha` tag now.
 </Update>
 
 <Update

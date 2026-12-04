@@ -1,14 +1,15 @@
 ---
 title: "List supported tokens"
-description: "List ERC-20 assets enabled by the active Core deployment."
+description: "List the ERC-20 tokens core accepts as collateral on a network."
 ---
 
 `GET /core/tokens`
 
 <Tooltip headline="ERC-20" tip="Ethereum's standard interface for fungible tokens. It defines common functions for balances, transfers, approvals, and allowances so wallets and applications can interact with tokens consistently.">ERC-20</Tooltip> assets use token contract addresses and decimal precision instead of the native ETH balance.
 
-Use the returned token address and decimals when constructing payment
-requirements and signed guarantees.
+No authentication. Use the returned token address and decimals when you build payment requirements and sign payments.
+
+The list holds ERC-20 tokens only. Native ETH is not listed; where a payload needs an asset address for ETH, use the zero address.
 
 ## Responses
 
@@ -17,6 +18,9 @@ requirements and signed guarantees.
 <ResponseField name="tokens[].symbol" type="string" required />
 <ResponseField name="tokens[].address" type="string" required />
 <ResponseField name="tokens[].decimals" type="number" required />
+<ResponseField name="tokens[].domain_separator" type="string">
+  The token's own EIP-712 domain separator, read on-chain. Omitted for a token that does not expose one; such a token cannot be deposited with an EIP-3009 or EIP-2612 signature.
+</ResponseField>
 
 <RequestExample>
 ```bash cURL
@@ -54,14 +58,15 @@ func main() {
   "tokens": [
     {
       "symbol": "USDC",
-      "address": "0x3333333333333333333333333333333333333333",
-      "decimals": 6
+      "address": "0xba50Cd2A20f6DA35D788639E581bca8d0B5d4D5f",
+      "decimals": 6,
+      "domain_separator": "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
     }
   ]
 }
 ```
 ```json 500 Internal Server Error
-{ "error": "Unable to load supported tokens" }
+{ "error": "internal server error" }
 ```
 </ResponseExample>
 
@@ -70,7 +75,6 @@ func main() {
 | Code | Description |
 | --- | --- |
 | `200` | Supported tokens were returned. |
-| `500` | The operator could not load token configuration. |
+| `500` | Core could not read the token list from the chain. |
 
-ETH uses the zero address in signed guarantee fields. See
-[supported networks](/getting-started/supported-networks).
+See [supported networks](/getting-started/supported-networks) for the test tokens each testnet accepts.

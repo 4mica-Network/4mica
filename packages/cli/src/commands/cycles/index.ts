@@ -11,7 +11,8 @@ export default class Cycles extends NetworkCommand {
   static description =
     "Payments are netted per asset and per cycle. When a cycle closes, " +
     "whoever owes pays once with `cycles pay` and whoever is owed collects " +
-    "with `cycles claim`. UNCONFIRMED counts this wallet's payments since " +
+    "with `cycles claim`; `cycles positions` lists the closed cycles this " +
+    "wallet still has to settle. UNCONFIRMED counts this wallet's payments since " +
     "its last checkpoint; core asks for a checkpoint when it reaches the " +
     "limit shown.";
   static flags = { asset };
@@ -19,6 +20,7 @@ export default class Cycles extends NetworkCommand {
     "<%= config.bin %> <%= command.id %>",
     "<%= config.bin %> <%= command.id %> --asset USDC --json",
     "<%= config.bin %> <%= command.id %> checkpoint --asset USDC",
+    "<%= config.bin %> <%= command.id %> positions",
   ];
 
   async run() {

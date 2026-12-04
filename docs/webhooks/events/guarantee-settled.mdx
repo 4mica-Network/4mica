@@ -3,11 +3,21 @@ title: "Guarantee settled"
 description: "Handle the guarantee.settled webhook event."
 ---
 
+<Warning>
+  Webhooks are under construction. You can register an endpoint in the 4Mica
+  dashboard today, but 4Mica does not send deliveries yet and has not published
+  the signature scheme. Do not rely on webhooks in production. We will announce
+  when webhook support is ready.
+</Warning>
+
+This page describes a planned event. It is not in the dashboard's event list
+yet, and its name and payload may change before deliveries start.
+
 `guarantee.settled`
 
-Sent when an accepted guarantee reaches settled state through the clearing
-process. Use it to mark payment obligations complete and reconcile delivery
-records.
+Planned to be sent when core marks a guarantee settled: its settlement cycle
+was netted and committed, and the payer paid its net debit or had none.
+Use it to mark payment obligations complete and reconcile delivery records.
 
 ## Event fields
 
@@ -16,10 +26,15 @@ records.
 <ResponseField name="created_at" type="string" required post={["ISO 8601 datetime"]} />
 <ResponseField name="api_version" type="string" required />
 <ResponseField name="data" type="object" required />
-<ResponseField name="data.guarantee_id" type="string" required />
-<ResponseField name="data.req_id" type="string" required />
-<ResponseField name="data.cycle_id" type="string" required />
-<ResponseField name="data.version" type="number" required post={["1|2"]} />
+<ResponseField name="data.guarantee_id" type="string" required>
+  Core's id for the guarantee, as `guaranteeId` in the SDKs' issued-guarantee listing.
+</ResponseField>
+<ResponseField name="data.req_id" type="string" required>
+  The request id the payer signed, as a decimal string.
+</ResponseField>
+<ResponseField name="data.cycle_id" type="string" required>
+  The settlement cycle, in core's text form `{asset}:{period_start}`.
+</ResponseField>
 <ResponseField name="data.user_address" type="string" required />
 <ResponseField name="data.recipient_address" type="string" required />
 <ResponseField name="data.asset_address" type="string" required />
@@ -27,10 +42,16 @@ records.
   Amount in token base units.
 </ResponseField>
 <ResponseField name="data.network" type="string" required />
-<ResponseField name="data.status" type="string" required post={["SETTLED"]} />
+<ResponseField name="data.status" type="string" required post={["settled"]} />
 <ResponseField name="data.settled_at" type="string" required post={["ISO 8601 datetime"]} />
 
 ## Event examples
+
+<Note>
+  `verifyWebhookSignature` and `verify_webhook_signature` in these samples are
+  placeholders for a function you write. 4Mica has not published the header
+  names or the signing algorithm yet.
+</Note>
 
 <RequestExample dropdown>
 ```json Payload
@@ -41,15 +62,14 @@ records.
   "api_version": "2026-06-01",
   "data": {
     "guarantee_id": "0xGuaranteeId",
-    "req_id": "0x1",
-    "cycle_id": "42",
-    "version": 1,
+    "req_id": "81985529216486895",
+    "cycle_id": "0x3333333333333333333333333333333333333333:1750550400",
     "user_address": "0x1111111111111111111111111111111111111111",
     "recipient_address": "0x2222222222222222222222222222222222222222",
     "asset_address": "0x3333333333333333333333333333333333333333",
     "amount": "100000",
     "network": "eip155:84532",
-    "status": "SETTLED",
+    "status": "settled",
     "settled_at": "2026-06-22T14:59:58.000Z"
   }
 }

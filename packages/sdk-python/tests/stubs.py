@@ -84,8 +84,10 @@ class FakeRpc:
     async def submit_checkpoint(self, signed):
         return self._respond("submit_checkpoint", signed)
 
-    async def list_recipient_payments(self, recipient):
-        return self._respond("recipient_payments", recipient)
+    async def list_recipient_guarantees(
+        self, recipient, cycle_id, limit=None, after=None
+    ):
+        return self._respond("recipient_guarantees", recipient, cycle_id, limit, after)
 
     async def get_user_asset_balance(self, user, asset):
         return self._respond("asset_balance", user, asset)

@@ -30,6 +30,8 @@ pub enum DepositError {
     MalformedSignature(String),
     #[error("unsupported assetTransferMethod {0}")]
     UnsupportedTransferMethod(String),
+    #[error("asset {asset} is not accepted on {networks}")]
+    UnsupportedAsset { asset: Address, networks: String },
     #[error("gas sponsorship is not enabled on this facilitator")]
     NoRelayerConfigured,
     #[error("no relayer is configured for network {0}")]
@@ -131,6 +133,7 @@ impl From<NoRelayer> for DepositError {
         match err {
             NoRelayer::NotConfigured => Self::NoRelayerConfigured,
             NoRelayer::Network(network) => Self::NoRelayer(network),
+            unavailable @ NoRelayer::Unavailable(_) => Self::Chain(unavailable.into()),
         }
     }
 }
@@ -194,7 +197,7 @@ impl DepositError {
 impl Refusal for DepositError {
     fn code(&self) -> ErrorCode {
         match self {
-            Self::InvalidRequest(_) => ErrorCode::InvalidPayload,
+            Self::InvalidRequest(_) | Self::UnsupportedAsset { .. } => ErrorCode::InvalidPayload,
             Self::MalformedSignature(_) | Self::SignatureMismatch { .. } => {
                 ErrorCode::InvalidSignature
             }
@@ -341,12 +344,22 @@ pub(crate) fn classify_core4mica_revert(err: &alloy::contract::Error) -> Option<
     )
 }
 
-/// A revert the node reported without revert data: JSON-RPC error 3 (EIP-1474 "execution error"),
-/// or a message that says so. `None` for anything else — a transport failure, a rate limit, a
+/// A call the EVM answered without revert data: JSON-RPC error 3 (EIP-1474 "execution error"), a
+/// message that says so, or a result that is empty or does not decode — no contract at the address,
+/// or one without the function. `None` for anything else — a transport failure, a rate limit, a
 /// malformed request — which is genuinely "no answer".
 pub(crate) fn revert_without_data(err: &alloy::contract::Error) -> Option<String> {
-    let alloy::contract::Error::TransportError(transport) = err else {
-        return None;
+    let transport = match err {
+        alloy::contract::Error::TransportError(transport) => transport,
+        alloy::contract::Error::ZeroData(function, _) => {
+            return Some(format!(
+                "{function} returned no data: no contract at the address, or it lacks the function"
+            ));
+        }
+        alloy::contract::Error::AbiError(abi) => {
+            return Some(format!("the call's result does not decode: {abi}"));
+        }
+        _ => return None,
     };
     let payload = transport.as_error_resp()?;
     let reverted = payload.code == 3 || payload.message.to_ascii_lowercase().contains("revert");
