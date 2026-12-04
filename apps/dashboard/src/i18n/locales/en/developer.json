@@ -73,6 +73,7 @@
   "developer.cli.authorize.ip": "IP address",
   "developer.cli.authorize.access": "Access",
   "developer.cli.authorize.scope.accountRead": "read account",
+  "developer.cli.authorize.scope.agentsRead": "read agents",
   "developer.cli.authorize.scope.walletsRead": "read wallets",
   "developer.cli.authorize.scope.walletsLink": "link wallets",
   "developer.cli.authorize.scope.walletsUnlink": "remove wallets",

@@ -27,6 +27,7 @@ type Stage =
 
 const SCOPE_KEYS: Record<string, string> = {
   "account:read": "developer.cli.authorize.scope.accountRead",
+  "agents:read": "developer.cli.authorize.scope.agentsRead",
   "wallets:read": "developer.cli.authorize.scope.walletsRead",
   "wallets:link": "developer.cli.authorize.scope.walletsLink",
   "wallets:unlink": "developer.cli.authorize.scope.walletsUnlink",

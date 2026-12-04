@@ -73,6 +73,7 @@
   "developer.cli.authorize.ip": "IP-Adresse",
   "developer.cli.authorize.access": "Zugriff",
   "developer.cli.authorize.scope.accountRead": "Konto lesen",
+  "developer.cli.authorize.scope.agentsRead": "Agents lesen",
   "developer.cli.authorize.scope.walletsRead": "Wallets lesen",
   "developer.cli.authorize.scope.walletsLink": "Wallets verknüpfen",
   "developer.cli.authorize.scope.walletsUnlink": "Wallets entfernen",

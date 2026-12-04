@@ -1,4 +1,5 @@
 import { clearUserCache } from "@auth/user-store";
+import { agentRoutes } from "@routes/agents";
 import { cliRoutes } from "@routes/cli";
 import { developerRoutes } from "@routes/developer";
 import { walletRoutes } from "@routes/wallets";
@@ -129,6 +130,10 @@ vi.mock("@4mica/db", () => {
       findMany: vi.fn(async () => []),
       count: vi.fn(async () => 0),
     },
+    agent: {
+      findMany: vi.fn(async () => []),
+      count: vi.fn(async () => 0),
+    },
     apiKey: { findMany: vi.fn(async () => []) },
     $transaction: vi.fn(async (arg: unknown) =>
       typeof arg === "function"
@@ -218,6 +223,7 @@ describe("cli sign-in", () => {
       { plugin: cliRoutes },
       { plugin: walletRoutes },
       { plugin: developerRoutes },
+      { plugin: agentRoutes },
     ]);
   });
 
@@ -273,7 +279,7 @@ describe("cli sign-in", () => {
       expect(granted.statusCode).toBe(200);
       expect(granted.json()).toMatchObject({
         token_type: "Bearer",
-        scope: "account:read wallets:read wallets:link",
+        scope: "account:read agents:read wallets:read wallets:link",
       });
       const token = granted.json().access_token as string;
       expect(token).toMatch(/^4mica_cli_/);
@@ -411,7 +417,7 @@ describe("cli sign-in", () => {
       expect(shown.json()).toMatchObject({
         userCode: login.user_code,
         clientName: "ada-laptop",
-        scopes: ["account:read", "wallets:read", "wallets:link"],
+        scopes: ["account:read", "agents:read", "wallets:read", "wallets:link"],
       });
       expect(shown.body).not.toContain(login.device_code);
 
@@ -558,6 +564,52 @@ describe("cli sign-in", () => {
       }
     });
 
+    it("lists agents in the environment the CLI asks for", async () => {
+      const token = await signIn();
+      authenticateRequest.mockResolvedValue(signedOut());
+      const { prisma } = await import("@4mica/db");
+
+      const response = await app.inject({
+        method: "GET",
+        url: "/me/agents",
+        headers: { ...asCli(token), "x-environment": "sandbox" },
+      });
+
+      expect(response.statusCode).toBe(200);
+      expect(
+        vi.mocked(prisma.agent.findMany).mock.calls[0][0]?.where,
+      ).toMatchObject({ ownerId: USER_ID, environment: "SANDBOX" });
+    });
+
+    it("cannot read agents without agents:read", async () => {
+      const token = await signIn();
+      authenticateRequest.mockResolvedValue(signedOut());
+      db.sessions[0].scopes = ["account:read", "wallets:read"];
+
+      const response = await app.inject({
+        method: "GET",
+        url: "/me/agents",
+        headers: asCli(token),
+      });
+
+      expect(response.statusCode).toBe(403);
+      expect(response.json().error).toBe("insufficient_scope");
+    });
+
+    it("cannot write agents with a CLI token", async () => {
+      const token = await signIn();
+      authenticateRequest.mockResolvedValue(signedOut());
+
+      const response = await app.inject({
+        method: "POST",
+        url: "/me/agents",
+        headers: asCli(token),
+        payload: { name: "Atlas" },
+      });
+
+      expect(response.statusCode).toBe(401);
+    });
+
     it("cannot unlink a wallet unless the session was given wallets:unlink", async () => {
       const token = await signIn();
       authenticateRequest.mockResolvedValue(signedOut());
@@ -666,7 +718,7 @@ describe("cli sign-in", () => {
       expect(session).toMatchObject({
         kind: "TOKEN",
         name: "GitHub Actions",
-        scopes: ["account:read", "wallets:read"],
+        scopes: ["account:read", "agents:read", "wallets:read"],
       });
       const days =
         (new Date(session.expiresAt).getTime() - Date.now()) / 86_400_000;
