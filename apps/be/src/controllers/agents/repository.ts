@@ -148,7 +148,7 @@ export const takenSlugs = async (scope: OwnerScope): Promise<Set<string>> => {
 
 export const createAgent = async (
   scope: OwnerScope,
-  data: Prisma.AgentUncheckedCreateInput,
+  data: Omit<Prisma.AgentUncheckedCreateInput, "ownerId" | "environment">,
 ): Promise<AgentRow> => {
   const row = await prisma.agent.create({
     data: { ...data, ...scope },

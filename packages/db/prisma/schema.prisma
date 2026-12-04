@@ -50,7 +50,7 @@ enum HttpMethod {
 model Agent {
   id          String           @id @default(uuid(7))
   ownerId     String?          @map("owner_id")
-  environment Environment      @default(PRODUCTION)
+  environment Environment
   slug        String?          @db.VarChar(64)
   name        String
   headline    String?          @db.VarChar(160)
@@ -316,7 +316,7 @@ model OnboardingEmailSend {
 model ApiKey {
   id          String      @id @default(uuid(7))
   ownerId     String      @map("owner_id")
-  environment Environment @default(PRODUCTION)
+  environment Environment
   listingId   String?     @map("listing_id")
   agentId     String?     @map("agent_id")
   name        String      @db.VarChar(120)
@@ -342,7 +342,7 @@ model ApiKey {
 model ApiListing {
   id          String           @id @default(uuid(7))
   ownerId     String           @map("owner_id")
-  environment Environment      @default(PRODUCTION)
+  environment Environment
   slug        String           @db.VarChar(64)
   name        String           @db.VarChar(120)
   summary     String?          @db.VarChar(280)
@@ -417,7 +417,7 @@ enum PaymentStatus {
 model Payment {
   id          String      @id @default(uuid(7))
   ownerId     String      @map("owner_id")
-  environment Environment @default(PRODUCTION)
+  environment Environment
 
   listingId String? @map("listing_id")
   agentId   String? @map("agent_id")
@@ -514,7 +514,7 @@ enum CustomerIdentitySource {
 model Customer {
   id            String         @id @default(uuid(7))
   ownerId       String         @map("owner_id")
-  environment   Environment    @default(PRODUCTION)
+  environment   Environment
   name          String         @db.VarChar(120)
   email         String?        @db.VarChar(320)
   type          CustomerType   @default(ORGANIZATION)
@@ -554,7 +554,7 @@ model Customer {
 model CustomerCoupon {
   id          String      @id @default(uuid(7))
   ownerId     String      @map("owner_id")
-  environment Environment @default(PRODUCTION)
+  environment Environment
   customerId  String      @map("customer_id")
 
   code  String             @db.VarChar(64)
@@ -599,7 +599,7 @@ model CustomerPaymentIdentity {
   id          String      @id @default(uuid(7))
   customerId  String      @map("customer_id")
   ownerId     String      @map("owner_id")
-  environment Environment @default(PRODUCTION)
+  environment Environment
 
   type    CustomerIdentityType
   network PaymentNetwork?
@@ -628,7 +628,7 @@ model CustomerPaymentIdentity {
 model Webhook {
   id                 String        @id @default(uuid(7))
   ownerId            String        @map("owner_id")
-  environment        Environment   @default(PRODUCTION)
+  environment        Environment
   url                String        @db.VarChar(2048)
   description        String?       @db.VarChar(255)
   events             String[]
@@ -781,7 +781,7 @@ model BannerInteraction {
 model Wallet {
   id          String         @id @default(uuid(7))
   ownerId     String         @map("owner_id")
-  environment Environment    @default(PRODUCTION)
+  environment Environment
   label       String         @db.VarChar(120)
   description String?        @db.VarChar(280)
   address     String         @db.VarChar(42)
