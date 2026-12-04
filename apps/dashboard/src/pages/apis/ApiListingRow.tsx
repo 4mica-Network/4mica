@@ -77,6 +77,17 @@ export function ApiListingRow({
             {t(VISIBILITY_LABEL_KEYS[listing.visibility])}
           </Tag>
 
+          {listing.activeTunnels?.[0] && (
+            <Tag
+              size="sm"
+              variant="warning"
+              title={listing.activeTunnels[0].url}
+              data-testid={`api-listing-tunnel-${listing.id}`}
+            >
+              {t("environment.tunnelActive")}
+            </Tag>
+          )}
+
           {price && (
             <Tag size="sm" variant="neutral">
               {t("apiListing.row.perCall", { price })}

@@ -1,6 +1,11 @@
 import { type Prisma, prisma } from "@4mica/db";
 import { SLUG_MAX_LENGTH } from "@4mica/rules";
 import type { OwnerScope } from "@controllers/shared";
+import {
+  ACTIVE_TUNNELS,
+  type ActiveTunnel,
+  activeTunnelsOf,
+} from "@controllers/tunnels/repository";
 import { amountText, optionalAmountText } from "@utils/amount";
 import type { ListAgentsQuery } from "./schema";
 
@@ -29,19 +34,25 @@ export const AGENT_SELECT = {
   publishedAt: true,
   createdAt: true,
   updatedAt: true,
+  tunnels: ACTIVE_TUNNELS,
 } satisfies Prisma.AgentSelect;
 
 type RawAgent = Prisma.AgentGetPayload<{ select: typeof AGENT_SELECT }>;
 
-export type AgentRow = Omit<RawAgent, "creditLimit" | "priceAmount"> & {
+export type AgentRow = Omit<
+  RawAgent,
+  "creditLimit" | "priceAmount" | "tunnels"
+> & {
   creditLimit: string;
   priceAmount: string | null;
+  activeTunnels: ActiveTunnel[];
 };
 
-const toRow = (row: RawAgent): AgentRow => ({
+const toRow = ({ tunnels, ...row }: RawAgent): AgentRow => ({
   ...row,
   creditLimit: amountText(row.creditLimit),
   priceAmount: optionalAmountText(row.priceAmount),
+  activeTunnels: activeTunnelsOf(tunnels),
 });
 
 const escapeLike = (value: string): string =>

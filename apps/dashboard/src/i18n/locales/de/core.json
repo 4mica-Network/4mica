@@ -53,6 +53,7 @@
   "environment.production": "Produktion",
   "environment.sandboxBar": "Sandbox: Testdaten in Testnetzen. Nichts hier ist öffentlich oder bewegt echtes Geld.",
   "environment.productionBar": "Live-Agents, APIs und echte Zahlungen.",
+  "environment.tunnelActive": "Tunnel",
   "offline.startup": "Sie sind offline. Das Dashboard öffnet sich, sobald Ihre Verbindung wiederhergestellt ist.",
   "http.offline": "Sie sind offline. Stellen Sie die Verbindung wieder her und versuchen Sie es erneut.",
   "http.checkConnection": "Prüfen Sie Ihre Verbindung und versuchen Sie es erneut.",

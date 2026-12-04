@@ -881,6 +881,34 @@ describe("agent routes", () => {
       await instance.close();
     });
 
+    it("shows the tunnel a sandbox agent is served through", async () => {
+      const expiresAt = new Date("2026-12-05T00:00:00.000Z");
+      agent.findFirst.mockResolvedValue(
+        storedAgent({
+          tunnels: [
+            { tunnelUrl: "https://t1.ngrok.app", field: "ENDPOINT", expiresAt },
+          ],
+        }),
+      );
+      const instance = await app();
+
+      const res = await instance.inject({
+        method: "GET",
+        url: `/me/agents/${AGENT_ID}`,
+        headers: SANDBOX,
+      });
+
+      expect(res.json().activeTunnels).toEqual([
+        {
+          url: "https://t1.ngrok.app",
+          field: "ENDPOINT",
+          expiresAt: expiresAt.toISOString(),
+        },
+      ]);
+      expect(res.json()).not.toHaveProperty("tunnels");
+      await instance.close();
+    });
+
     it("never publishes a sandbox agent", async () => {
       const instance = await app();
 

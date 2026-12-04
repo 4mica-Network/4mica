@@ -85,6 +85,17 @@ export function AgentRow({
             {t(VISIBILITY_LABEL_KEYS[agent.visibility])}
           </Tag>
 
+          {agent.activeTunnels?.[0] && (
+            <Tag
+              size="sm"
+              variant="warning"
+              title={agent.activeTunnels[0].url}
+              data-testid={`agent-tunnel-${agent.id}`}
+            >
+              {t("environment.tunnelActive")}
+            </Tag>
+          )}
+
           <Tag size="sm" variant="neutral">
             {PAYMENT_NETWORKS[agent.network].label}
           </Tag>

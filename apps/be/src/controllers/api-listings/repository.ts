@@ -1,6 +1,11 @@
 import { type Prisma, prisma } from "@4mica/db";
 import { SLUG_MAX_LENGTH } from "@4mica/rules";
 import type { OwnerScope } from "@controllers/shared";
+import {
+  ACTIVE_TUNNELS,
+  type ActiveTunnel,
+  activeTunnelsOf,
+} from "@controllers/tunnels/repository";
 import { optionalAmountText } from "@utils/amount";
 import type { ListApiListingsQuery } from "./schema";
 
@@ -27,19 +32,22 @@ export const API_LISTING_SELECT = {
   x402Endpoint: true,
   createdAt: true,
   updatedAt: true,
+  tunnels: ACTIVE_TUNNELS,
 } satisfies Prisma.ApiListingSelect;
 
 type RawApiListing = Prisma.ApiListingGetPayload<{
   select: typeof API_LISTING_SELECT;
 }>;
 
-export type ApiListingRow = Omit<RawApiListing, "priceAmount"> & {
+export type ApiListingRow = Omit<RawApiListing, "priceAmount" | "tunnels"> & {
   priceAmount: string | null;
+  activeTunnels: ActiveTunnel[];
 };
 
-const toRow = (row: RawApiListing): ApiListingRow => ({
+const toRow = ({ tunnels, ...row }: RawApiListing): ApiListingRow => ({
   ...row,
   priceAmount: optionalAmountText(row.priceAmount),
+  activeTunnels: activeTunnelsOf(tunnels),
 });
 
 const escapeLike = (value: string): string =>

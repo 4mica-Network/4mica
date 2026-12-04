@@ -322,6 +322,13 @@ export const apiListingResponseSchema = {
     x402Endpoint: nullStr,
     createdAt: date,
     updatedAt: date,
+    activeTunnels: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: { url: str, field: str, expiresAt: date },
+      },
+    },
   },
 } as const;
 
@@ -367,6 +374,13 @@ export const agentResponseSchema = {
     publishedAt: nullDate,
     createdAt: date,
     updatedAt: date,
+    activeTunnels: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: { url: str, field: str, expiresAt: date },
+      },
+    },
   },
 } as const;
 

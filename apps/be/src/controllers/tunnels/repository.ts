@@ -7,6 +7,27 @@ import {
 
 export type TargetKind = "agent" | "listing";
 
+export const ACTIVE_TUNNELS = {
+  where: { status: "ACTIVE" },
+  select: { tunnelUrl: true, field: true, expiresAt: true },
+  orderBy: { createdAt: "asc" },
+} as const;
+
+export interface ActiveTunnel {
+  url: string;
+  field: TunnelField;
+  expiresAt: Date;
+}
+
+export const activeTunnelsOf = (
+  tunnels: { tunnelUrl: string; field: TunnelField; expiresAt: Date }[] = [],
+): ActiveTunnel[] =>
+  tunnels.map(({ tunnelUrl, field, expiresAt }) => ({
+    url: tunnelUrl,
+    field,
+    expiresAt,
+  }));
+
 export const LIVE_STATUSES: TunnelStatus[] = ["PENDING", "ACTIVE", "CLOSING"];
 
 export type CloseReason =

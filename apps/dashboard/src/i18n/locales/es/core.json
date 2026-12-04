@@ -54,6 +54,7 @@
   "environment.production": "Producción",
   "environment.sandboxBar": "Sandbox: datos de prueba en redes de prueba. Nada aquí es público ni mueve dinero real.",
   "environment.productionBar": "Agentes, API y pagos reales en producción.",
+  "environment.tunnelActive": "Túnel",
   "offline.startup": "Está sin conexión. El panel se abrirá en cuanto se restablezca la conexión.",
   "http.offline": "Está sin conexión. Vuelva a conectarse e inténtelo de nuevo.",
   "http.checkConnection": "Compruebe su conexión e inténtelo de nuevo.",
