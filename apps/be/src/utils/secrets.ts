@@ -4,8 +4,13 @@ import {
   randomInt,
   timingSafeEqual,
 } from "node:crypto";
+import type { EnvironmentKind } from "@4mica/db";
 
 const API_KEY_PREFIX = "4mica_sk";
+const API_KEY_ENVIRONMENT: Readonly<Record<EnvironmentKind, string>> = {
+  SANDBOX: `${API_KEY_PREFIX}_test`,
+  PRODUCTION: `${API_KEY_PREFIX}_live`,
+};
 const WEBHOOK_SECRET_PREFIX = "whsec";
 const EMAIL_VERIFICATION_PREFIX = "4mica_ev";
 const CLI_TOKEN_NAMESPACE = "4mica_cli";
@@ -45,7 +50,10 @@ const generate = (namespace: string): GeneratedSecret => {
   };
 };
 
-export const generateApiKey = (): GeneratedSecret => generate(API_KEY_PREFIX);
+export const generateApiKey = (
+  environment?: EnvironmentKind,
+): GeneratedSecret =>
+  generate(environment ? API_KEY_ENVIRONMENT[environment] : API_KEY_PREFIX);
 
 export const generateWebhookSecret = (): GeneratedSecret =>
   generate(WEBHOOK_SECRET_PREFIX);
@@ -55,6 +63,11 @@ export const generateEmailVerificationToken = (): GeneratedSecret =>
 
 export const generateWalletNonce = (): string =>
   randomBytes(32).toString("base64url");
+
+const INVITATION_PREFIX = "4mica_inv";
+
+export const generateInvitationToken = (): GeneratedSecret =>
+  generate(INVITATION_PREFIX);
 
 export const generateCliToken = (): GeneratedSecret =>
   generate(CLI_TOKEN_NAMESPACE);
@@ -82,3 +95,10 @@ export const normalizeUserCode = (value: string): string | null => {
 
 export const formatUserCode = (code: string): string =>
   `${code.slice(0, 4)}-${code.slice(4)}`;
+
+const SCIM_TOKEN_NAMESPACE = "4mica_scim";
+
+export const SCIM_TOKEN_PREFIX = `${SCIM_TOKEN_NAMESPACE}_`;
+
+export const generateScimToken = (): GeneratedSecret =>
+  generate(SCIM_TOKEN_NAMESPACE);

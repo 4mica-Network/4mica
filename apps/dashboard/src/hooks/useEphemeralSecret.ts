@@ -4,18 +4,20 @@ import { useCallback, useEffect, useState } from "react";
 
 export const EPHEMERAL_SECRET_TTL_MS = 60_000;
 
-interface Held {
-  secret: RevealedSecret;
+interface Held<T> {
+  secret: T;
   shown: boolean;
 }
 
-export function useEphemeralSecret(ttlMs = EPHEMERAL_SECRET_TTL_MS) {
+export function useEphemeralSecret<T = RevealedSecret>(
+  ttlMs = EPHEMERAL_SECRET_TTL_MS,
+) {
   const { isSignedIn } = useAuth();
-  const [held, setHeld] = useState<Held | null>(null);
+  const [held, setHeld] = useState<Held<T> | null>(null);
 
   const clear = useCallback(() => setHeld(null), []);
   const reveal = useCallback(
-    (secret: RevealedSecret) => setHeld({ secret, shown: !document.hidden }),
+    (secret: T) => setHeld({ secret, shown: !document.hidden }),
     [],
   );
 

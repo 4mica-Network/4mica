@@ -62,7 +62,7 @@ function ReportRow({
           {report.status === "OPEN" && (
             <Button
               disabled={isPending}
-              intent="outline"
+              intent="invert"
               onClick={() => act("ACKNOWLEDGED")}
               size="sm"
             >
@@ -70,6 +70,7 @@ function ReportRow({
             </Button>
           )}
           <Button
+            intent="invert"
             disabled={isPending}
             onClick={() => act("RESOLVED")}
             size="sm"

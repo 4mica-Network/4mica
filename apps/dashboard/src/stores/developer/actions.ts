@@ -2,6 +2,7 @@ import type { PendingMeta } from "@stores/utils";
 import actionTypes from "./actionTypes";
 import type {
   ApiKey,
+  ApiKeyScope,
   CliSession,
   NewCliToken,
   RevealSecret,
@@ -39,7 +40,12 @@ export const fetchDeveloperFailed = (message: string) => ({
 });
 
 export const createApiKey = (
-  payload: { name: string },
+  payload: {
+    name: string;
+    scopes?: ApiKeyScope[];
+    expiresAt?: string;
+    ipAllowlist?: string[];
+  },
   onReveal?: RevealSecret,
 ) => ({
   type: actionTypes.CREATE_API_KEY_REQUESTED,
@@ -54,7 +60,11 @@ export const createApiKeySucceeded = (apiKey: ApiKey, meta: PendingMeta) => ({
   meta,
 });
 
-export const renameApiKey = (payload: { id: string; name: string }) => ({
+export const renameApiKey = (payload: {
+  id: string;
+  name?: string;
+  ipAllowlist?: string[];
+}) => ({
   type: actionTypes.RENAME_API_KEY_REQUESTED,
   payload,
   meta: { pendingKey: developerPendingKeys.apiKey(payload.id) },
@@ -75,6 +85,25 @@ export const revokeApiKey = (payload: { id: string }) => ({
 export const revokeApiKeySucceeded = (apiKey: ApiKey, meta: PendingMeta) => ({
   type: actionTypes.REVOKE_API_KEY_SUCCEEDED,
   payload: apiKey,
+  meta,
+});
+
+export const rotateApiKey = (
+  payload: { id: string; expireOldInHours: number },
+  onReveal?: RevealSecret,
+) => ({
+  type: actionTypes.ROTATE_API_KEY_REQUESTED,
+  payload,
+  meta: { pendingKey: developerPendingKeys.apiKey(payload.id) },
+  onReveal,
+});
+
+export const rotateApiKeySucceeded = (
+  payload: { id: string; expireOldInHours: number; apiKey: ApiKey; at: string },
+  meta: PendingMeta,
+) => ({
+  type: actionTypes.ROTATE_API_KEY_SUCCEEDED,
+  payload,
   meta,
 });
 

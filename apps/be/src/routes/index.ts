@@ -1,17 +1,30 @@
 import type { FastifyPluginCallback } from "fastify";
 import { agentRoutes } from "./agents";
 import { apiListingRoutes } from "./api-listings";
+import { auditStreamRoutes } from "./audit-streams";
 import { balanceRoutes } from "./balances";
 import { bannerRoutes } from "./banners";
 import { cliRoutes } from "./cli";
 import { complianceRoutes } from "./compliance";
+import { complianceReportRoutes } from "./compliance-report";
 import { configRoutes } from "./config";
 import { customerRoutes } from "./customers";
 import { developerRoutes } from "./developer";
+import { domainRoutes } from "./domains";
+import { financeAlertRoutes } from "./finance-alerts";
+import { governanceRoutes } from "./governance";
 import { healthRoutes } from "./health";
 import { meRoutes } from "./me";
+import { organizationRoutes } from "./organizations";
 import { paymentRoutes } from "./payments";
 import { resourceKeyRoutes } from "./resource-keys";
+import { roleRoutes } from "./roles";
+import { SCIM_PREFIX, scimRoutes } from "./scim";
+import { scimGroupRoutes } from "./scim-groups";
+import { scimTokenRoutes } from "./scim-tokens";
+import { securityRoutes } from "./security";
+import { spendingPolicyRoutes } from "./spending-policies";
+import { ssoRoutes } from "./sso";
 import { supportRoutes } from "./support";
 import { trustRoutes } from "./trust";
 import { unsubscribeRoutes } from "./unsubscribe";
@@ -26,6 +39,7 @@ export interface RouteRegistration {
 export const routes: RouteRegistration[] = [
   { plugin: healthRoutes },
   { plugin: meRoutes },
+  { plugin: organizationRoutes },
   { plugin: verificationRoutes },
   { plugin: developerRoutes },
   { plugin: bannerRoutes },
@@ -36,27 +50,52 @@ export const routes: RouteRegistration[] = [
   { plugin: paymentRoutes },
   { plugin: balanceRoutes },
   { plugin: customerRoutes },
+  { plugin: financeAlertRoutes },
+  { plugin: governanceRoutes },
+  { plugin: spendingPolicyRoutes },
   { plugin: trustRoutes },
   { plugin: resourceKeyRoutes },
   { plugin: complianceRoutes },
   { plugin: configRoutes },
   { plugin: supportRoutes },
   { plugin: cliRoutes },
+  { plugin: roleRoutes },
+  { plugin: complianceReportRoutes },
+  { plugin: auditStreamRoutes },
+  { plugin: domainRoutes },
+  { plugin: ssoRoutes },
+  { plugin: securityRoutes },
+  { plugin: scimTokenRoutes },
+  { plugin: scimGroupRoutes },
+  { plugin: scimRoutes, prefix: SCIM_PREFIX },
 ];
 
 export {
   agentRoutes,
   apiListingRoutes,
+  auditStreamRoutes,
   balanceRoutes,
   bannerRoutes,
   cliRoutes,
+  complianceReportRoutes,
   complianceRoutes,
   customerRoutes,
   developerRoutes,
+  domainRoutes,
+  financeAlertRoutes,
+  governanceRoutes,
   healthRoutes,
   meRoutes,
+  organizationRoutes,
   paymentRoutes,
   resourceKeyRoutes,
+  roleRoutes,
+  scimGroupRoutes,
+  scimRoutes,
+  scimTokenRoutes,
+  securityRoutes,
+  spendingPolicyRoutes,
+  ssoRoutes,
   supportRoutes,
   trustRoutes,
   unsubscribeRoutes,

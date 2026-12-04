@@ -15,7 +15,7 @@
   "overview.empty.description": "Veröffentlichen Sie eine API und erhalten Sie Ihre erste Zahlung – die Checkliste in der Ecke führt Sie durch die Schritte. Einnahmen und Trends erscheinen hier, sobald Geld fließt.",
   "overview.kpi.available": "Verfügbare Sicherheiten",
   "overview.kpi.locked": "Gesperrt",
-  "overview.kpi.lockedHint": "Sichert von Ihnen ausgestellte Garantien ab, bis der Zyklus abgerechnet ist",
+  "overview.kpi.lockedHint": "Sichert Ihre offenen Garantien",
   "overview.kpi.earned": "Gesamteinnahmen",
   "overview.kpi.spent": "Gesamtausgaben",
   "overview.kpi.acrossWallets_one": "aus {{count}} Wallet",
@@ -53,5 +53,12 @@
   "overview.leaders.sort.amount": "Volumen",
   "overview.leaders.sort.settledCount": "Zahlungen",
   "overview.leaders.listingsEmpty": "Keine API hat in diesem Zeitraum eine abgerechnete Zahlung erhalten.",
-  "overview.leaders.agentsEmpty": "Kein Agent hat in diesem Zeitraum etwas bezahlt."
+  "overview.leaders.agentsEmpty": "Kein Agent hat in diesem Zeitraum etwas bezahlt.",
+  "overview.setup.title": "Richten Sie Ihre Organisation ein",
+  "overview.setup.progress": "{{done}} von {{total}} erledigt",
+  "overview.setup.dismiss": "Ausblenden",
+  "overview.setup.statusDone": "Erledigt",
+  "overview.setup.statusTodo": "Noch offen",
+  "overview.setup.invite.title": "Laden Sie Ihr Team ein",
+  "overview.setup.invite.hint": "Fügen Sie Ihre Kolleginnen und Kollegen hinzu und wählen Sie ihre Rollen."
 }

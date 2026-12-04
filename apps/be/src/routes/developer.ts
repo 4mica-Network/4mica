@@ -7,6 +7,7 @@ import {
   listWebhookEventsHandler,
   listWebhooksHandler,
   revokeApiKeyHandler,
+  rotateApiKeyHandler,
   rotateWebhookSecretHandler,
   updateApiKeyHandler,
   updateWebhookHandler,
@@ -86,6 +87,7 @@ export const developerRoutes: FastifyPluginCallback = (app, _opts, done) => {
         response: {
           ...limitedResponses,
           201: createdApiKeyResponseSchema,
+          409: errorResponseSchema,
           400: errorResponseSchema,
           401: errorResponseSchema,
         },
@@ -100,7 +102,8 @@ export const developerRoutes: FastifyPluginCallback = (app, _opts, done) => {
       ...base,
       schema: {
         tags: ["developer"],
-        summary: "Rename an API key",
+        summary:
+          "Rename an API key or change the addresses it may be used from",
         security: [{ bearerAuth: [] }],
         params: idParamSchema,
         response: {
@@ -133,6 +136,34 @@ export const developerRoutes: FastifyPluginCallback = (app, _opts, done) => {
       },
     },
     revokeApiKeyHandler,
+  );
+
+  app.post(
+    "/me/api-keys/:id/rotate",
+    {
+      ...strict,
+      schema: {
+        tags: ["developer"],
+        summary:
+          "Issue a new secret for an API key, keeping the old one for a grace period",
+        security: [{ bearerAuth: [] }],
+        params: idParamSchema,
+        body: {
+          type: "object",
+          properties: {
+            expireOldInHours: { type: "integer", minimum: 0, maximum: 168 },
+          },
+        },
+        response: {
+          ...limitedResponses,
+          201: createdApiKeyResponseSchema,
+          400: errorResponseSchema,
+          401: errorResponseSchema,
+          404: errorResponseSchema,
+        },
+      },
+    },
+    rotateApiKeyHandler,
   );
 
   app.delete(

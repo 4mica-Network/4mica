@@ -34,11 +34,17 @@ import {
   renameApiKeySucceeded,
   revokeApiKeySucceeded,
   revokeCliSessionSucceeded,
+  rotateApiKeySucceeded,
   rotateWebhookSecretSucceeded,
   updateWebhookSucceeded,
 } from "./actions";
 import actionTypes from "./actionTypes";
-import type { NewCliToken, RevealSecret, WebhookStatus } from "./type";
+import type {
+  ApiKeyScope,
+  NewCliToken,
+  RevealSecret,
+  WebhookStatus,
+} from "./type";
 
 const t = (key: string, defaultValue: string) => i18n.t(key, { defaultValue });
 
@@ -78,7 +84,12 @@ export function* fetchDeveloper(): Generator {
 
 export function* createApiKey(action: {
   type: string;
-  payload: { name: string };
+  payload: {
+    name: string;
+    scopes?: ApiKeyScope[];
+    expiresAt?: string;
+    ipAllowlist?: string[];
+  };
   meta: PendingMeta;
   onReveal?: RevealSecret;
 }): Generator {
@@ -107,16 +118,56 @@ export function* createApiKey(action: {
 
 export function* renameApiKey(action: {
   type: string;
-  payload: { id: string; name: string };
+  payload: { id: string; name?: string; ipAllowlist?: string[] };
   meta: PendingMeta;
 }): Generator {
   try {
-    const key = (yield call(() =>
-      api.renameApiKey(action.payload.id, action.payload.name),
-    )) as Awaited<ReturnType<typeof api.renameApiKey>>;
+    const { id, ...data } = action.payload;
+    const key = (yield call(() => api.updateApiKey(id, data))) as Awaited<
+      ReturnType<typeof api.updateApiKey>
+    >;
     yield put(renameApiKeySucceeded(key, action.meta));
   } catch (error) {
     yield* fail(error, "Couldn't rename the API key.", action.meta);
+  }
+}
+
+export function* rotateApiKey(action: {
+  type: string;
+  payload: { id: string; expireOldInHours: number };
+  meta: PendingMeta;
+  onReveal?: RevealSecret;
+}): Generator {
+  try {
+    const { id, expireOldInHours } = action.payload;
+    const created = (yield call(() =>
+      api.rotateApiKey(id, expireOldInHours),
+    )) as Awaited<ReturnType<typeof api.rotateApiKey>>;
+    yield put(
+      rotateApiKeySucceeded(
+        {
+          id,
+          expireOldInHours,
+          apiKey: created.apiKey,
+          at: new Date().toISOString(),
+        },
+        action.meta,
+      ),
+    );
+    action.onReveal?.({
+      kind: "apiKey",
+      id: created.apiKey.id,
+      plaintext: created.plaintext,
+    });
+    notifySuccess({
+      title: t("store.developer.keyRotated", "API key rotated"),
+      content: t(
+        "store.developer.keyCreatedBody",
+        "Copy it now — it will not be shown again.",
+      ),
+    });
+  } catch (error) {
+    yield* fail(error, "Couldn't rotate the API key.", action.meta);
   }
 }
 
@@ -336,6 +387,7 @@ export default [
   takeEvery(actionTypes.CREATE_API_KEY_REQUESTED, createApiKey),
   takeEvery(actionTypes.RENAME_API_KEY_REQUESTED, renameApiKey),
   takeEvery(actionTypes.REVOKE_API_KEY_REQUESTED, revokeApiKey),
+  takeEvery(actionTypes.ROTATE_API_KEY_REQUESTED, rotateApiKey),
   takeEvery(actionTypes.DELETE_API_KEY_REQUESTED, deleteApiKey),
   takeEvery(actionTypes.CREATE_WEBHOOK_REQUESTED, createWebhook),
   takeEvery(actionTypes.UPDATE_WEBHOOK_REQUESTED, updateWebhook),

@@ -1,10 +1,12 @@
 import { HttpClient, type HttpRequestConfig } from "@4mica/http";
 import { CANCEL } from "redux-saga";
+import { accessErrorOf, reportAccessError } from "@/lib/accessErrors";
+import { withReauth } from "@/lib/reauth";
 import { LOCAL_API_URL, requireTrustedApiUrl } from "./apiUrl";
 
 export { setAuthTokenProvider, setUnauthorizedHandler } from "@4mica/http";
 
-const API_URL = import.meta.env.PROD
+export const API_URL = import.meta.env.PROD
   ? requireTrustedApiUrl(import.meta.env.VITE_API_URL)
   : import.meta.env.VITE_API_URL?.trim() || LOCAL_API_URL;
 
@@ -36,8 +38,14 @@ class SagaAwareHttpClient extends HttpClient {
       });
     }
 
+    const send = () =>
+      super.request<TResponse, TData>({ ...config, signal: controller.signal });
+
     return withCancel(
-      super.request<TResponse, TData>({ ...config, signal: controller.signal }),
+      withReauth(send).catch((error: unknown) => {
+        reportAccessError(accessErrorOf(error));
+        throw error;
+      }),
       () => controller.abort(),
     );
   }

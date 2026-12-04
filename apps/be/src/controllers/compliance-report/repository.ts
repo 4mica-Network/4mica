@@ -1,0 +1,107 @@
+import { prisma } from "@4mica/db";
+import { findSecuritySettings } from "@controllers/security/repository";
+
+export const complianceSnapshot = async (orgId: string, now: Date) => {
+  const [
+    organization,
+    memberships,
+    customRoles,
+    apiKeys,
+    cliSessions,
+    scimTokens,
+    ssoConnections,
+    policies,
+    governance,
+    streams,
+    security,
+  ] = await Promise.all([
+    prisma.organization.findUnique({
+      where: { id: orgId },
+      select: { id: true, name: true, handle: true, personal: true },
+    }),
+    prisma.membership.findMany({
+      where: { organizationId: orgId },
+      select: {
+        role: true,
+        suspendedAt: true,
+        customRole: { select: { id: true, name: true, deletedAt: true } },
+        user: { select: { id: true, clerkUserId: true } },
+      },
+    }),
+    prisma.customRole.findMany({
+      where: { organizationId: orgId, deletedAt: null },
+      orderBy: { name: "asc" },
+      select: {
+        id: true,
+        name: true,
+        permissions: true,
+        _count: { select: { memberships: true } },
+      },
+    }),
+    prisma.apiKey.findMany({
+      where: {
+        organizationId: orgId,
+        revokedAt: null,
+        OR: [{ expiresAt: null }, { expiresAt: { gt: now } }],
+      },
+      orderBy: { createdAt: "asc" },
+      select: {
+        id: true,
+        name: true,
+        scopes: true,
+        createdAt: true,
+        lastUsedAt: true,
+        expiresAt: true,
+        ipAllowlist: true,
+        environment: { select: { kind: true } },
+      },
+    }),
+    prisma.cliSession.count({
+      where: {
+        organizationId: orgId,
+        revokedAt: null,
+        expiresAt: { gt: now },
+      },
+    }),
+    prisma.scimToken.count({
+      where: { organizationId: orgId, revokedAt: null },
+    }),
+    prisma.ssoConnection.findMany({
+      where: { organizationId: orgId },
+      select: {
+        clerkConnectionId: true,
+        active: true,
+        enforced: true,
+      },
+    }),
+    prisma.spendingPolicy.findMany({
+      where: { organizationId: orgId, deletedAt: null },
+      select: { enabled: true },
+    }),
+    prisma.governanceSettings.findUnique({
+      where: { organizationId: orgId },
+      select: { auditRetentionDays: true },
+    }),
+    prisma.auditStream.findMany({
+      where: { organizationId: orgId, deletedAt: null },
+      select: { status: true },
+    }),
+    findSecuritySettings(orgId),
+  ]);
+
+  return {
+    organization,
+    memberships,
+    customRoles,
+    apiKeys,
+    cliSessions,
+    scimTokens,
+    ssoConnections,
+    policies,
+    governance,
+    streams,
+    security,
+  };
+};
+
+export type ComplianceSnapshot = Awaited<ReturnType<typeof complianceSnapshot>>;

@@ -41,7 +41,7 @@
   "customer.row.moreIdentities_other": "+{{count}} identités",
   "customer.row.moreIdentities_many": "+{{count}} identités",
   "customer.empty.title": "Aucun client",
-  "customer.empty.description": "Ajoutez un client et associez le portefeuille depuis lequel il paie pour voir tout ce que cette adresse a déjà dépensé chez vous.",
+  "customer.empty.description": "Ajoutez un client et son portefeuille pour voir ses dépenses.",
   "customer.empty.filteredTitle": "Aucun client ne correspond à ces filtres",
   "customer.empty.filteredDescription": "Essayez un autre terme de recherche ou effacez les filtres pour voir tous les clients.",
   "customer.errorState.title": "Impossible de charger vos clients",
@@ -190,7 +190,6 @@
   "customer.policy.discountPercent": "Remise en pourcentage",
   "customer.policy.discountFixed": "Remise fixe",
   "customer.policy.minPayment": "Paiement minimum",
-  "customer.policy.approvalThreshold": "Approbation requise au-delà de",
   "customer.policy.usageTitle": "Allocation utilisée",
   "customer.policy.usageCount": "{{used}} sur {{quota}}",
   "customer.policy.usageRemaining": "{{remaining}} restant(s)",
@@ -271,5 +270,11 @@
   "customer.remove.confirmTitle": "Retirer ce client ?",
   "customer.remove.confirmDescription": "Vous serez redirigé vers la liste des clients.",
   "customer.remove.confirm": "Retirer",
-  "customer.credit.promotionalNegative": "Le crédit promotionnel ne peut pas être négatif. Utilisez un ajustement pour reprendre du crédit."
+  "customer.credit.promotionalNegative": "Le crédit promotionnel ne peut pas être négatif. Utilisez un ajustement pour reprendre du crédit.",
+  "customer.limits.token": "Jeton",
+  "customer.limits.tokenHint": "Les limites ne comptent que les dépenses dans ce jeton.",
+  "customer.limits.chooseToken": "Choisir un jeton",
+  "customer.limits.tokenRequired": "Choisissez le jeton de ces limites.",
+  "customer.limits.allTokens": "Tous les jetons (ancien)",
+  "customer.limits.allTokensHint": "Ces limites additionnent tous les jetons. Choisissez un jeton pour les rendre précises."
 }

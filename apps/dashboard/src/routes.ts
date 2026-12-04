@@ -44,6 +44,9 @@ const ComplianceSettings = lazyPage("pages/compliance", () =>
 const CustomerDetail = lazyPage("pages/customer-detail", () =>
   import("@/pages/customer-detail").then((page) => page.CustomerDetail),
 );
+const AuditLogSettings = lazyPage("pages/audit-log", () =>
+  import("@/pages/audit-log").then((page) => page.AuditLogSettings),
+);
 const Customers = lazyPage("pages/customers", () =>
   import("@/pages/customers").then((page) => page.Customers),
 );
@@ -53,11 +56,26 @@ const DeveloperSettings = lazyPage("pages/developer", () =>
 const Disputes = lazyPage("pages/disputes", () =>
   import("@/pages/disputes").then((page) => page.Disputes),
 );
+const SpendingPolicies = lazyPage("pages/spending-policies", () =>
+  import("@/pages/spending-policies").then((page) => page.SpendingPolicies),
+);
+const PolicyDetail = lazyPage("pages/policy-detail", () =>
+  import("@/pages/policy-detail").then((page) => page.PolicyDetail),
+);
+const FinanceAlerts = lazyPage("pages/finance-alerts", () =>
+  import("@/pages/finance-alerts").then((page) => page.FinanceAlerts),
+);
+const GovernanceSettings = lazyPage("pages/governance", () =>
+  import("@/pages/governance").then((page) => page.GovernanceSettings),
+);
 const Help = lazyPage("pages/help", () =>
   import("@/pages/help").then((page) => page.Help),
 );
 const HelpRequestDetail = lazyPage("pages/help-request", () =>
   import("@/pages/help-request").then((page) => page.HelpRequestDetail),
+);
+export const InvitationPage = lazyPage("pages/invitation", () =>
+  import("@/pages/invitation").then((page) => page.InvitationPage),
 );
 const NotificationSettings = lazyPage("pages/notification", () =>
   import("@/pages/notification").then((page) => page.NotificationSettings),
@@ -76,6 +94,26 @@ const ProfileSettings = lazyPage("pages/profile", () =>
 );
 const TeamSettings = lazyPage("pages/team", () =>
   import("@/pages/team").then((page) => page.TeamSettings),
+);
+const RolesSettings = lazyPage("pages/roles", () =>
+  import("@/pages/roles").then((page) => page.RolesSettings),
+);
+const SecuritySettingsPage = lazyPage("pages/security", () =>
+  import("@/pages/security").then((page) => page.SecuritySettingsPage),
+);
+const DomainsSsoSettings = lazyPage("pages/security", () =>
+  import("@/pages/security").then((page) => page.DomainsSsoSettings),
+);
+const ScimSettings = lazyPage("pages/scim", () =>
+  import("@/pages/scim").then((page) => page.ScimSettings),
+);
+const AuditStreamsSettings = lazyPage("pages/audit-streams", () =>
+  import("@/pages/audit-streams").then((page) => page.AuditStreamsSettings),
+);
+const SecurityCheckupSettings = lazyPage("pages/security-checkup", () =>
+  import("@/pages/security-checkup").then(
+    (page) => page.SecurityCheckupSettings,
+  ),
 );
 const Wallet = lazyPage("pages/wallet", () =>
   import("@/pages/wallet").then((page) => page.Wallet),
@@ -103,12 +141,21 @@ export const APP_PAGES: RouteMeta[] = [
   { path: "agents/:id/advanced", component: AgentAdvanced },
   { path: "apis", component: Apis },
   { path: "apis/:id", component: ApiDetail },
+  {
+    path: "finance",
+    component: () =>
+      createElement(Navigate, { to: "/finance/policies", replace: true }),
+  },
+  { path: "finance/policies", component: SpendingPolicies },
+  { path: "finance/policies/:id", component: PolicyDetail },
+  { path: "finance/alerts", component: FinanceAlerts },
   { path: "help", component: Help },
   { path: "help/requests/:id", component: HelpRequestDetail },
 ];
 
 export const STANDALONE_PAGES: RouteMeta[] = [
   { path: "cli/authorize", component: CliAuthorize },
+  { path: "invitations/:token", component: InvitationPage },
 ];
 
 export interface SettingsRouteMeta {
@@ -121,10 +168,18 @@ export const SETTINGS_PAGES: SettingsRouteMeta[] = [
   { path: "general", component: AccountSettings },
   { path: "business", component: BusinessSettings },
   { path: "team", component: TeamSettings },
+  { path: "roles", component: RolesSettings },
   { path: "notifications", component: NotificationSettings },
   { path: "plans", component: PlansSettings },
   { path: "compliance", component: ComplianceSettings },
   { path: "developer", component: DeveloperSettings },
+  { path: "governance", component: GovernanceSettings },
+  { path: "audit-log", component: AuditLogSettings },
+  { path: "audit-streams", component: AuditStreamsSettings },
+  { path: "security", component: SecuritySettingsPage },
+  { path: "sso", component: DomainsSsoSettings },
+  { path: "scim", component: ScimSettings },
+  { path: "security-checkup", component: SecurityCheckupSettings },
 ];
 
 export const pageAt = (to: string): ComponentType | undefined => {
