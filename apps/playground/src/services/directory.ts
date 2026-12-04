@@ -9,6 +9,7 @@ import {
 import { AGENT_PUBLIC_SELECT, toPublicAgent } from "./agents";
 import { API_LISTING_PUBLIC_SELECT, toPublicApiListing } from "./api-listings";
 import { prisma } from "./db";
+import { PUBLIC_ENVIRONMENT } from "./environment";
 import { PAYABLE_AGENT, PAYABLE_LISTING } from "./payable";
 import { PROFILE_SELECT } from "./profile";
 import { toPublicProfile } from "./profile-rules";
@@ -32,6 +33,7 @@ export const listDirectory = cache(async (): Promise<DirectoryEntry[]> => {
   const [listings, agents] = await Promise.all([
     prisma.apiListing.findMany({
       where: {
+        ...PUBLIC_ENVIRONMENT,
         deletedAt: null,
         visibility: "PUBLIC",
         owner: RENDERABLE_OWNER,
@@ -47,6 +49,7 @@ export const listDirectory = cache(async (): Promise<DirectoryEntry[]> => {
     }),
     prisma.agent.findMany({
       where: {
+        ...PUBLIC_ENVIRONMENT,
         deletedAt: null,
         visibility: "PUBLIC",
         owner: RENDERABLE_OWNER,
