@@ -78,7 +78,7 @@ describe("a refusal for lack of permission", () => {
     });
 
     expect(error.suggestions?.[0]).toContain(
-      "4mica auth login --web --scopes account:read,wallets:read,wallets:link,wallets:unlink",
+      "4mica auth login --web --scopes account:read,agents:read,wallets:read,wallets:link,wallets:unlink",
     );
   });
 });

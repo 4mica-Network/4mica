@@ -8,6 +8,7 @@ exports[`account > shows the account and its linked wallets > json shape: accoun
     "name": "string",
     "username": "string",
   },
+  "environment": "string",
   "wallets": [
     {
       "address": "string",

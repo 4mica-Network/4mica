@@ -12,10 +12,12 @@ import {
   request,
   requireScopes,
   whoAmI,
+  withEnvironment,
 } from "../../core/platform.js";
 import { walletAddress, walletKey } from "../../core/session.js";
 import { walletsDir } from "../../core/wallets.js";
 import { failure } from "../../errors.js";
+import { env } from "../../flags.js";
 import { NetworkCommand } from "../../network-command.js";
 import { fields } from "../../ui/output.js";
 
@@ -36,6 +38,7 @@ export default class WalletsLink extends NetworkCommand {
     "Needs `4mica auth login` first. The wallet is the one `4mica whoami` " +
     "shows, on the network in use.";
   static flags = {
+    env,
     label: Flags.string({
       helpValue: "<text>",
       summary: "what the dashboard calls it; the wallet's name by default",
@@ -49,7 +52,11 @@ export default class WalletsLink extends NetworkCommand {
   async run() {
     const { flags } = await this.parse(WalletsLink);
     const settings = await this.settings(flags);
-    const { platform, token } = await this.accountSession(settings);
+    const environment = await this.environment(flags.env);
+    const session = await this.accountSession(settings);
+    const platform = withEnvironment(session.platform, environment.value);
+    const { token } = session;
+    this.note(`environment: ${environment.value}`);
     const address = await walletAddress(settings);
     const network = platformNetwork(settings);
 

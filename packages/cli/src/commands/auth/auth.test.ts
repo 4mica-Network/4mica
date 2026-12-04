@@ -693,7 +693,7 @@ describe("wallets unlink", () => {
 
     expect(error).toMatchObject({ code: "INSUFFICIENT_SCOPE" });
     expect(error?.suggestions?.[0]).toContain(
-      "--scopes account:read,wallets:read,wallets:link,wallets:unlink",
+      "--scopes account:read,agents:read,wallets:read,wallets:link,wallets:unlink",
     );
     expect(platform.requests.map((r) => r.url)).toEqual(["/v1/cli/session"]);
   });

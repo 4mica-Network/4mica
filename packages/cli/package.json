@@ -73,6 +73,12 @@
       },
       "auth": {
         "description": "sign the cli in to and out of your 4mica account"
+      },
+      "env": {
+        "description": "choose between the sandbox and production environments"
+      },
+      "agent": {
+        "description": "see the agents on your 4mica account"
       }
     },
     "plugins": [

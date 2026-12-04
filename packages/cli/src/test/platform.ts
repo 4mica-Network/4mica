@@ -13,6 +13,8 @@ export interface MockPlatform extends MockServer {
   scope?: string;
   bearers: string[];
   wallets: { id: string; label: string; address: string; network: string }[];
+  environments: (string | undefined)[];
+  agents: Record<string, Record<string, unknown>[]>;
   challenge?: string;
   clientName?: string;
 }
@@ -65,12 +67,15 @@ export async function mockPlatform(): Promise<MockPlatform> {
     kinds: new Map(),
     sessionScopes: [
       "account:read",
+      "agents:read",
       "wallets:read",
       "wallets:link",
       "wallets:unlink",
     ],
     bearers: [],
     wallets: [],
+    environments: [],
+    agents: { sandbox: [], production: [] },
   } as unknown as MockPlatform;
   let issued = "";
 
@@ -86,6 +91,8 @@ export async function mockPlatform(): Promise<MockPlatform> {
     const body = raw ? (JSON.parse(raw) as Record<string, string>) : {};
     const bearer = req.headers.authorization?.replace(/^Bearer /, "");
     if (bearer) state.bearers.push(bearer);
+    const environment = req.headers["x-environment"] as string | undefined;
+    state.environments.push(environment);
 
     if (route === "POST /v1/cli/device/code") {
       state.clientName = body.client_name;
@@ -174,6 +181,22 @@ export async function mockPlatform(): Promise<MockPlatform> {
         total: matching.length,
         page,
         limit,
+      });
+    }
+    if (route === "GET /me/agents") {
+      if (!state.sessionScopes.includes("agents:read")) {
+        return send(res, 403, {
+          error: "insufficient_scope",
+          message:
+            "This CLI session is not allowed to do that (needs agents:read).",
+        });
+      }
+      const items = state.agents[environment ?? "production"] ?? [];
+      return send(res, 200, {
+        items,
+        total: items.length,
+        page: 1,
+        limit: 100,
       });
     }
     if (route === "POST /me/wallets/siwe-nonce") {

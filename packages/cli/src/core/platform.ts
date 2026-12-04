@@ -6,6 +6,7 @@ import {
   type Storage,
   storedOrigins,
 } from "./credentials.js";
+import type { Environment } from "./environment.js";
 import { API_URL } from "./links.js";
 import { type Resolved, readEnv, requireApiUrl } from "./settings.js";
 
@@ -14,6 +15,7 @@ export const TOKEN_PREFIX = "4mica_cli_";
 export interface Platform {
   apiUrl: Resolved;
   origin: string;
+  environment?: Environment;
 }
 
 type Env = Record<string, string | undefined>;
@@ -26,6 +28,11 @@ export function resolvePlatform(env: Env = process.env): Platform {
   requireApiUrl(apiUrl);
   return { apiUrl, origin: new URL(apiUrl.value).origin };
 }
+
+export const withEnvironment = (
+  platform: Platform,
+  environment: Environment,
+): Platform => ({ ...platform, environment });
 
 export interface Session {
   platform: Platform;
@@ -162,6 +169,9 @@ export async function request(
         ? {}
         : { "content-type": "application/json" }),
       ...(options.token ? { authorization: `Bearer ${options.token}` } : {}),
+      ...(platform.environment
+        ? { "x-environment": platform.environment }
+        : {}),
     },
     body: options.body === undefined ? undefined : JSON.stringify(options.body),
     redirect: "error",
@@ -269,6 +279,7 @@ export interface WhoAmI {
 
 export const DEFAULT_SCOPES = [
   "account:read",
+  "agents:read",
   "wallets:read",
   "wallets:link",
 ] as const;
@@ -279,6 +290,7 @@ const SCOPE_NEEDS: Record<string, string[]> = {
 
 const ALL_SCOPES = [
   "account:read",
+  "agents:read",
   "wallets:read",
   "wallets:link",
   "wallets:unlink",
