@@ -95,14 +95,16 @@ print(requests.get(url, headers={"Authorization": f"Bearer {os.environ['ACCESS_T
 | Code | Description |
 | --- | --- |
 | `200` | The action and its proof. |
-| `400` | The participant's role does not match the action, the participant has no net position, or a parameter is malformed. |
+| `400` | The participant's role does not match the action, the participant has no net position, or a parameter is malformed. A missing or unknown `action` is answered by the request parser with a plain-text body rather than JSON. |
 | `401` | The bearer token is missing or invalid, lacks `payment:read`, or may not read this participant's payment action. |
 | `404` | The cycle or the participant's position in it does not exist. |
 | `500` | Core could not build the action. |
 
 ## Proof only
 
-`GET /core/cycles/{cycle_id}/participants/{participant}/clearing-proof` returns the position and proof without choosing a call. It takes no query parameter and is served to the participant, or to the `admin` or `facilitator` role.
+`GET /core/cycles/{cycle_id}/participants/{participant}/clearing-proof` returns the position and proof without choosing a call. It takes no query parameter. The token needs the scope `payment:read`, and the proof is served only to the participant, or to the `admin` or `facilitator` role; anyone else gets `401`.
+
+It answers `400` with `{ "error": "flat participants do not have a clearing proof" }` for a participant whose debits and credits cancel, and `400` for a malformed address or a cycle that has no clearing batch yet. It answers `404` when the cycle does not exist or the participant has no position in it.
 
 ```json
 {

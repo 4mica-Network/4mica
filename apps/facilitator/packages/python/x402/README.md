@@ -36,6 +36,7 @@ routes = {
 
 middleware = fastapi_payment_middleware_from_config(routes)
 
+
 @app.middleware("http")
 async def x402_mw(request, call_next):
     return await middleware(request, call_next)

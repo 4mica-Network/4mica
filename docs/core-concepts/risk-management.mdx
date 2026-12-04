@@ -118,9 +118,9 @@ Read [deposits and withdrawals](./deposits-and-withdrawals).
 
 ## Asset and yield risk
 
-A stablecoin can depeg, be frozen by its issuer, or lose liquidity. Stablecoin
-collateral is supplied to Aave v3 through the `Treasury`'s strategy, which adds
-Aave's contract, market, and governance risk.
+A stablecoin can depeg, be frozen by its issuer, or lose liquidity. In a pool
+with a yield strategy, such as USDC on Base, stablecoin collateral is supplied
+to Aave v3, which adds Aave's contract, market, and governance risk.
 
 <Warning>
 Yield does not make collateral safer, and more yield is not more payment
@@ -151,7 +151,10 @@ cover a cycle's claims, the `ClearingHouse` marks a shortfall and creditors
 claim pro rata. For the buyer a default is a failure: it means payment
 automation did not run. Buyers should pay net debits as soon as a
 cycle is payable; the SDK's `settle()` does this and the hosted facilitator
-pays the gas. Sellers should claim net credits.
+pays the gas. Sellers should claim net credits before finality if they want
+them in their wallet; core pays a credit still unclaimed at finality into the
+seller's `Treasury` collateral, which then needs a withdrawal and its grace
+period.
 
 Read [netting cycles](./bilateral-netting-cycles) and
 [settlements](./settlements).

@@ -95,6 +95,8 @@ console.log(await client.balance("USDC"));
 
 A deposit fails before anything is signed when the wallet does not hold the tokens, so a wrong token address shows up here and not later.
 
+Deposited test tokens leave the `Treasury` only through a withdrawal and its grace period. On Ethereum Sepolia that is the `Treasury` default of 22 days, so mint more instead of waiting on a withdrawal to reuse tokens.
+
 ## Mainnet
 
 There is no faucet on Base mainnet. Collateral there is real: deposit tokens you hold, and check which ones core accepts with [`GET /core/tokens`](/api-reference/operator/tokens). See [supported networks](/getting-started/supported-networks).

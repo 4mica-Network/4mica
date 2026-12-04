@@ -11,6 +11,7 @@ from fourmica_sdk.models import (
     ClearingParticipantRole,
     ClearingPosition,
     PayerGuaranteesPage,
+    RecipientGuaranteesPage,
 )
 from fourmica_sdk.rpc import RpcProxy
 
@@ -129,6 +130,54 @@ def test_the_last_page_has_no_cursor_and_a_bad_page_is_refused():
     assert last.next_cursor is None
     with pytest.raises(InvalidParamsError, match="invalid guarantee list"):
         PayerGuaranteesPage.from_rpc({**PAGE, "payer": "nobody"})
+
+
+RECIPIENT_PAGE = {
+    "cycleId": CYCLE,
+    "cycleIdText": f"{USDC.lower()}:1700000000",
+    "assetAddress": USDC.lower(),
+    "recipient": SELLER.lower(),
+    "guarantees": [
+        {
+            "guaranteeId": "g-1",
+            "payer": USER.lower(),
+            "reqId": "7",
+            "amount": "100",
+            "timestamp": 1_700_000_100,
+            "status": "DEFAULT_REMUNERATED",
+        },
+        {
+            "guarantee_id": "g-2",
+            "payer": SELLER.lower(),
+            "req_id": "0x07",
+            "amount": 5,
+            "timestamp": 1_700_000_200,
+            "status": "SOMETHING_NEWER",
+        },
+    ],
+    "nextCursor": "g-2",
+}
+
+
+def test_reads_a_page_of_guarantees_issued_to_a_recipient():
+    page = RecipientGuaranteesPage.from_rpc(RECIPIENT_PAGE)
+    assert (page.recipient, page.cycle_id, page.asset_address) == (SELLER, CYCLE, USDC)
+    assert page.next_cursor == "g-2"
+    assert [(g.payer, g.req_id, g.amount, g.status) for g in page.guarantees] == [
+        (USER, 7, 100, "DEFAULT_REMUNERATED"),
+        (SELLER, 7, 5, "SOMETHING_NEWER"),
+    ]
+    assert not hasattr(page.guarantees[0], "recipient")
+
+
+def test_the_last_recipient_page_has_no_cursor_and_a_bad_page_is_refused():
+    last = RecipientGuaranteesPage.from_rpc({**RECIPIENT_PAGE, "nextCursor": None})
+    assert last.next_cursor is None
+    with pytest.raises(InvalidParamsError, match="invalid guarantee list"):
+        RecipientGuaranteesPage.from_rpc({**RECIPIENT_PAGE, "recipient": "nobody"})
+    bad_item = {**RECIPIENT_PAGE["guarantees"][0], "payer": "nobody"}
+    with pytest.raises(InvalidParamsError, match="invalid guarantee list"):
+        RecipientGuaranteesPage.from_rpc({**RECIPIENT_PAGE, "guarantees": [bad_item]})
 
 
 async def test_lists_positions_from_core():

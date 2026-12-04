@@ -45,7 +45,7 @@ PAY
   cycles       show the open settlement cycle for each asset
 
 SELL
-  payments     list payments guaranteed to this wallet
+  payments     list the guarantees this wallet was paid with in a cycle
   guarantees   check guarantee receipts
 
 NETWORK
@@ -389,13 +389,16 @@ owes pays once and whoever is owed collects once.
 4mica cycles                                   # the open cycle for each asset
 4mica cycles checkpoint --asset USDC --dry-run # what it would sign
 4mica cycles checkpoint --asset USDC
+4mica cycles positions                         # closed cycles to pay or claim
 4mica cycles pay 0x8335…2913:1767225600 --dry-run   # what this wallet owes
 4mica cycles pay 0x8335…2913:1767225600
 4mica cycles claim 0x8335…2913:1767225600
 ```
 
-A cycle is named as `4mica cycles` prints it: the asset's address and the
-cycle's start, `0x…:1767225600`.
+A cycle is named as `4mica cycles positions` prints it: the asset's address
+and the cycle's start, `0x…:1767225600`. `cycles pay` and `cycles claim` take
+only that text id; `cycles checkpoint --cycle` and `payments --cycle` also
+take the 32-byte on-chain id a `CHECKPOINT_REQUIRED` refusal names.
 
 `cycles checkpoint` signs a confirmation of the payments made so far; core
 asks for one (`CHECKPOINT_REQUIRED`) after enough payments. It moves no
@@ -406,8 +409,8 @@ shows it and signs nothing.
 ## Selling
 
 ```bash
-4mica payments                           # payments guaranteed to this wallet
-4mica payments --state finalized --limit 20
+4mica payments --asset USDC             # what this wallet was paid in the open cycle
+4mica payments --cycle 0x8335…2913:1767225600 --limit 20 --json
 4mica guarantees verify receipt.json     # was this receipt signed by 4mica?
 ```
 
@@ -619,8 +622,8 @@ a name that starts with a digit, which is why it is not `4MICA_`.
 - `wallets link` proves an ordinary key (an EOA). A smart contract wallet
   cannot be linked from the cli.
 - One pending withdrawal per asset.
-- `payments` cannot name the asset of each payment: core's list does not
-  say.
+- `payments` lists one cycle at a time, a page at a time: pass the
+  `nextCursor` it prints back with `--after` for the next page.
 - `fetch --dry-run` sends the request (see [Paying](#paying)).
 - Supported on macOS, Linux and Windows, on Node 22 and later.
 - There are no man pages: `4mica help <command>` and the

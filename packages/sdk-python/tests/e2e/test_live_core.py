@@ -59,11 +59,28 @@ async def test_public_params_advertise_current_protocol(payer):
         assert address.startswith("0x")
 
 
-async def test_recipient_payment_listing_is_served(recipient):
-    received = await recipient.payment.list_received()
-    assert isinstance(received, list)
-    for payment in received:
-        assert payment.recipient_address.lower() == recipient.signer_address.lower()
+async def test_a_recipient_lists_the_guarantee_it_was_issued(payer, recipient):
+    await ensure_collateral(payer, None, COLLATERAL)
+    request = await signed_payment(payer, recipient)
+    await recipient.payment.issue_guarantee(request)
+
+    found = []
+    after = None
+    while True:
+        page = await recipient.payment.list_received(
+            request.payload.cycle_id, limit=500, after=after
+        )
+        assert page.recipient.lower() == recipient.signer_address.lower()
+        found += [
+            g
+            for g in page.guarantees
+            if g.payer.lower() == payer.signer_address.lower()
+            and g.req_id == request.payload.req_id
+        ]
+        if page.next_cursor is None:
+            break
+        after = page.next_cursor
+    assert [g.amount for g in found] == [request.payload.amount]
 
 
 async def test_two_guarantees_share_the_open_cycle(payer, recipient):

@@ -76,7 +76,7 @@ const guarantee = await client.payment.verifyGuarantee(receipt);
 - `signRequest(payload)` — sign the payload as the payer, returning a `PaymentRequest`.
 - `issueGuarantee(request)` — redeem a signed request for core's `GuaranteeReceipt`.
 - `verifyGuarantee(receipt)` — check the receipt was signed by the guarantee signer core publishes, and return the `Guarantee` it attests.
-- `listReceived()` — payments guaranteed to the signer as a recipient.
+- `listReceived(cycleId, page?)` — the guarantees issued to the signer, as a recipient, in one cycle, a page at a time: payer, request id, amount and status. `cycleId` is the cycle's on-chain `bytes32` id; `(await client.payment.activeCycle(asset)).cycleId` is the open one.
 - `listIssued(cycleId, page?)` — the guarantees the signer issued in one cycle, a page at a time. `cycleId` is the cycle's on-chain `bytes32` id.
 - `checkpointActiveCycle(asset?)` / `checkpointCycle(asset, cycleId)` — sign and submit a checkpoint (see [Checkpoints](#checkpoints)).
 
@@ -144,7 +144,7 @@ await client.settlement.claim(cycleId).creditor(creditorAddress).send();
 const action = await client.settlement.pay(cycleId).action();
 ```
 
-To see what a cycle's debit is made of, `client.payment.listIssued(position.cycleId)` lists the guarantees the wallet issued in it: recipient, request id, amount and status. It takes the cycle's on-chain `bytes32` id (`cycleId` on a position), not the text id that `pay` and `claim` take. It returns one page; pass its `nextCursor` back as `after` for the next.
+To see what a cycle's debit is made of, `client.payment.listIssued(position.cycleId)` lists the guarantees the wallet issued in it: recipient, request id, amount and status. `listReceived(position.cycleId)` lists a credit's side the same way, with the payer in place of the recipient. It takes the cycle's on-chain `bytes32` id (`cycleId` on a position), not the text id that `pay` and `claim` take. It returns one page; pass its `nextCursor` back as `after` for the next.
 
 ```ts
 let page = await client.payment.listIssued(position.cycleId);

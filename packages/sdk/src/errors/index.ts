@@ -593,6 +593,118 @@ export class AuthorizationCycleMismatchError extends ContractError {
 }
 
 /**
+ * The cycle holds less than its credits add up to, so no credit can be
+ * claimed yet: claims wait for every debtor to pay or be settled from
+ * collateral, or for the cycle to be marked short and paid pro rata.
+ */
+export class CycleUnderfundedError extends ContractError {
+  readonly available: bigint;
+  readonly required: bigint;
+
+  constructor(available: bigint, required: bigint) {
+    super(
+      `the cycle is funded with ${available} of the ${required} its credits need; claims open once it is fully funded`,
+    );
+    this.available = available;
+    this.required = required;
+  }
+}
+
+/** This claim would take the cycle's claimed credit past what was committed. */
+export class ClaimedCreditExceedsCommittedError extends ContractError {
+  readonly attempted: bigint;
+  readonly total: bigint;
+
+  constructor(attempted: bigint, total: bigint) {
+    super(
+      `claimed credit would reach ${attempted}, past the ${total} committed for the cycle`,
+    );
+    this.attempted = attempted;
+    this.total = total;
+  }
+}
+
+/** This payment would take the cycle's resolved debit past what was committed. */
+export class ResolvedDebitExceedsCommittedError extends ContractError {
+  readonly attempted: bigint;
+  readonly total: bigint;
+
+  constructor(attempted: bigint, total: bigint) {
+    super(
+      `resolved debit would reach ${attempted}, past the ${total} committed for the cycle`,
+    );
+    this.attempted = attempted;
+    this.total = total;
+  }
+}
+
+/** The Treasury paid out less than the claim when it converted pool shares. */
+export class ClaimConversionShortfallError extends ContractError {
+  readonly requested: bigint;
+  readonly got: bigint;
+
+  constructor(requested: bigint, got: bigint) {
+    super(`the claim of ${requested} paid out only ${got}`);
+    this.requested = requested;
+    this.got = got;
+  }
+}
+
+/** A native-asset cycle cannot be paid by signature; the debtor sends it. */
+export class NativeAssetUnsupportedError extends ContractError {}
+
+/** The signature on a gasless authorization is not the user's. */
+export class InvalidSignatureError extends ContractError {}
+
+/** The Treasury holds less of an asset than it accounts for. */
+export class ReconciliationLossError extends ContractError {
+  readonly asset: string;
+  readonly tracked: bigint;
+  readonly observed: bigint;
+
+  constructor(asset: string, tracked: bigint, observed: bigint) {
+    super(
+      `the treasury holds ${observed} of ${asset} and accounts for ${tracked}`,
+    );
+    this.asset = asset;
+    this.tracked = tracked;
+    this.observed = observed;
+  }
+}
+
+/** The Treasury holds less of the native asset than it accounts for. */
+export class EthReconciliationLossError extends ContractError {
+  readonly tracked: bigint;
+  readonly observed: bigint;
+
+  constructor(tracked: bigint, observed: bigint) {
+    super(
+      `the treasury holds ${observed} of the native asset and accounts for ${tracked}`,
+    );
+    this.tracked = tracked;
+    this.observed = observed;
+  }
+}
+
+/** A withdrawal or seizure would take more pool shares than the user holds. */
+export class UserShareUnderflowError extends ContractError {
+  readonly asset: string;
+  readonly user: string;
+  readonly deduction: bigint;
+  readonly balance: bigint;
+
+  constructor(asset: string, user: string, deduction: bigint, balance: bigint) {
+    super(
+      `${user} holds ${balance} shares of ${asset}; this takes ${deduction}`,
+    );
+    this.asset = asset;
+    this.user = user;
+    this.deduction = deduction;
+    this.balance = balance;
+  }
+}
+
+/**
  * A self-funded token pull needs an ERC-20 allowance that is not in place.
  * Grant it with the matching `approve()` terminal and retry.
  */

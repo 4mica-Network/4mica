@@ -85,29 +85,34 @@ export async function pendingWithdrawals(
   session: NetworkSession,
 ): Promise<PendingWithdrawal[]> {
   const gateway = await session.client.ctx.gateway();
-  const [positions, grace] = await Promise.all([
-    gateway.getUserAssets(),
-    gateway.withdrawalGracePeriod(),
-  ]);
-  const pending: PendingWithdrawal[] = [];
-  for (const position of positions) {
-    if (position.withdrawalRequestAmount === 0n) continue;
-    // A delisted asset is still reported, in base units.
-    const listed = await session.tryToken(position.asset);
-    const asset = listed
-      ? assetRef(listed)
-      : { symbol: position.asset, address: position.asset, decimals: 0 };
-    const requestedSecs = Number(position.withdrawalRequestTimestamp);
-    const readyAt = new Date((requestedSecs + Number(grace)) * 1000);
-    pending.push({
-      asset,
-      amount: formatUnits(position.withdrawalRequestAmount, asset.decimals),
-      amountRaw: position.withdrawalRequestAmount,
-      requestedAt: new Date(requestedSecs * 1000),
-      readyAt,
-      ready: readyAt.getTime() <= Date.now(),
-      network: session.caip2,
-    });
-  }
-  return pending;
+  const positions = await gateway.getUserAssets();
+  const pending = await Promise.all(
+    positions
+      .filter((position) => position.withdrawalRequestAmount !== 0n)
+      .map(async (position): Promise<PendingWithdrawal | undefined> => {
+        // The Treasury finalizes against the grace period stored with the
+        // request, not the current one, which may have changed since.
+        const request = await gateway.withdrawalRequest(position.asset);
+        if (request.timestamp === 0n) return undefined;
+        // A delisted asset is still reported, in base units.
+        const listed = await session.tryToken(position.asset);
+        const asset = listed
+          ? assetRef(listed)
+          : { symbol: position.asset, address: position.asset, decimals: 0 };
+        const requestedSecs = Number(request.timestamp);
+        const readyAt = new Date(
+          (requestedSecs + Number(request.gracePeriod)) * 1000,
+        );
+        return {
+          asset,
+          amount: formatUnits(request.amount, asset.decimals),
+          amountRaw: request.amount,
+          requestedAt: new Date(requestedSecs * 1000),
+          readyAt,
+          ready: readyAt.getTime() <= Date.now(),
+          network: session.caip2,
+        };
+      }),
+  );
+  return pending.filter((w) => w !== undefined);
 }

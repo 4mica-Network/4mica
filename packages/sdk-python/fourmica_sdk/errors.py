@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from typing import Any
 
 
@@ -223,10 +223,26 @@ class TimestampNotPastCutoffError(CoreRefusalError):
 
 
 class ContractError(FourMicaError):
-    pass
+    """An on-chain call failed. When it reverted with a custom error the SDK's
+    ABIs declare, ``error_name`` is that error and ``error_args`` its decoded
+    arguments, keyed by the parameter names the contract declares."""
+
+    def __init__(
+        self,
+        message: str = "",
+        *,
+        error_name: str | None = None,
+        error_args: Mapping[str, Any] | None = None,
+    ) -> None:
+        super().__init__(message)
+        self.error_name = error_name
+        self.error_args: dict[str, Any] = dict(error_args or {})
 
 
 class UnknownRevertError(ContractError):
+    """A custom error in none of the SDK's ABIs, such as one raised by a
+    strategy or token the Treasury called."""
+
     def __init__(self, selector: str, data: str | None = None) -> None:
         super().__init__(f"unknown revert (selector 0x{selector})")
         self.selector = selector
@@ -241,12 +257,17 @@ class RevertedOnChainError(ContractError):
         self.tx_hash = tx_hash
 
 
+# Reverts named after the Treasury and ClearingHouse custom errors a user-facing
+# call (deposit, withdrawal, settlement, and their signed variants) can raise.
+# Their arguments are in ``error_args``.
+
+
 class AmountZeroError(ContractError):
     pass
 
 
 class InsufficientAvailableError(ContractError):
-    pass
+    """More than the collateral not already locked or requested."""
 
 
 class NoWithdrawalRequestedError(ContractError):
@@ -254,7 +275,7 @@ class NoWithdrawalRequestedError(ContractError):
 
 
 class GracePeriodNotElapsedError(ContractError):
-    pass
+    """The request's own grace period, fixed when it was made, has not passed."""
 
 
 class TransferFailedError(ContractError):
@@ -262,9 +283,9 @@ class TransferFailedError(ContractError):
 
 
 class UnsupportedAssetError(ContractError):
-    def __init__(self, asset: str) -> None:
-        super().__init__(f"unsupported asset: {asset}")
-        self.asset = asset
+    @property
+    def asset(self) -> str:
+        return str(self.error_args.get("asset", ""))
 
 
 class InsufficientLiquidityError(ContractError):
@@ -285,7 +306,7 @@ class StablecoinDepositsDisabledError(ContractError):
 
 
 class PausedError(ContractError):
-    pass
+    """OpenZeppelin's ``EnforcedPause``."""
 
 
 class ValueMismatchError(ContractError):
@@ -294,6 +315,99 @@ class ValueMismatchError(ContractError):
 
 class ZeroCollateralCreditError(ContractError):
     """The deposit was too small to mint any pool shares."""
+
+
+class InvalidSignatureError(ContractError):
+    """A signed authorization was not signed by the user it names."""
+
+
+class UserShareUnderflowError(ContractError):
+    pass
+
+
+class EscrowUnderflowError(ContractError):
+    """The ClearingHouse's Treasury escrow holds less than the payout."""
+
+
+class ReconciliationLossError(ContractError):
+    """The pool holds fewer assets than the Treasury tracks."""
+
+
+class EthReconciliationLossError(ContractError):
+    """The Treasury holds less ETH than it tracks."""
+
+
+class AuthorizationExpiredError(ContractError):
+    pass
+
+
+class AuthorizationNotYetValidError(ContractError):
+    pass
+
+
+class AuthorizationAlreadyUsedError(ContractError):
+    """The authorization's nonce was already spent."""
+
+
+class CycleNotFoundError(ContractError):
+    pass
+
+
+class InvalidCycleStatusError(ContractError):
+    """``status`` is the ClearingHouse ``CycleStatus`` ordinal: 0 Committed,
+    1 PaymentWindowOpen, 2 Finalized, 3 Defaulted, 4 Shortfall."""
+
+
+class InvalidProofError(ContractError):
+    """The amount and proof do not match the cycle's committed Merkle root."""
+
+
+class ExactPaymentRequiredError(ContractError):
+    pass
+
+
+class AlreadyPaidError(ContractError):
+    pass
+
+
+class AlreadyClaimedError(ContractError):
+    pass
+
+
+class PaymentWindowElapsedError(ContractError):
+    pass
+
+
+class PaymentFinalityPendingError(ContractError):
+    pass
+
+
+class ClaimExceedsFundedLiquidityError(ContractError):
+    pass
+
+
+class CycleUnderfundedError(ContractError):
+    pass
+
+
+class ClaimConversionShortfallError(ContractError):
+    pass
+
+
+class ResolvedDebitExceedsCommittedError(ContractError):
+    pass
+
+
+class ClaimedCreditExceedsCommittedError(ContractError):
+    pass
+
+
+class NativeAssetUnsupportedError(ContractError):
+    """A signed payment cannot pull native ETH; pay the cycle directly."""
+
+
+class AuthorizationCycleMismatchError(ContractError):
+    """The authorization's nonce must be the cycle id it pays."""
 
 
 class Erc20AllowanceRequiredError(FourMicaError):
@@ -461,6 +575,8 @@ class SpendLimitError(PaymentError):
 
 __all__: list[str] = [
     "AddressMismatchError",
+    "AlreadyClaimedError",
+    "AlreadyPaidError",
     "AmbiguousTokenError",
     "AmountPrecisionError",
     "AmountZeroError",
@@ -470,17 +586,29 @@ __all__: list[str] = [
     "AuthStatusError",
     "AuthTransportError",
     "AuthUrlError",
+    "AuthorizationAlreadyUsedError",
+    "AuthorizationCycleMismatchError",
+    "AuthorizationExpiredError",
+    "AuthorizationNotYetValidError",
     "ChainRpcUnavailableError",
     "CheckpointMismatchError",
     "CheckpointRequiredError",
+    "ClaimConversionShortfallError",
+    "ClaimExceedsFundedLiquidityError",
+    "ClaimedCreditExceedsCommittedError",
     "ClientError",
     "ClientInitializationError",
     "ConfigError",
     "ContractError",
     "CoreRefusalError",
     "CycleMismatchError",
+    "CycleNotFoundError",
+    "CycleUnderfundedError",
     "DepositsDisabledError",
     "Erc20AllowanceRequiredError",
+    "EscrowUnderflowError",
+    "EthReconciliationLossError",
+    "ExactPaymentRequiredError",
     "FacilitatorNotConfiguredError",
     "FacilitatorRejectedError",
     "FourMicaError",
@@ -490,17 +618,25 @@ __all__: list[str] = [
     "InsufficientAvailableError",
     "InsufficientBalanceError",
     "InsufficientLiquidityError",
+    "InvalidCycleStatusError",
     "InvalidParamsError",
     "InvalidPayerAddressError",
+    "InvalidProofError",
+    "InvalidSignatureError",
     "MalformedReceiptError",
     "MissingTokenDomainSeparatorError",
+    "NativeAssetUnsupportedError",
     "NoWithdrawalRequestedError",
     "OutcomeUnknownError",
     "PausedError",
     "PaymentError",
+    "PaymentFinalityPendingError",
+    "PaymentWindowElapsedError",
     "Permit2AllowanceRequiredError",
     "PoolInsolventError",
     "ReceiptSignerMismatchError",
+    "ReconciliationLossError",
+    "ResolvedDebitExceedsCommittedError",
     "RevertedOnChainError",
     "RpcError",
     "SigningError",
@@ -517,6 +653,7 @@ __all__: list[str] = [
     "UnreadableReceiptSignatureError",
     "UnsupportedAssetError",
     "UntrustedCheckpointBatchError",
+    "UserShareUnderflowError",
     "ValueMismatchError",
     "X402Error",
     "ZeroCollateralCreditError",

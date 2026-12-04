@@ -64,9 +64,9 @@ Timing is a deployment parameter. These are core's defaults:
 | --- | --- | --- |
 | Open | 24 hours | Core issues guarantees into the cycle. |
 | Resolution cutoff | 6 hours after the cycle ends | Pending validations resolve or are cancelled. |
-| Commit | 15 minutes after the cutoff | Core nets the cycle and commits a Merkle root of the net positions to the `ClearingHouse`. |
-| Payment deadline | 2 hours after the commit | Net debtors pay. |
-| Finality | 4 hours after the commit | Unpaid net debits are taken from collateral. Net creditors claim. |
+| Commit | From 15 minutes after the cutoff | Core nets the cycle and commits a Merkle root of the net positions to the `ClearingHouse`. |
+| Payment deadline | 2 hours after core sends the commit | Net debtors pay. |
+| Finality | 4 hours after core sends the commit | Unpaid net debits are taken from collateral. Credits not yet claimed are paid into the creditors' `Treasury` collateral. |
 
 The hosted testnets run shorter windows. Read live deadlines from the SDK's positions and do not hard-code them.
 
@@ -82,7 +82,7 @@ A requested withdrawal waits out its grace period, which is longer than a full c
 
 ## If a debtor does not pay
 
-After the finality deadline, core settles the unpaid net debit from the debtor's collateral in the `Treasury`. Creditors then claim as usual, and the debtor's guarantees in the cycle end as `DEFAULT_REMUNERATED`. The recipient does not have to act.
+After the finality deadline, core settles the unpaid net debit from the debtor's collateral in the `Treasury`, then pays each credit not yet claimed into the creditor's `Treasury` collateral. The debtor's guarantees in the cycle end as `DEFAULT_REMUNERATED`. The recipient does not have to act; to move the credit to its wallet it requests a withdrawal and waits the grace period.
 
 See [settlements](/core-concepts/settlements) for the payment and claim steps.
 

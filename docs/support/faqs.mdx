@@ -154,7 +154,7 @@ See the wallet setup in the [quickstart](/getting-started/quickstart) and the
 
 4Mica accepts the tokens that core lists for each network.
 
-On the hosted networks those are the stablecoins USDC and USDT, both <Tooltip headline="ERC-20" tip="Ethereum's standard interface for fungible tokens. It defines common functions for balances, transfers, approvals, and allowances so wallets and applications can interact with tokens consistently.">ERC-20</Tooltip> tokens; the testnets use Aave's test versions. [`GET /core/tokens`](/api-reference/operator/tokens) lists them. The Treasury
+On Base that is USDC, an <Tooltip headline="ERC-20" tip="Ethereum's standard interface for fungible tokens. It defines common functions for balances, transfers, approvals, and allowances so wallets and applications can interact with tokens consistently.">ERC-20</Tooltip> token. On the testnets it is Aave's test USDC and USDT. Governance can add a stablecoin to a network later, so treat [`GET /core/tokens`](/api-reference/operator/tokens) as the live list. The Treasury
 also takes native ETH, which is not in that list. A route can only
 accept assets advertised in its payment requirements, so the buyer must use the
 same asset, network, and token address as the seller.
@@ -442,8 +442,10 @@ Do not serve paid work when the guarantee cannot be issued.
 Core refuses a guarantee that is not backed in full, so `/settle` fails and
 the buyer gets `402`. If a buyer with accepted guarantees then does not pay its
 net debit by the cycle's payment deadline, core takes the debit from the
-buyer's locked collateral. You claim your net credit the same way in both
-cases.
+buyer's locked collateral. Your net credit is paid in both cases. Once every
+debtor has paid you can claim it to your wallet; a credit still unclaimed at
+finality, as it normally is when a buyer defaulted, is paid into your
+`Treasury` collateral, from where you withdraw it after the grace period.
 
 Read [microtransaction failure handling](/seller/microtransactions#handle-insufficient-buyer-balance)
 and [transaction lifecycle](/core-concepts/transaction-lifecycle).

@@ -5,6 +5,8 @@ mod deposit;
 mod error_body;
 mod error_code;
 mod exact;
+#[cfg(test)]
+mod fake_core;
 mod issuer;
 mod limits;
 mod networks;

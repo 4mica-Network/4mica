@@ -32,7 +32,7 @@ You should control:
     Open a `FourMica` session for the wallet on the network your target sellers accept.
   </Step>
   <Step title="Deposit collateral">
-    Deposit a token core accepts on that same network with `client.deposit`: USDC or USDT on the hosted networks ([`GET /core/tokens`](/api-reference/operator/tokens) lists them), or native ETH, which you deposit with your own gas.
+    Deposit a token core accepts on that same network with `client.deposit`: USDC on Base, Aave's test USDC or USDT on the testnets ([`GET /core/tokens`](/api-reference/operator/tokens) is the live list), or native ETH, which you deposit with your own gas.
   </Step>
   <Step title="Define spending policy">
     Set the session's `spend` limits for amount per payment, total per session, and allowed payees. Keep task, route, time-window, and approval rules in your agent's own policy.

@@ -13,7 +13,7 @@ A valid result is not a payment. The shipped seller middleware calls `/verify` f
 
 - The scheme and network are ones this facilitator serves.
 - The payment's recipient, asset, and amount equal `payTo`, `asset`, and the required amount. The amount must match exactly.
-- A validation requirement is present in both the payment and `paymentRequirements.extra.validation`, or in neither, and the two are identical. The validator must be one core allowlists.
+- A validation requirement is present in both the payment and `paymentRequirements.extra.validation`, or in neither, and the two are identical. The validator must be one core allowlists, and a `deadline`, if set, must not have passed. Core also refuses a deadline closer than its minimum validation window. It does not publish that window, so only `/settle` can report it, as `invalid_payload`.
 - The payer's EIP-712 signature recovers to `user_address` under the `ClearingHouse` domain.
 
 ## Request body
@@ -199,7 +199,7 @@ func main() {
 | `invalidReason` | Meaning |
 | --- | --- |
 | `invalid_payload` | The payment is malformed, the signature is empty or does not recover to the payer, or the two `x402Version` values disagree. |
-| `invalid_payment_requirements` | `payTo`, `asset`, the amount, or `extra.validation` in the requirements is malformed. |
+| `invalid_payment_requirements` | `payTo`, `asset`, the amount, or `extra.validation` in the requirements is malformed, or `extra.validation.deadline` has passed. Get fresh requirements from the resource server. |
 | `invalid_x402_version` | The x402 version is not 1 or 2. |
 | `unsupported_scheme` | The facilitator does not serve this scheme. |
 | `invalid_network` | The facilitator serves the scheme, but not on this network. |

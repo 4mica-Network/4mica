@@ -16,16 +16,55 @@ import {
   fakeSession,
   TX_HASH,
   USDC,
+  USDT,
 } from "./helpers/facade";
 
 const nowSecs = () => BigInt(Math.floor(Date.now() / 1000));
+const HOUR = 3600n;
 
-const position = (asset: string, amount: bigint, requestedSecsAgo: bigint) => ({
-  asset,
-  collateral: amount,
-  withdrawalRequestAmount: amount,
-  withdrawalRequestTimestamp: nowSecs() - requestedSecsAgo,
-});
+interface Request {
+  asset: string;
+  amount: bigint;
+  requestedSecsAgo: bigint;
+  /** The grace period the Treasury stored with the request. */
+  gracePeriod?: bigint;
+}
+
+/**
+ * A Treasury holding these withdrawal requests, read the two ways the
+ * contract offers: `getUserAllAssets`, which has no grace period, and
+ * `withdrawalRequests`, which has the one stored with each request.
+ */
+function treasury(requests: Request[]) {
+  const stored = new Map(
+    requests.map((r) => [
+      r.asset.toLowerCase(),
+      {
+        timestamp: r.amount === 0n ? 0n : nowSecs() - r.requestedSecsAgo,
+        amount: r.amount,
+        gracePeriod: r.amount === 0n ? 0n : (r.gracePeriod ?? HOUR),
+      },
+    ]),
+  );
+  return fakeGateway({
+    getUserAssets: async () =>
+      requests.map((r) => ({
+        asset: r.asset,
+        collateral: r.amount,
+        withdrawalRequestAmount: r.amount,
+        withdrawalRequestTimestamp: stored.get(r.asset.toLowerCase())
+          ?.timestamp,
+      })),
+    withdrawalRequest: async (asset: string) =>
+      stored.get(asset.toLowerCase()) ?? {
+        timestamp: 0n,
+        amount: 0n,
+        gracePeriod: 0n,
+      },
+    // What a request made now would wait: not what one already made waits.
+    withdrawalGracePeriod: async () => 60n,
+  });
+}
 
 describe("FourMica withdrawals", () => {
   it("requests in base units of the named asset", async () => {
@@ -60,13 +99,11 @@ describe("FourMica withdrawals", () => {
   it("lists pending requests with when they become ready", async () => {
     const unlisted = "0x3333333333333333333333333333333333333333";
     const fake = fakeClient({
-      gateway: fakeGateway({
-        getUserAssets: async () => [
-          position(USDC, 2_000_000n, 7200n),
-          position(unlisted, 42n, 60n),
-          { ...position(USDC, 0n, 0n), withdrawalRequestAmount: 0n },
-        ],
-      }),
+      gateway: treasury([
+        { asset: USDC, amount: 2_000_000n, requestedSecsAgo: 2n * HOUR },
+        { asset: unlisted, amount: 42n, requestedSecsAgo: 60n },
+        { asset: USDT, amount: 0n, requestedSecsAgo: 0n },
+      ]),
     });
     const [usdc, other, ...rest] = await pendingWithdrawals(fakeSession(fake));
     expect(rest).toEqual([]);
@@ -84,11 +121,35 @@ describe("FourMica withdrawals", () => {
     });
   });
 
+  it("waits out the grace period stored with the request, not the current one", async () => {
+    // Requested two hours ago under a day's grace period, since cut to a
+    // minute: the Treasury still holds it for the day.
+    const fake = fakeClient({
+      gateway: treasury([
+        {
+          asset: USDC,
+          amount: 2_000_000n,
+          requestedSecsAgo: 2n * HOUR,
+          gracePeriod: 24n * HOUR,
+        },
+      ]),
+    });
+    const [usdc] = await pendingWithdrawals(fakeSession(fake));
+    expect(usdc.ready).toBe(false);
+    expect(usdc.readyAt.getTime() - usdc.requestedAt.getTime()).toBe(
+      86_400_000,
+    );
+    await expect(finalizeWithdrawal(fakeSession(fake), "USDC")).rejects.toThrow(
+      GracePeriodNotElapsedError,
+    );
+    expect(fake.client.withdraw.finalize).not.toHaveBeenCalled();
+  });
+
   it("says when an early finalize will be possible instead of reverting", async () => {
     const fake = fakeClient({
-      gateway: fakeGateway({
-        getUserAssets: async () => [position(USDC, 2_000_000n, 60n)],
-      }),
+      gateway: treasury([
+        { asset: USDC, amount: 2_000_000n, requestedSecsAgo: 60n },
+      ]),
     });
     await expect(finalizeWithdrawal(fakeSession(fake), "USDC")).rejects.toThrow(
       GracePeriodNotElapsedError,
@@ -107,9 +168,9 @@ describe("FourMica withdrawals", () => {
 
   it("finalizes once the grace period has ended", async () => {
     const fake = fakeClient({
-      gateway: fakeGateway({
-        getUserAssets: async () => [position(USDC, 2_000_000n, 7200n)],
-      }),
+      gateway: treasury([
+        { asset: USDC, amount: 2_000_000n, requestedSecsAgo: 2n * HOUR },
+      ]),
     });
     await finalizeWithdrawal(fakeSession(fake), "USDC");
     expect(fake.client.withdraw.finalize).toHaveBeenCalledWith(

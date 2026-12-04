@@ -162,7 +162,7 @@ sequenceDiagram
 ```
 
 1. **Stop signing.** For a full exit, pause the agent first.
-2. **Request.** `client.withdraw("2 USDC")` starts the grace period. You can request at most your available collateral.
+2. **Request.** `client.withdraw("2 USDC")` starts the grace period. The `Treasury` checks the request against your whole on-chain balance in the asset, locked collateral included, not only what is available. Collateral that backs open guarantees can still be taken for a default before you finalize.
 3. **Wait.** `client.withdrawals()` reports each request with `readyAt` and `ready`.
 4. **Finalize.** `client.finalizeWithdrawal("USDC")` pays out once the grace period has passed.
 5. **Or cancel.** `client.cancelWithdrawal("USDC")` keeps the collateral in place.
@@ -182,8 +182,8 @@ The grace period that applies to a request is fixed when you make the request. R
 ## What can stop a withdrawal
 
 - **The grace period has not passed.** Finalizing early reverts.
-- **The request is larger than the available collateral.** The request itself reverts.
-- **Collateral was taken for a default.** If the wallet missed a payment during the grace period, core takes the net debit first.
+- **The request is larger than your on-chain balance in the asset.** The request itself reverts with `InsufficientAvailable`. The check uses the whole balance, so a request that covers locked collateral is accepted.
+- **Collateral was taken for a default.** If the wallet missed a payment during the grace period, core takes the net debit first, and finalizing pays the smaller of the request and what remains.
 - **The pool is short of liquidity.** A stablecoin pool invested in a yield strategy pays out from the strategy's liquidity.
 
 ## Partial and full withdrawals

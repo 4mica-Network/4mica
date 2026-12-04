@@ -3,7 +3,7 @@ from datetime import datetime, timezone
 from unittest.mock import AsyncMock
 
 import pytest
-from facade_helpers import TX_HASH, USDC, USDT, FakeClient, fake_session
+from facade_helpers import GRACE, TX_HASH, USDC, USDT, FakeClient, fake_session
 
 from fourmica_sdk.amounts import Token
 from fourmica_sdk.client.model import AssetPosition, Route
@@ -21,8 +21,6 @@ from fourmica_sdk.facade.withdraw import (
     request_withdrawal,
 )
 from fourmica_sdk.models import ZERO_ADDRESS
-
-GRACE = 3600
 
 
 def position(asset: str, amount: int, requested_at: int) -> AssetPosition:
@@ -98,6 +96,41 @@ async def test_says_when_an_early_finalize_will_be_possible():
     with pytest.raises(GracePeriodNotElapsedError, match=r"2\.5 USDC can be finalized"):
         await finalize_withdrawal(fake_session(client), "USDC")
     client.withdraw.finalize.assert_not_called()
+
+
+async def test_readiness_follows_the_grace_period_each_request_was_made_under():
+    # The Treasury snapshots the grace period per request (Treasury.sol
+    # WithdrawalRequest.gracePeriod); a later change to the global period
+    # moves neither request.
+    now = int(time.time())
+    client = FakeClient(
+        positions=[
+            position(USDC, 2_500_000, now - GRACE - 10),
+            position(USDT, 1_000_000, now - 60),
+        ],
+        grace_periods={USDC: 3 * GRACE, USDT: 0},
+    )
+    longer, shorter = await pending_withdrawals(fake_session(client))
+    assert longer.ready is False
+    assert longer.ready_at == datetime.fromtimestamp(
+        now - GRACE - 10 + 3 * GRACE, timezone.utc
+    )
+    assert shorter.ready is True
+    assert shorter.ready_at == datetime.fromtimestamp(now - 60, timezone.utc)
+
+    with pytest.raises(GracePeriodNotElapsedError, match="USDC can be finalized"):
+        await finalize_withdrawal(fake_session(client), "USDC")
+    client.withdraw.finalize.assert_not_called()
+    await finalize_withdrawal(fake_session(client), "USDT")
+    assert asked(client.withdraw.finalize) == [(USDT,)]
+
+
+async def test_a_request_finalized_between_reads_is_not_listed():
+    now = int(time.time())
+    client = FakeClient(positions=[position(USDC, 2_500_000, now - 60)])
+    client.account.withdrawal_request.side_effect = None
+    client.account.withdrawal_request.return_value = None
+    assert await pending_withdrawals(fake_session(client)) == []
 
 
 async def test_refuses_to_finalize_when_nothing_was_requested():

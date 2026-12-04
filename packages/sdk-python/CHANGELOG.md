@@ -92,6 +92,44 @@
 
 ### Changed
 
+- **`client.payment.list_received(cycle_id, limit=None, after=None)` takes a
+  cycle and returns a `RecipientGuaranteesPage`**, mirroring `list_issued`.
+  It reads core v2.0.0's `/core/recipients/{addr}/guarantees`; it used to read
+  `/core/recipients/{addr}/payments`, which core deprecated because nothing
+  records those payments any more, so it only ever returned old rows. A
+  no-argument call now fails rather than returning that stale list. New:
+  `RpcProxy.list_recipient_guarantees(recipient, cycle_id, limit=, after=)`,
+  `RecipientGuaranteeInfo` (with `payer` where the payer's item has
+  `recipient`) and `RecipientGuaranteesPage`.
+- `RpcProxy.list_recipient_payments` still works but warns
+  `DeprecationWarning`, as core marks the route deprecated.
+- **Removed `RpcProxy.with_admin_api_key` and `ADMIN_API_KEY_HEADER`.** The
+  `x-api-key` header it sent is read nowhere in core; suspending a user
+  takes a bearer token whose role is `admin`, so pass one with
+  `with_bearer_token` or `with_token_provider`.
+- **Reverts carry their arguments.** `ContractError` gains `error_name` and
+  `error_args` (decoded, keyed by the contract's parameter names), and the
+  message shows them: `AlreadyPaid(cycleId=0x…, debtor=0x…)` instead of
+  `AlreadyPaid()`. `UnsupportedAssetError.asset` is now the asset the
+  contract named, not `"unknown"`, and the class takes the same arguments as
+  every other `ContractError`. Every custom error a user-facing Treasury or
+  ClearingHouse call can raise is typed after it: new are
+  `InvalidSignatureError`,
+  `UserShareUnderflowError`, `EscrowUnderflowError`,
+  `ReconciliationLossError`, `EthReconciliationLossError`,
+  `AuthorizationExpiredError`, `AuthorizationNotYetValidError`,
+  `AuthorizationAlreadyUsedError`, `CycleNotFoundError`,
+  `InvalidCycleStatusError`, `InvalidProofError`,
+  `ExactPaymentRequiredError`, `AlreadyPaidError`, `AlreadyClaimedError`,
+  `PaymentWindowElapsedError`, `PaymentFinalityPendingError`,
+  `ClaimExceedsFundedLiquidityError`,
+  `CycleUnderfundedError`, `ClaimConversionShortfallError`,
+  `ResolvedDebitExceedsCommittedError`,
+  `ClaimedCreditExceedsCommittedError`, `NativeAssetUnsupportedError` and
+  `AuthorizationCycleMismatchError`. A selector in none of the SDK's ABIs
+  raises `UnknownRevertError`, as documented, instead of a plain
+  `ContractError`.
+
 - **The default network is Base mainnet.** `FourMica.connect()` and
   `ConfigBuilder` with no network named now connect to `base`
   (`https://base.api.4mica.io/`) and its facilitator,
@@ -126,6 +164,23 @@
   allows five minutes for the answer, in place of httpx's 5-second default.
 
 ### Fixed
+
+- **A pending withdrawal is ready by the grace period it was requested
+  under.** The Treasury snapshots the grace period into each request and
+  finalizes against that; `withdrawals()` and `finalize_withdrawal()` used
+  the current `withdrawalGracePeriod()`, so after the period changed they
+  reported the wrong `ready_at` and refused, or let through, a finalize the
+  contract would not. They now read the stored request through
+  `withdrawalRequests(user, asset)`, exposed as
+  `client.account.withdrawal_request(asset)` returning a `WithdrawalRequest`
+  with its `grace_period` and `ready_at`.
+- A bearer token given with any casing of the scheme (`BEARER x`) is sent as
+  `Bearer x`. Core strips only `Bearer ` and `bearer `, so it used to refuse
+  such a token as invalid.
+- The README said the SDK targets core 2.0.0-alpha.4; it needs core v2.0.0.
+  It also showed a recipient issuing a guarantee with an ordinary session,
+  which core refuses: issuing takes the `guarantee:issue` scope and a caller
+  that is the recipient or holds the `facilitator` role.
 
 - Every request to the facilitator now names the client's network
   (`network: "eip155:<chain_id>"`). A facilitator that serves several networks

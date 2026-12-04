@@ -231,7 +231,7 @@ export const partners = {
       {
         order: "02",
         title: "Design the integration",
-        desc: "We define the guarantees, spending limits, settlement cadence, responsibilities, and commercial terms.",
+        desc: "We define the guarantees, spending limits, responsibilities, and commercial terms, and whether you need a dedicated deployment with its own settlement cadence.",
       },
       {
         order: "03",

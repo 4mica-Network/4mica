@@ -87,25 +87,27 @@ async def finalize_withdrawal(session: NetworkSession, asset: str) -> WithdrawRe
 
 
 async def pending_withdrawals(session: NetworkSession) -> list[PendingWithdrawal]:
-    gateway = await session.client.ctx.gateway()
-    positions, grace = await asyncio.gather(
-        session.client.account.assets(), gateway.withdrawal_grace_period()
+    """Each request is ready by the grace period it was made under, which the
+    Treasury snapshots per request; the current global period may differ."""
+    account = session.client.account
+    positions = [p for p in await account.assets() if p.withdrawal_request_amount != 0]
+    requests = await asyncio.gather(
+        *(account.withdrawal_request(p.asset) for p in positions)
     )
     now = datetime.now(timezone.utc)
     pending: list[PendingWithdrawal] = []
-    for position in positions:
-        if position.withdrawal_request_amount == 0:
+    for request in requests:
+        if request is None:
             continue
-        listed = await session.try_token(position.asset)
-        asset = asset_ref(listed) if listed else _unlisted(position.asset)
-        requested = position.withdrawal_request_timestamp
-        ready_at = datetime.fromtimestamp(requested + grace, timezone.utc)
+        listed = await session.try_token(request.asset)
+        asset = asset_ref(listed) if listed else _unlisted(request.asset)
+        ready_at = datetime.fromtimestamp(request.ready_at, timezone.utc)
         pending.append(
             PendingWithdrawal(
                 asset=asset,
-                amount=format_units(position.withdrawal_request_amount, asset.decimals),
-                amount_raw=position.withdrawal_request_amount,
-                requested_at=datetime.fromtimestamp(requested, timezone.utc),
+                amount=format_units(request.amount, asset.decimals),
+                amount_raw=request.amount,
+                requested_at=datetime.fromtimestamp(request.timestamp, timezone.utc),
                 ready_at=ready_at,
                 ready=ready_at <= now,
                 network=session.caip2,

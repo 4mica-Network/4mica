@@ -73,7 +73,7 @@ A guarantee with no validation requirement is `FINALIZED_PAYABLE` as soon as it 
   ECDSA signature by core's guarantee signer over `receipt`, as hex.
 </ResponseField>
 
-An error response is `{ "error": "<message>" }`. Refusals a client can act on also carry `code` and `details`.
+An error response from core is `{ "error": "<message>" }`. Refusals a client can act on also carry `code` and `details`. A body that is not JSON, or does not match the request shape, is refused by the request parser before core sees it, with a plain-text body: `400` for invalid JSON, `415` without a JSON `Content-Type`, and `422` for a body of the wrong shape.
 
 <RequestExample>
 ```bash cURL

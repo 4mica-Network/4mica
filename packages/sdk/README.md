@@ -396,7 +396,8 @@ the `ClearingHouse`. `cycleId` is core's text cycle id (`cycle_id_text` in clear
 - `signRequest(payload)` — sign the payload as the payer, returning a `PaymentRequest`
 - `issueGuarantee(request)` — redeem a signed request for the operator's `GuaranteeReceipt` (recipient)
 - `verifyGuarantee(receipt)` — check the operator's signature offline and decode the `Guarantee`
-- `listReceived()` — payments guaranteed to the signer as a recipient
+- `listReceived(cycleId, page?)` — one page of the guarantees issued to the signer, as a recipient, in a cycle (on-chain `bytes32` id)
+- `listIssued(cycleId, page?)` — one page of the guarantees the signer issued, as a payer, in a cycle
 - `checkpointActiveCycle(asset?)` / `checkpointCycle(asset, cycleId)` — sign and submit a checkpoint
 
 #### `client.settlement`

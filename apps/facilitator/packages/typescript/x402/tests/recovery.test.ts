@@ -111,6 +111,7 @@ describe('recoverRefusedPayment', () => {
     'insufficient_funds',
     'invalid_4mica_credit_amount_mismatch',
     'invalid_4mica_credit_payer_suspended',
+    'invalid_4mica_credit_recipient_suspended',
     'unexpected_settle_error',
   ])('leaves %s alone', async (reason) => {
     const p = payer()

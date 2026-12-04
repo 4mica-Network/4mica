@@ -127,14 +127,6 @@ fn free_port() -> u16 {
         .port()
 }
 
-fn unique_nonce_hex() -> String {
-    let nanos = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_nanos())
-        .unwrap_or(1);
-    format!("0x{nanos:x}")
-}
-
 async fn core_reachable(core_url: &str) -> bool {
     let url = format!("{}/core/public-params", core_url.trim_end_matches('/'));
     reqwest::Client::new()
@@ -455,8 +447,18 @@ async fn e2e_facilitator_endpoints() {
     // clearing_action_unavailable proves that round trip executed and core answered. The positive
     // path needs a committed, funded cycle, which only `4mica-core`'s integration tests can
     // arrange (`integration-tests/tests/sponsored_claim.rs`, run against this facilitator).
+    // Shaped like core's text ids (`<asset>:<period start>`), for an asset no cycle is ever opened
+    // for.
+    let missing_cycle = format!(
+        "0x{}:{}",
+        "e2".repeat(20),
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_secs())
+            .unwrap_or(1)
+    );
     let claim_body = json!({
-        "cycleId": format!("e2e-missing:{}", unique_nonce_hex()),
+        "cycleId": missing_cycle,
         "creditor": ANVIL_ACCT2_ADDR,
     });
     for (endpoint, ok_field) in [

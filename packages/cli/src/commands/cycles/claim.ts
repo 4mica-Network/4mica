@@ -75,7 +75,7 @@ export default class CyclesClaim extends NetworkCommand {
 
       await confirmFunds(preview, settings, flags);
       beginSending(`the claim of ${amount} for cycle ${terms.cycleIdText}`, [
-        "4mica cycles",
+        "4mica cycles positions",
       ]);
       const receipt = await step(
         `Claiming ${amount}`,

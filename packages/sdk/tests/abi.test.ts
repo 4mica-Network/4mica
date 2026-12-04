@@ -26,6 +26,8 @@ const CORE_FUNCTIONS = [
   "cancelWithdrawal",
   "finalizeWithdrawal",
   "getUserAllAssets",
+  "withdrawalRequests",
+  "withdrawalGracePeriod",
   "principalBalance",
   "withdrawableBalance",
   "guaranteeCapacity",

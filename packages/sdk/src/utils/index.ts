@@ -1,4 +1,10 @@
-import { getAddress, type Hex, isAddress } from "viem";
+import {
+  getAddress,
+  type Hex,
+  isAddress,
+  keccak256,
+  stringToBytes,
+} from "viem";
 
 export class ValidationError extends Error {
   constructor(message: string) {
@@ -113,6 +119,16 @@ export function normalizeBytes32Hex(value: string): Hex {
     throw new ValidationError(`invalid bytes32 hex: ${value}`);
   }
   return `0x${stripped}`;
+}
+
+/**
+ * The on-chain `bytes32` id of a settlement cycle: keccak256 of its text id
+ * (`cycleIdText`, `<asset address>:<period start>`), as core's
+ * `evm::cycle_id_hash` derives it. Hashed as given: core writes the asset
+ * address in lowercase, so a checksummed one names no cycle.
+ */
+export function cycleIdFromText(cycleIdText: string): Hex {
+  return keccak256(stringToBytes(cycleIdText));
 }
 
 /** Normalize `0x`-prefixed hex of arbitrary length (validator params blobs). */

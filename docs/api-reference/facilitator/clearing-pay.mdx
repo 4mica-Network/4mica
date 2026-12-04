@@ -116,11 +116,11 @@ print(requests.post("https://testnet.payment.4mica.io/clearing/pay", json=body).
 
 | `errorReason` | Meaning |
 | --- | --- |
-| `invalid_payload` | The body is malformed. |
+| `invalid_payload` | The body is malformed, or `cycleId` is not a cycle text ID (the on-chain `0x` hash is refused). |
 | `unsupported_transfer_method` | `assetTransferMethod` is neither `eip3009` nor `permit2`. |
 | `invalid_signature` | The signature is malformed or does not recover to `from`. |
-| `clearing_action_unavailable` | Core served no net debit for this address in this cycle: the cycle is unknown, not yet committed, or the address owes nothing in it. |
-| `clearing_action_mismatch` | Core answered with a credit, not a debit. |
+| `clearing_action_unavailable` | Core served no net debit for this address in this cycle: the cycle is unknown, not yet committed, or the address is not a net debtor in it. |
+| `clearing_action_mismatch` | Core's terms prove a different participant from the authorization's `from`. The facilitator does not submit them. |
 | `authorization_expired` | The authorization's validity window has ended. |
 | `authorization_not_yet_valid` | The authorization's validity window has not started. |
 | `nonce_already_used` | The authorization was already spent. |

@@ -99,12 +99,12 @@ export const en = {
       {
         question: "What assets does 4Mica support?",
         answer:
-          "ETH and the stablecoins each deployment lists. USDC and USDT are the defaults where enabled. A route only accepts the asset it advertises, so check the network's token list before going live.",
+          "ETH and the stablecoins each network lists: USDC on Base, and Aave's test USDC and USDT on the testnets. A route only accepts the asset it advertises, so check the network's token list before going live.",
       },
       {
         question: "How does yield work?",
         answer:
-          "Stablecoin collateral sits in the Treasury contract, which supplies it to Aave v3. It keeps accruing while it is reserved for guarantees, and the yield belongs to the payer's position, net of a protocol yield fee where one is set, not to the seller. ETH collateral earns nothing. Yield is variable and not guaranteed, so check the deployment before depositing production funds.",
+          "Stablecoin collateral sits in the Treasury contract. A stablecoin pool with a yield strategy supplies its backing to Aave v3; on Base that is the USDC pool. It keeps accruing while it is reserved for guarantees, and the yield belongs to the payer's position, net of a protocol yield fee where one is set (0.1% of the yield on Base), not to the seller. A pool without a strategy, and ETH collateral, earn nothing. Yield is variable and not guaranteed, so check the deployment before depositing production funds.",
       },
       {
         question: "What is a clearing layer?",
@@ -154,7 +154,7 @@ export const en = {
       {
         question: "How do withdrawals work?",
         answer:
-          "Withdrawals are request-and-finalize with a grace period in between. Finalization requires the grace period to pass and no obligations preventing it, so check open guarantees before withdrawing collateral. The grace period is set per deployment, and the SDK reports when a pending withdrawal is ready.",
+          "Withdrawals are request-and-finalize with a grace period in between. Finalization checks only that the grace period fixed at request time has passed and that a stablecoin pool can pay out, then pays the smaller of the request and your remaining balance. It does not check open guarantees: a payment you miss in the meantime is taken from your collateral first, so settle open obligations before you withdraw. The grace period is set per deployment, and the SDK reports when a pending withdrawal is ready.",
       },
     ],
     steps: [
@@ -162,7 +162,7 @@ export const en = {
         num: "01",
         badge: "Deposit",
         title: "Deposit collateral once",
-        desc: "Stablecoin collateral is supplied to Aave and earns yield. One deposit backs payments to every seller on that network.",
+        desc: "Stablecoin collateral in a pool with a yield strategy, such as USDC on Base, is supplied to Aave and earns yield. One deposit backs payments to every seller on that network.",
         layer: 2,
         caption:
           "Collateral is deposited once and keeps earning yield underneath.",
@@ -340,7 +340,7 @@ const results = await client.settle();
       stats: [
         { from: "55", to: "1", label: "on-chain payments per cycle" },
         { from: "~1 s", to: "ms", label: "to authorise a request" },
-        { from: "0%", to: "~5%", label: "APY on the collateral" },
+        { from: "0%", to: "~5%", label: "gross APY on the collateral" },
       ],
     },
     primitives: [
@@ -391,7 +391,7 @@ const results = await client.settle();
           note: "~$0.001 × 1,000,000 settlements",
         },
         {
-          label: "Time waiting for finality",
+          label: "Time waiting for blocks",
           value: "278 hours",
           note: "1M txs × ~1 s avg block time",
         },
@@ -403,9 +403,9 @@ const results = await client.settle();
           note: "non-custodial · withdraw after a grace period",
         },
         {
-          label: "Yield earned over 1 year",
+          label: "Gross yield over 1 year",
           value: "+$500 USDC",
-          note: "~5% Aave USDC APY",
+          note: "assumes ~5% Aave USDC APY · variable · before the protocol's 0.1% cut of yield on Base",
         },
         {
           label: "4Mica fee",
@@ -418,7 +418,7 @@ const results = await client.settle();
           note: "batch + netting · sponsored · $0 for payer",
         },
         {
-          label: "Time waiting for finality",
+          label: "Time spent checking signatures",
           value: "2.7 hours",
           note: "10 ms signature check per request",
         },
@@ -736,7 +736,7 @@ const results = await client.settle();
         rate: "Your rate",
         gas: "Gas per on-chain settlement",
         collateral: "Collateral deposited",
-        apy: "Collateral yield (APY)",
+        apy: "Gross collateral yield (APY)",
       },
       cadenceOptions: {
         monthly: "Monthly",
@@ -756,13 +756,13 @@ const results = await client.settle();
         savingTitle: "Saved per month",
         savingNegative: "At this volume, per-request settlement is cheaper",
         savingNegativeHint:
-          "Raise the volume or stretch the cycle to find the crossover.",
+          "Raise the volume or lengthen the cadence to find the crossover.",
         txAvoided: "Transactions avoided",
         reduction: "Lower settlement cost",
         breakeven: "Break-even volume",
       },
       disclaimer:
-        "Illustrative, not a quote. It assumes none of your volume nets out, so the fee applies to all of it; offsetting flows lower it. Cycles run every 24 hours by default and other cadences are by agreement. Gas moves with the chain, yield is variable, and we confirm your rate before you go live.",
+        "Illustrative, not a quote. It assumes none of your volume nets out, so the fee applies to all of it; offsetting flows lower it. The cadence is set per deployment, not per customer: core's default cycle is 24 hours, and a dedicated deployment can run its own. Gas moves with the chain, yield is variable, and we confirm your rate before you go live.",
     },
 
     facilitators: {
@@ -806,7 +806,7 @@ const results = await client.settle();
         {
           icon: "ri-bank-line",
           title: "Supplied to Aave",
-          desc: "Stablecoin collateral sits in the Treasury contract, which supplies it to Aave v3. ETH collateral earns nothing.",
+          desc: "Stablecoin collateral sits in the Treasury contract, which supplies a pool with a yield strategy to Aave v3. On Base that is the USDC pool. ETH collateral, and a pool without a strategy, earn nothing.",
         },
         {
           icon: "ri-lock-unlock-line",
@@ -834,7 +834,7 @@ const results = await client.settle();
         "A rate below 0.5%, stepping down as your settled volume grows",
         "A lower rate in exchange for a volume commitment",
         "Agreed yield terms on the collateral you post",
-        "A settlement cadence and cycle windows agreed for your flow",
+        "A dedicated deployment, with its own settlement cadence and cycle windows",
         "Dedicated support, custom SLAs, and a security review",
       ],
       cta: "Talk about volume pricing",

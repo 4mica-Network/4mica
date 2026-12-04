@@ -16,7 +16,7 @@ All SDK errors extend `FourMicaError`. Import the specific classes to branch on 
 | `ClientError`            | Client-side connection failures: `ClientInitializationError`, `ChainRpcUnavailableError`, … |
 | `PaymentError`           | The guarantee flow: `SigningError`, `AddressMismatchError`, the receipt errors below, and `UntrustedCheckpointBatchError`, … |
 | `SpendLimitError`        | `client.fetch` refused a payment the session's spend limits do not allow. Nothing was signed. `.limit` is `"perPayment"`, `"total"`, `"assets"`, or `"payTo"`, and `.url` is the request. Extends `PaymentError`. |
-| `ContractError`          | An on-chain call failed. Known reverts are typed: `AmountZeroError`, `InsufficientAvailableError`, `InsufficientLiquidityError`, `PoolInsolventError`, `DepositsDisabledError`, `StablecoinDepositsDisabledError`, `PausedError`, …, with `UnknownRevertError` as the fallthrough. A revert that carries a reason string reports it in the message, such as `reverted: ERC20: transfer amount exceeds allowance`. |
+| `ContractError`          | An on-chain call failed. Known reverts are typed: `AmountZeroError`, `InsufficientAvailableError`, `InsufficientLiquidityError`, `PoolInsolventError`, `DepositsDisabledError`, `StablecoinDepositsDisabledError`, `PausedError`, …, with `UnknownRevertError` as the fallthrough. Each is the contract's error name with `Error` appended; see [Settlement reverts](#settlement-reverts). A revert that carries a reason string reports it in the message, such as `reverted: ERC20: transfer amount exceeds allowance`. |
 | `Erc20AllowanceRequiredError` | A self-funded token pull needs an allowance that is not in place. Call the matching `approve()` terminal and retry. |
 | `InsufficientBalanceError` | The wallet does not hold the amount a deposit needs. Thrown before anything is signed, with `.asset`, `.needed`, and `.available`. |
 | `GasRequiredError`       | The wallet has to send its own transaction and holds no native asset for gas. |
@@ -41,6 +41,25 @@ When core refuses with a stable code, the SDK throws a `CoreRefusalError` subcla
 | `FutureTimestampError`        | `FUTURE_TIMESTAMP`          | The payment is stamped later than core's clock.                      |
 | `StaleTimestampError`         | `STALE_TIMESTAMP`           | The payment is stamped before the active cycle opened.               |
 | `TimestampNotPastCutoffError` | `TIMESTAMP_NOT_PAST_CUTOFF` | The payment is stamped at or before the payer's latest checkpoint cutoff. |
+
+## Settlement reverts
+
+A cycle payment or claim is run against the chain before it is sent, so these come back without spending gas:
+
+| Error | When it is thrown |
+| --- | --- |
+| `CycleUnderfundedError` | A claim before the cycle holds everything its credits add up to. Claims open once every debtor has paid or been settled from collateral, or the cycle is marked short. Carries `.available` and `.required`. |
+| `PaymentWindowElapsedError` | A payment after the cycle's payment deadline (`.deadline`). |
+| `AlreadyPaidError`, `AlreadyClaimedError` | The position was already settled. |
+| `ClaimExceedsFundedLiquidityError` | The cycle has less left to pay out than this claim. |
+| `ClaimedCreditExceedsCommittedError`, `ResolvedDebitExceedsCommittedError` | The claim or payment would take the cycle past the totals it committed. |
+| `ClaimConversionShortfallError` | The Treasury paid out less than the claim. |
+| `NativeAssetUnsupportedError` | A native-asset cycle paid by signature; only the debtor's own transaction can pay it. |
+| `InvalidSignatureError` | A gasless Treasury authorization not signed by its user. |
+
+`ReconciliationLossError`, `EthReconciliationLossError` and `UserShareUnderflowError` report a Treasury that holds less than it accounts for; they are not the caller's to fix.
+
+A payment or claim moves escrow through the Treasury, so a Treasury error raised inside it, such as `PausedError` or `EscrowUnderflowError`, arrives as that typed error too.
 
 ## Unknown outcomes
 

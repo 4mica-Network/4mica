@@ -10,7 +10,8 @@ collateral can move.
 
 **Non-custodial does not mean risk-free, trustless, or instantly
 withdrawable.** It means no company holds a key that can spend your collateral
-at will.
+directly: the contract allowed to move it is the `ClearingHouse`, and changing
+that takes a delayed governance action.
 
 ## What custodial risk means
 
@@ -21,7 +22,7 @@ claim against the provider.
 | Question | Custodial balance | 4Mica |
 | --- | --- | --- |
 | Who authorizes a payment? | The provider updates its ledger | The payer signs an EIP-712 payment authorization |
-| Where is collateral held? | In provider-controlled wallets | In the `Treasury` contract; stablecoins sit in an Aave v3 strategy |
+| Where is collateral held? | In provider-controlled wallets | In the `Treasury` contract; a stablecoin pool with a strategy supplies its backing to Aave v3 |
 | What protects the seller? | The provider's promise to pay | A guarantee backed by reserved collateral |
 | What governs withdrawal? | Provider policy | The `Treasury`'s request, grace period, and finalize rules |
 | What proves an obligation? | A private ledger entry | The payer's signature and core's signed guarantee receipt |
@@ -47,7 +48,7 @@ there. See [earning yield](./earning-yield).
 
 ## How collateral can leave the Treasury
 
-There are two ways out.
+Two paths are built for it.
 
 **Withdrawal, to the owner.** The wallet requests a withdrawal, waits the grace
 period, and finalizes it. The funds go to the wallet that owns the collateral,
@@ -59,8 +60,20 @@ payer's collateral. The contract seizes only what the payer provably
 authorized: it checks the payer's own signed checkpoint and payment
 authorizations on-chain, and seizes nothing when a signature fails.
 
-Nothing else moves collateral. Core cannot send it to an arbitrary address,
-and neither can a facilitator.
+The signed-amount bound lives in the `ClearingHouse`, not in the `Treasury`.
+The `Treasury` lets any holder of its controller role call `seizeUpTo`, which
+moves up to a given amount of any user's collateral into that controller's
+escrow, and `withdrawFromEscrow`, which pays the controller's escrow to any
+address. The deployed controller is the `ClearingHouse`, which seizes only
+against signed authorizations and pays escrow only to a cycle's committed net
+creditors. Core and the facilitators hold no controller role, so neither can
+send collateral to an arbitrary address.
+
+Governance can grant the controller role to another contract. On Base that is
+delayed: the access manager's admin must schedule a grant 72 hours before it
+executes, and a newly granted role takes effect 72 hours after the grant. Ask
+the `AccessManager` that core's contracts point to for the delays on other
+deployments.
 
 ## What the signature protects
 
@@ -134,9 +147,11 @@ Read [deposits and withdrawals](./deposits-and-withdrawals) for the steps.
 
   <Accordion title="Smart-contract and governance risk">
     The contracts can have bugs. Privileged roles can pause the `Treasury`,
-    which also pauses withdrawals, and can replace the settlement controller
-    or the yield strategy. Verify the contract addresses core publishes and
-    size your exposure accordingly.
+    which also pauses withdrawals, can grant the controller role that moves
+    collateral, and can replace a pool's yield strategy. On Base a role grant
+    or a strategy change waits at least 72 hours; a pause takes effect
+    immediately. Verify the contract
+    addresses core publishes and size your exposure accordingly.
   </Accordion>
 
   <Accordion title="Core risk">
@@ -160,8 +175,8 @@ Read [deposits and withdrawals](./deposits-and-withdrawals) for the steps.
   </Accordion>
 
   <Accordion title="Asset, liquidity, and yield risk">
-    Stablecoins can depeg. Collateral supplied to Aave depends on Aave's
-    contracts and available liquidity, and yield is variable. Yield does not
+    Stablecoins can depeg. Collateral in a pool with an Aave strategy depends
+    on Aave's contracts and available liquidity, and yield is variable. Yield does not
     guarantee principal or immediate liquidity.
   </Accordion>
 </AccordionGroup>

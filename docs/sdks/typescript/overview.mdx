@@ -73,7 +73,7 @@ const response = await client.fetch("https://api.example.com/data");
 | `client.fetch(input, init?)` | The global `fetch` signature. Pays a 4Mica 402 within the session's spend limits and retries once. |
 | `client.paymentFor(response)` | What `fetch` paid for a response, or `undefined`. |
 | `client.withdraw("2 USDC")` | Requests a withdrawal. The grace period starts now. |
-| `client.withdrawals()` | Pending withdrawal requests, each with `readyAt` and `ready`. |
+| `client.withdrawals()` | Pending withdrawal requests, each with `readyAt` and `ready`. `readyAt` counts the grace period stored with the request, which a later change to the Treasury's grace period does not move. |
 | `client.finalizeWithdrawal("USDC")` | Pays out a requested withdrawal once its grace period has ended. |
 | `client.cancelWithdrawal("USDC")` | Cancels a requested withdrawal. |
 | `client.positions()` | What the wallet still owes and is still owed: one entry per asset and settlement cycle, with its deadlines. |

@@ -29,6 +29,10 @@ Use Base Sepolia (`eip155:84532`) until your agent can deposit collateral, sign 
 
 Link the test wallet in the [4Mica dashboard](https://app.4mica.io) and watch its Payments page while you run the flow, or check it with `4mica status`.
 
+## Withdrawals on the testnets
+
+A testnet withdrawal waits out its grace period like a mainnet one. On Ethereum Sepolia the grace period is the `Treasury` default, 22 days, so a withdrawal requested there cannot be finalized for 22 days. Read `readyAt` from `client.withdrawals()` on either testnet rather than assuming a duration, and mint fresh test tokens instead of waiting on a withdrawal.
+
 ## Sandbox scenarios
 
 - The seller is allowed and price is within budget.
@@ -52,4 +56,4 @@ Move to mainnet when you can answer:
 - Can it stop mid-task?
 - Can you see every payment and why it happened?
 - Can you link payments to task logs and results?
-- Do withdrawals check open guarantees and settlement obligations first?
+- Does your exit procedure check open guarantees and settlement obligations before it requests a withdrawal? The `Treasury` does not.

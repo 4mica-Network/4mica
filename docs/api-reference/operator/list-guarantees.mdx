@@ -134,7 +134,7 @@ print(requests.get(url, headers={"Authorization": f"Bearer {os.environ['ACCESS_T
 | Code | Description |
 | --- | --- |
 | `200` | One page of guarantees. |
-| `400` | An address, `cycle_id`, or `after` cursor is malformed. |
+| `400` | An address, `cycle_id`, or `after` cursor is malformed; the body is `{ "error": "<message>" }`. A missing `cycle_id` or a non-numeric `limit` is also `400`, with a plain-text body from the request parser rather than JSON. |
 | `401` | The bearer token is missing or invalid, lacks `payment:read`, or belongs to another wallet. |
 | `404` | The cycle does not exist. |
 | `500` | Core could not load the guarantees. |

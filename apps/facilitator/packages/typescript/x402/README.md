@@ -272,8 +272,10 @@ network whose core can't be reached is skipped with a warning, so a mainnet outa
 testnet payments; a network you name in `networks` or `coreUrls` must connect. A payer always signs
 through a core, since every payment carries the asset's active settlement cycle, which only core
 knows. Pass `coreUrls` to override a network's core API URL and `networks` to limit the
-connections to the ones you use; a resource server can also steer payers with `extra.rpcUrl` in
-its requirements, which wins over both.
+connections to the ones you use. A `coreUrls` entry takes precedence over the `extra.rpcUrl` a
+resource server advertises in its requirements, which in turn takes precedence over the hosted
+core, so a seller can point a payer at its self-hosted core but never away from the one the payer
+chose.
 
 ```typescript
 const scheme = await FourMicaEvmScheme.create(account, {
@@ -411,7 +413,10 @@ request once with a new payment: it checkpoints when core asks for one
 (`invalid_4mica_credit_checkpoint_required`), relearns the active cycle and
 core's clock after a cycle or timestamp refusal, and waits out a checkpoint
 cutoff. Anything else, or a recovery that fails, reaches the caller as the
-`402`.
+`402`. The retry is signed under the refused payment's request id: a refused
+payment can still be redeemed later, once checkpointed or once its timestamp
+has passed, and core issues one guarantee per request id, so the seller can
+redeem only one of the two.
 
 ## Development
 

@@ -73,6 +73,33 @@ class AssetPosition:
 
 
 @dataclass
+class WithdrawalRequest:
+    """A pending withdrawal as the Treasury stores it."""
+
+    asset: str
+    amount: int
+    timestamp: int
+    """Unix seconds; 0 when none is pending."""
+    grace_period: int
+    """Seconds, snapshotted when the request was made. The Treasury finalizes
+    against this, not the current ``withdrawalGracePeriod``."""
+
+    @property
+    def ready_at(self) -> int:
+        """Unix seconds from which ``finalizeWithdrawal`` succeeds."""
+        return self.timestamp + self.grace_period
+
+    @classmethod
+    def from_gateway(cls, asset: str, raw: dict[str, Any]) -> WithdrawalRequest:
+        return cls(
+            asset=normalize_address(asset),
+            amount=parse_u256(raw["amount"]),
+            timestamp=int(raw["timestamp"]),
+            grace_period=int(raw["grace_period"]),
+        )
+
+
+@dataclass
 class StablecoinPosition:
     asset: str
     principal: int

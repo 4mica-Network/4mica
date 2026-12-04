@@ -4,6 +4,7 @@ import {
   ContractFunctionRevertedError,
   createPublicClient,
   createWalletClient,
+  decodeErrorResult,
   erc20Abi,
   getContract,
   type Hex,
@@ -34,28 +35,37 @@ import {
   AuthorizationCycleMismatchError,
   AuthorizationExpiredError,
   AuthorizationNotYetValidError,
+  ClaimConversionShortfallError,
   ClaimExceedsFundedLiquidityError,
+  ClaimedCreditExceedsCommittedError,
   ContractError,
   CycleNotFoundError,
+  CycleUnderfundedError,
   DepositsDisabledError,
   EscrowUnderflowError,
+  EthReconciliationLossError,
   ExactPaymentRequiredError,
   GracePeriodNotElapsedError,
   InsufficientAvailableError,
   InsufficientLiquidityError,
   InvalidCycleStatusError,
   InvalidProofError,
+  InvalidSignatureError,
+  NativeAssetUnsupportedError,
   NoWithdrawalRequestedError,
   PausedError,
   PaymentFinalityPendingError,
   PaymentWindowElapsedError,
   PoolInsolventError,
+  ReconciliationLossError,
+  ResolvedDebitExceedsCommittedError,
   RevertedOnChainError,
   StablecoinDepositsDisabledError,
   TransactionOutcomeUnknownError,
   TransferFailedError,
   UnknownRevertError,
   UnsupportedAssetError,
+  UserShareUnderflowError,
   ValueMismatchError,
   ZeroCollateralCreditError,
 } from "@/errors";
@@ -90,6 +100,21 @@ function describeReason(reason: string): string {
  * {@link UnknownRevertError}; anything without revert data stays a plain
  * {@link ContractError} carrying the extracted message.
  */
+// A ClearingHouse call can revert inside the Treasury it calls, and the
+// Treasury's error bubbles up unchanged, so a revert is decoded against both.
+const revertAbi = [...treasuryAbi, ...clearingHouseAbi].filter(
+  (item) => item.type === "error",
+);
+
+function decodeAnyContractError(raw: Hex | undefined) {
+  if (raw === undefined) return undefined;
+  try {
+    return decodeErrorResult({ abi: revertAbi, data: raw });
+  } catch {
+    return undefined;
+  }
+}
+
 function decodeRevert(error: unknown, context: string): ContractError | null {
   if (!(error instanceof BaseError)) return null;
   const revert = error.walk(
@@ -97,8 +122,9 @@ function decodeRevert(error: unknown, context: string): ContractError | null {
   );
   if (!(revert instanceof ContractFunctionRevertedError)) return null;
 
-  const name = revert.data?.errorName;
-  const args = revert.data?.args ?? [];
+  const data = revert.data ?? decodeAnyContractError(revert.raw);
+  const name = data?.errorName;
+  const args = data?.args ?? [];
   switch (name) {
     case "AmountZero":
       return new AmountZeroError(`${context}: amount is zero`);
@@ -184,6 +210,52 @@ function decodeRevert(error: unknown, context: string): ContractError | null {
       return new AuthorizationCycleMismatchError(
         revertStr(args[0]),
         revertStr(args[1]),
+      );
+    case "CycleUnderfunded":
+      return new CycleUnderfundedError(
+        revertU256(args[0]),
+        revertU256(args[1]),
+      );
+    case "ClaimedCreditExceedsCommitted":
+      return new ClaimedCreditExceedsCommittedError(
+        revertU256(args[0]),
+        revertU256(args[1]),
+      );
+    case "ResolvedDebitExceedsCommitted":
+      return new ResolvedDebitExceedsCommittedError(
+        revertU256(args[0]),
+        revertU256(args[1]),
+      );
+    case "ClaimConversionShortfall":
+      return new ClaimConversionShortfallError(
+        revertU256(args[0]),
+        revertU256(args[1]),
+      );
+    case "NativeAssetUnsupported":
+      return new NativeAssetUnsupportedError(
+        `${context}: a native-asset cycle cannot be paid by signature`,
+      );
+    case "InvalidSignature":
+      return new InvalidSignatureError(
+        `${context}: the authorization is not signed by the user`,
+      );
+    case "ReconciliationLoss":
+      return new ReconciliationLossError(
+        revertStr(args[0]),
+        revertU256(args[1]),
+        revertU256(args[2]),
+      );
+    case "EthReconciliationLoss":
+      return new EthReconciliationLossError(
+        revertU256(args[0]),
+        revertU256(args[1]),
+      );
+    case "UserShareUnderflow":
+      return new UserShareUnderflowError(
+        revertStr(args[0]),
+        revertStr(args[1]),
+        revertU256(args[2]),
+        revertU256(args[3]),
       );
     case "Error":
     case "Panic":
@@ -542,7 +614,28 @@ export class ContractGateway {
     );
   }
 
-  /** Seconds. */
+  /**
+   * The signer's outstanding withdrawal request for `asset` (the zero
+   * address for the native asset), as the Treasury stores it: `timestamp`
+   * is 0 when there is none, and `gracePeriod` is the one in effect when it
+   * was made, which is what finalizing it waits out.
+   */
+  async withdrawalRequest(
+    asset: string,
+  ): Promise<{ timestamp: bigint; amount: bigint; gracePeriod: bigint }> {
+    const account = this.walletClient.account;
+    if (!account) {
+      throw new ContractError("wallet client has no account configured");
+    }
+    const [timestamp, amount, gracePeriod] = await this.view(
+      () =>
+        this.contract.read.withdrawalRequests([account.address, asset as Hex]),
+      "withdrawalRequests read failed",
+    );
+    return { timestamp, amount, gracePeriod };
+  }
+
+  /** Seconds; what a new withdrawal request waits out. */
   async withdrawalGracePeriod(): Promise<bigint> {
     return this.view(
       () => this.contract.read.withdrawalGracePeriod(),

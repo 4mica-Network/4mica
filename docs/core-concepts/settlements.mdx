@@ -53,14 +53,16 @@ sequenceDiagram
     Debtor->>ClearingHouse: payNetDebit
     Creditor->>ClearingHouse: claimNetCreditFor
     Core->>ClearingHouse: settleDefaultsFromCollateralBatch (unpaid debits only)
+    Core->>ClearingHouse: fundCreditorsFromPoolBatch (unclaimed credits only)
     Core->>ClearingHouse: finalizeCycle
 ```
 
 1. **Net.** After the cycle ends and its pending validations resolve, core adds up what each participant owes and is owed in each asset. The difference is that participant's net position.
 2. **Commit.** Core commits a Merkle root of the net positions to the `ClearingHouse`.
 3. **Pay.** Each net debtor pays its net debit before the payment deadline. Core supplies the amount and the Merkle proof; the caller only names the cycle.
-4. **Claim.** Each net creditor claims its net credit. A credit is claimable once every debtor in the cycle has paid, and otherwise once the unpaid debits have been taken from collateral. Anyone may submit the claim; the funds go to the creditor.
+4. **Claim.** Each net creditor can claim its net credit to its wallet. A credit is claimable once every debtor in the cycle has paid, and otherwise once the unpaid debits have been taken from collateral. Anyone may submit the claim; the funds go to the creditor.
 5. **Default.** After the finality deadline, core settles any unpaid net debit from the debtor's collateral in the `Treasury`. The recipient does nothing.
+6. **Unclaimed credits.** In the same step, core pays every credit not yet claimed into the creditor's `Treasury` collateral with `fundCreditorsFromPoolBatch`. The credit is then collateral, not wallet funds: it can back the creditor's own payments, and taking it out needs a withdrawal and its grace period. Whichever lands first, the creditor's claim or core's funding, resolves the credit. In a cycle with a default, core takes the debit and funds the open credits in the same step, so those credits normally end up as collateral.
 
 See [netting cycles](/core-concepts/bilateral-netting-cycles) for how the net positions are computed.
 
@@ -69,7 +71,7 @@ See [netting cycles](/core-concepts/bilateral-netting-cycles) for how the net po
 | Role | Meaning | What to do |
 | --- | --- | --- |
 | Net debtor | Owes more than it is owed in the cycle. | Pay the net debit before the payment deadline. |
-| Net creditor | Is owed more than it owes in the cycle. | Claim the net credit once the cycle is funded. |
+| Net creditor | Is owed more than it owes in the cycle. | Claim the net credit to its wallet once the cycle is funded, or leave it for core to pay into its collateral after finality. |
 
 One wallet can be a debtor in one cycle or asset and a creditor in another.
 
@@ -82,7 +84,7 @@ Each committed cycle has two deadlines, both set by the deployment:
 - **Payment deadline** (`payBy`). The `ClearingHouse` refuses a debtor's payment after it.
 - **Finality** (`finalAt`). After it, an unpaid net debit is taken from the debtor's collateral.
 
-Core's defaults are 2 hours and 4 hours after the commit. The hosted testnets run shorter windows, so read the deadlines from the position and do not hard-code them. The full default timeline is in [transaction lifecycle](/core-concepts/transaction-lifecycle#how-the-cycle-settles).
+Core's defaults are 2 hours and 4 hours after core sends the commit, counted from the later of its own clock and the chain's latest block. Both are written into the `ClearingHouse` with the cycle. The hosted testnets run shorter windows, so read the deadlines from the position and do not hard-code them. The full default timeline is in [transaction lifecycle](/core-concepts/transaction-lifecycle#how-the-cycle-settles).
 
 ## Defaults
 
@@ -109,7 +111,7 @@ You pay gas yourself when the debit is in native ETH, when you choose the self-f
 **Seller**
 
 - Store each guarantee receipt with the request it paid for.
-- Claim net credits when their cycles are funded, or run `client.settle({ only: "claim" })` on a schedule.
+- Claim net credits when their cycles are funded, or run `client.settle({ only: "claim" })` on a schedule. A credit still unclaimed at finality is paid into your `Treasury` collateral instead of your wallet.
 
 **Buyer**
 

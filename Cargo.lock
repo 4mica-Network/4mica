@@ -123,6 +123,7 @@ dependencies = [
  "alloy-eips 2.4.2",
  "alloy-ens",
  "alloy-genesis",
+ "alloy-json-rpc 2.4.2",
  "alloy-network 2.4.2",
  "alloy-provider 2.4.2",
  "alloy-rpc-client 2.4.2",

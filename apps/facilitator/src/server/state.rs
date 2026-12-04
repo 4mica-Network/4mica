@@ -686,6 +686,18 @@ impl FourMicaHandler {
             ));
         }
 
+        // Core refuses a deadline that is not in the future. It also refuses one closer than its
+        // minimum validation window, but does not publish that window, so that check is core's
+        // alone and surfaces from `/settle` as `invalid_payload`.
+        if let Some(deadline) = required.deadline
+            && deadline <= unix_now()
+        {
+            return Err(ValidationError::InvalidRequirements(format!(
+                "extra.validation.deadline {deadline} has passed; the resource server must ask \
+                 for a later one"
+            )));
+        }
+
         Ok(())
     }
 
@@ -826,6 +838,12 @@ fn ensure_receipt_matches_request(
         }
     }
     Ok(())
+}
+
+fn unix_now() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs())
 }
 
 pub fn resolve_x402_version(

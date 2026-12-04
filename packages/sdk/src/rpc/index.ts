@@ -22,6 +22,7 @@ import {
   CorePublicParameters,
   PayerGuaranteesPage,
   PaymentRequest,
+  RecipientGuaranteesPage,
   RecipientPaymentInfo,
   type SignedCheckpoint,
   SupportedTokensResponse,
@@ -351,6 +352,36 @@ export class RpcProxy {
     return PayerGuaranteesPage.fromRpc(raw);
   }
 
+  /**
+   * One page of the guarantees issued to `recipient` in a cycle, whatever
+   * their settlement status, in the order core stored them: what the
+   * recipient was paid.
+   *
+   * @param cycleId - The cycle's on-chain `bytes32` id (`cycleId` on a
+   *   position or an active cycle), not its text id.
+   * @param page - `limit` defaults to 100 and is capped at 500 by core;
+   *   `after` is the `nextCursor` of the page before.
+   */
+  async listRecipientGuarantees(
+    recipient: string,
+    cycleId: string,
+    page: { limit?: number; after?: string } = {},
+  ): Promise<RecipientGuaranteesPage> {
+    const query = new URLSearchParams({
+      cycle_id: normalizeBytes32Hex(cycleId),
+    });
+    if (page.limit !== undefined) query.set("limit", String(page.limit));
+    if (page.after !== undefined) query.set("after", page.after);
+    const raw = await this.get<Record<string, unknown>>(
+      `/core/recipients/${recipient}/guarantees?${query}`,
+    );
+    return RecipientGuaranteesPage.fromRpc(raw);
+  }
+
+  /**
+   * @deprecated Core no longer records the payments this lists, so it only
+   * returns old rows. Use {@link listRecipientGuarantees}.
+   */
   async listRecipientPayments(
     recipientAddress: string,
   ): Promise<RecipientPaymentInfo[]> {

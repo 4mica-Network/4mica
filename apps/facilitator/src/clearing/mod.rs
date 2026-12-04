@@ -572,22 +572,44 @@ pub fn parse_pay_cycle_id(value: &str) -> Result<&str, PayError> {
     parse_cycle_id(value).map_err(|err| PayError::InvalidRequest(err.to_string()))
 }
 
-/// The cycle id is core's identifier, not ours, so it stays a string — but it travels in a URL
-/// path, so anything that could restructure that URL is rejected rather than encoded.
+/// The cycle's text id, which is the only form core looks a cycle up by: the asset's lowercase
+/// `0x` address and the period's start in unix seconds, as core's `cycle_id_for` writes it
+/// (`0x833589fcd6edb6e08f4c7c32d4f71b54bda02913:1800000000`). Core answers with it as
+/// `cycle_id_text`. The 0x-prefixed on-chain hash of that id names no cycle in core, so it is
+/// refused here rather than sent off to come back as a 404. Checking the exact shape also keeps
+/// anything that could restructure the URL the id is spliced into out of it.
 pub fn parse_cycle_id(value: &str) -> Result<&str, ClaimError> {
     let cycle_id = value.trim();
     if cycle_id.is_empty() {
         return Err(ClaimError::InvalidRequest("cycleId cannot be empty".into()));
     }
-    if !cycle_id
-        .chars()
-        .all(|c| c.is_ascii_alphanumeric() || matches!(c, ':' | '-' | '_'))
-    {
-        return Err(ClaimError::InvalidRequest(format!(
-            "invalid cycle id: {cycle_id}"
-        )));
+    if is_cycle_text_id(cycle_id) {
+        return Ok(cycle_id);
     }
-    Ok(cycle_id)
+    let hint = if cycle_id.parse::<B256>().is_ok() {
+        "that is the cycle's on-chain hash; pass core's text id (`cycle_id_text`)"
+    } else {
+        "expected core's text id: `<lowercase asset address>:<period start in unix seconds>`"
+    };
+    Err(ClaimError::InvalidRequest(format!(
+        "invalid cycle id {cycle_id}: {hint}"
+    )))
+}
+
+fn is_cycle_text_id(value: &str) -> bool {
+    let Some((asset, period_start)) = value.split_once(':') else {
+        return false;
+    };
+    let lowercase_address = asset.len() == 42
+        && asset.starts_with("0x")
+        && asset[2..]
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b));
+    // Round-tripped so a sign, leading zeros or whitespace, none of which core writes, fail too.
+    let unix_seconds = period_start
+        .parse::<u64>()
+        .is_ok_and(|secs| secs.to_string() == period_start);
+    lowercase_address && unix_seconds
 }
 
 #[cfg(test)]
@@ -638,21 +660,60 @@ mod tests {
         assert_eq!(err.code(), ErrorCode::InvalidPayload);
     }
 
+    const USDC_CYCLE: &str = "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913:1800000000";
+
     #[test]
-    fn both_cycle_id_forms_are_accepted() {
+    fn the_text_id_core_writes_is_accepted() {
         assert_eq!(
-            parse_cycle_id(" eth:1800000000 ").unwrap(),
-            "eth:1800000000"
+            parse_cycle_id(&format!(" {USDC_CYCLE} ")).unwrap(),
+            USDC_CYCLE
         );
+        let native = format!("{:#x}:0", Address::ZERO);
+        assert_eq!(parse_cycle_id(&native).unwrap(), native);
+    }
+
+    /// Core keys cycles by text id only; the hash would come back from core as an unknown cycle.
+    #[test]
+    fn the_on_chain_hash_is_refused_with_a_pointer_to_the_text_id() {
         let hash = format!("{:#x}", B256::repeat_byte(0xaa));
-        assert_eq!(parse_cycle_id(&hash).unwrap(), hash);
+        let err = parse_cycle_id(&hash).expect_err("hash");
+        assert_eq!(err.code(), ErrorCode::InvalidPayload);
+        assert!(err.to_string().contains("cycle_id_text"), "{err}");
+    }
+
+    /// Core writes the address lowercase and the start as plain decimal; any other spelling names
+    /// no cycle in core.
+    #[test]
+    fn a_text_id_spelled_differently_from_cores_is_refused() {
+        for other in [
+            "eth:1800000000",
+            "0x833589FCD6EDB6E08F4C7C32D4F71B54BDA02913:1800000000",
+            "0x833589fcd6edb6e08f4c7c32d4f71b54bda0291:1800000000",
+            "833589fcd6edb6e08f4c7c32d4f71b54bda02913:1800000000",
+            "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913:01800000000",
+            "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913:+1800000000",
+            "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913:-1",
+            "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913:",
+            "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
+        ] {
+            let err = parse_cycle_id(other).expect_err(other);
+            assert_eq!(err.code(), ErrorCode::InvalidPayload, "{other}");
+        }
     }
 
     /// The cycle id is spliced into the path of a GET against core, so anything that could
     /// restructure that URL must be refused, not encoded.
     #[test]
     fn a_cycle_id_that_could_escape_its_path_segment_is_rejected() {
-        for hostile in ["", "a/b", "..", "eth:1?admin", "eth:1#x", "eth 1"] {
+        for hostile in [
+            "",
+            "a/b",
+            "..",
+            "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913:1?admin",
+            "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913:1#x",
+            "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913:1/../x",
+            "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913: 1",
+        ] {
             let err = parse_cycle_id(hostile).expect_err(hostile);
             assert_eq!(err.code(), ErrorCode::InvalidPayload, "{hostile}");
         }

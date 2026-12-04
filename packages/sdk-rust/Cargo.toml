@@ -52,6 +52,7 @@ cdp = ["dep:cdp-sdk", "dep:reqwest-middleware", "dep:reqwest-012"]
 # `make test-sdk`; they self-skip unless SDK_LOCAL_E2E=1. What remains here are
 # offline tests that only exercise the SDK's own surface against mock servers.
 [dev-dependencies]
+alloy = { workspace = true, features = ["json-rpc"] }
 tokio = { workspace = true }
 chrono = { workspace = true }
 serial_test = { workspace = true }

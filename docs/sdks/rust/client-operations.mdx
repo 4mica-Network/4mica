@@ -167,7 +167,7 @@ println!("{} guaranteed to {}", guarantee.amount, guarantee.recipient);
 - `sign_request(payload)`: signs the payload as the payer and returns a `PaymentRequest`.
 - `issue_guarantee(request)`: redeems a signed request for core's `GuaranteeReceipt`, as the recipient.
 - `verify_guarantee(&receipt)`: checks that core's guarantee signer signed the receipt and returns the `Guarantee` it attests.
-- `list_received()`: payments guaranteed to the signer as a recipient.
+- `list_received()`: deprecated. It reads core's `GET /core/recipients/{recipient}/payments`, which no longer records new payments. List what a recipient was paid in a cycle with core's [`GET /core/recipients/{recipient}/guarantees`](/api-reference/operator/list-guarantees); this SDK does not wrap it yet.
 - `active_cycle(asset)`: the cycle payments for the asset must be signed for right now.
 - `checkpoint_active_cycle(asset)` and `checkpoint_cycle(asset, cycle_id)`: sign and submit a checkpoint; see [Checkpoints](#checkpoints).
 

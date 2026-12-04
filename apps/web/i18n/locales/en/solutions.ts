@@ -232,7 +232,7 @@ export const solutions: SolutionContent[] = [
         cards: [
           {
             title: "Settle in stablecoins",
-            desc: "Receive payment in the assets enabled by your deployment. USDC and USDT are common defaults.",
+            desc: "Receive payment in the assets enabled by your deployment. On Base that is USDC.",
             icon: "ri-exchange-dollar-line",
           },
           {
@@ -522,7 +522,7 @@ export const solutions: SolutionContent[] = [
       },
       {
         title: "Talk through agent risk",
-        desc: "Design collateral, limits, and settlement cadence for your agent network.",
+        desc: "Design collateral and limits for your agent network, and a dedicated deployment if it needs its own settlement cadence.",
         icon: "ri-chat-3-line",
         href: links.mailto.sales,
       },
@@ -563,7 +563,7 @@ export const solutions: SolutionContent[] = [
       },
       {
         title: "Yield on collateral",
-        desc: "Stablecoin deposits are supplied to Aave and accrue yield while they back payments.",
+        desc: "Stablecoin deposits in a pool with a yield strategy, such as USDC on Base, are supplied to Aave and accrue yield while they back payments.",
         icon: "ri-percent-line",
       },
       {
@@ -696,7 +696,7 @@ export const solutions: SolutionContent[] = [
         cards: [
           {
             title: "Keep an on-chain claim path",
-            desc: "Use signed guarantees while keeping a path to on-chain claims and dispute handling.",
+            desc: "Use signed guarantees while keeping an on-chain path for claims and defaults. Disputes are settled off-chain before netting, by the validator a guarantee names.",
             icon: "ri-shield-check-line",
           },
           {
@@ -721,7 +721,7 @@ export const solutions: SolutionContent[] = [
           },
           {
             title: "Withdraw with clear rules",
-            desc: "Withdrawals wait a grace period, so open obligations settle before funds leave.",
+            desc: "Withdrawals wait a grace period, so a missed payment can still be covered from collateral before funds leave.",
             icon: "ri-lock-unlock-line",
           },
         ],
@@ -768,7 +768,7 @@ export const solutions: SolutionContent[] = [
       {
         question: "Is 4Mica custodial?",
         answer:
-          "No. Collateral is held by the Treasury contract against each user's own position, and it leaves only through that user's withdrawal or to settle that user's own unpaid net debit.",
+          "No. Collateral is held by the Treasury contract against each user's own position. It leaves through that user's withdrawal, or through the ClearingHouse, the only contract holding the Treasury's controller role, which takes no more than the user signed for to cover their unpaid net debit. Governance can grant that role elsewhere, after a delay of at least 72 hours on Base.",
       },
       {
         question: "Why not settle every cryptocurrency payment directly?",
@@ -1036,7 +1036,7 @@ export const solutions: SolutionContent[] = [
       },
       {
         title: "Configurable SLAs",
-        desc: "Set service terms and dispute windows that match your contracts.",
+        desc: "Set service terms and validation deadlines that match your contracts.",
         icon: "ri-shield-keyhole-line",
       },
       {

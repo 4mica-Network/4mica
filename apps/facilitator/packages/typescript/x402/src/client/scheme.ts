@@ -38,6 +38,7 @@ export interface FourMicaEvmSchemeClientOptions {
 
 /** A connected core: the flow that signs for it and the client behind it. */
 interface Payer {
+  /** The flow that signs for this core. */
   flow: Pick<X402Flow, 'signPayment' | 'signPaymentV2'>
   payment: RecoveringPayer
 }
@@ -54,25 +55,35 @@ export class FourMicaEvmScheme implements SchemeNetworkClient {
   /**
    * When the facilitator refuses a payment for something the payer can fix
    * (a checkpoint core wants, a stale cycle or clock, a checkpoint cutoff),
-   * fix it and have x402 retry the request once with a freshly signed payment.
-   * A recovery that fails leaves the refusal for the caller.
+   * fix it and have x402 retry the request once with a freshly signed payment
+   * under the refused one's request id. A recovery that fails leaves the
+   * refusal for the caller.
    */
   readonly schemeHooks: SchemeClientHooks = {
-    onPaymentResponse: async ({ requirements, settleResponse }) => {
+    onPaymentResponse: async ({ paymentPayload, requirements, settleResponse }) => {
       if (!settleResponse || settleResponse.success) return
       const payer = this.payers.get(this.rpcUrlFor(requirements) ?? '')
       if (!payer) return
+      let recovered: boolean
       try {
-        if (await recoverRefusedPayment(payer.payment, requirements.asset, settleResponse)) {
-          return { recovered: true }
-        }
+        recovered = await recoverRefusedPayment(payer.payment, requirements.asset, settleResponse)
       } catch {
         // The caller still gets the refusal, which names what to fix.
+        return
       }
+      if (!recovered) return
+      const reqId = reqIdOf(paymentPayload.payload)
+      // Without it the retry could be redeemed alongside the refused one.
+      if (reqId === undefined) return
+      this.retryReqIds.set(requirementsKey(requirements), reqId)
+      return { recovered: true }
     },
   }
   // rpcUrl -> connected core
   private readonly payers = new Map<string, Payer>()
+  // requirements -> the request id of the payment refused for them, for the
+  // retry x402 signs after a recovery
+  private readonly retryReqIds = new Map<string, bigint>()
   // rpcUrl -> the tokens that core accepts guarantees against
   private readonly tokensByRpcUrl = new Map<string, SupportedTokenInfo[]>()
 
@@ -85,7 +96,10 @@ export class FourMicaEvmScheme implements SchemeNetworkClient {
     const cfg = new ConfigBuilder().rpcUrl(rpcUrl).signer(signer).build()
     const client = await Client.connect(cfg)
 
-    return { flow: X402Flow.fromClient(client), payment: client.payment }
+    return {
+      flow: X402Flow.fromClient(client),
+      payment: client.payment,
+    }
   }
 
   /** Core's token list. Private static so tests can stub the network call. */
@@ -145,11 +159,14 @@ export class FourMicaEvmScheme implements SchemeNetworkClient {
     if (!rpcUrl) {
       throw new Error(`No core API URL known for network ${network}`)
     }
-    const x402Flow = (await this.payerFor(rpcUrl)).flow
+    const payer = await this.payerFor(rpcUrl)
+    const x402Flow = payer.flow
+    const reqId = this.takeRetryReqId(paymentRequirements)
 
     if (x402Version === 1) {
       const signed = await x402Flow.signPayment(
-        paymentRequirements as unknown as Record<string, unknown>
+        paymentRequirements as unknown as Record<string, unknown>,
+        { reqId }
       )
       return {
         x402Version: 1,
@@ -177,7 +194,7 @@ export class FourMicaEvmScheme implements SchemeNetworkClient {
         }),
         accepts: [accepted],
       })
-      const signed = await x402Flow.signPaymentV2(paymentRequired, accepted)
+      const signed = await x402Flow.signPaymentV2(paymentRequired, accepted, { reqId })
 
       return {
         x402Version: 2,
@@ -188,20 +205,37 @@ export class FourMicaEvmScheme implements SchemeNetworkClient {
     throw new Error(`Unsupported x402Version: ${x402Version}`)
   }
 
+  /**
+   * The refused payment's request id, once. A refused payment can still be
+   * redeemed later, once checkpointed or once its timestamp has passed; core
+   * issues one guarantee per request id, so the seller gets the refused
+   * payment or its retry, never both.
+   */
+  private takeRetryReqId(requirements: PaymentRequirements): bigint | undefined {
+    const key = requirementsKey(requirements)
+    const reqId = this.retryReqIds.get(key)
+    this.retryReqIds.delete(key)
+    return reqId
+  }
+
   private coreUrl(network: Network): string | undefined {
     return this.coreUrls[network] ?? resolveNetworkRpcUrl(network)
   }
 
   /**
    * The core that signs `paymentRequirements`. Every payment carries core's
-   * active settlement cycle, so the payer always connects to a core: the one a
-   * resource server names in `extra.rpcUrl`, then the payer's own overrides,
-   * then the hosted deployment.
+   * active settlement cycle, so the payer always connects to a core: the
+   * payer's own `coreUrls` entry, then the one a resource server names in
+   * `extra.rpcUrl` (a seller on a self-hosted core), then the hosted
+   * deployment. The payer's own setting wins, so a seller cannot point it at
+   * a core of the seller's choosing.
    */
   private rpcUrlFor(paymentRequirements: PaymentRequirements): string | undefined {
+    const network = paymentRequirements.network as Network
     return (
+      this.coreUrls[network] ||
       (paymentRequirements.extra?.rpcUrl as string | undefined) ||
-      this.coreUrl(paymentRequirements.network as Network)
+      resolveNetworkRpcUrl(network)
     )
   }
 
@@ -215,5 +249,31 @@ export class FourMicaEvmScheme implements SchemeNetworkClient {
       this.tokensByRpcUrl.set(rpcUrl, tokens)
     }
     return payer
+  }
+}
+
+/** A stable key for `requirements`, whatever order their fields are in. */
+function requirementsKey(requirements: PaymentRequirements): string {
+  return JSON.stringify(requirements, (_key, value: unknown) =>
+    value !== null && typeof value === 'object' && !Array.isArray(value)
+      ? Object.fromEntries(
+          Object.entries(value as Record<string, unknown>).sort(([a], [b]) =>
+            a < b ? -1 : a > b ? 1 : 0
+          )
+        )
+      : value
+  )
+}
+
+/** The request id a signed payment carries, `undefined` when it cannot be read. */
+function reqIdOf(payload: Record<string, unknown>): bigint | undefined {
+  const inner = payload.payload
+  if (inner === null || typeof inner !== 'object') return undefined
+  const reqId = (inner as Record<string, unknown>).req_id
+  if (typeof reqId !== 'string' || reqId.trim() === '') return undefined
+  try {
+    return BigInt(reqId)
+  } catch {
+    return undefined
   }
 }
