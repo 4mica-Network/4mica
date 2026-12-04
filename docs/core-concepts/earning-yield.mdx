@@ -33,7 +33,7 @@ Three limits apply:
 
 - **Stablecoins only.** Native ETH collateral sits in the `Treasury` and earns nothing.
 - **Per deployment.** A pool with no strategy holds its assets idle and earns nothing. Do not assume a rate for a network you have not checked.
-- **A protocol yield fee may apply.** The `Treasury` can keep a share of the yield, set by governance and capped at 50%. Your position earns the rest. The fee is taken from yield, never from principal.
+- **A protocol yield fee may apply.** The `Treasury` can keep a share of the yield, set by governance and capped at 50%. On Base it is 0.1% (10 basis points) of the yield, and the USDC pool invests through an Aave v3 strategy. Your position earns the rest. The fee is taken from yield, never from principal.
 
 ## Check a position
 
@@ -113,7 +113,7 @@ Size collateral for your payments first: what you expect to sign in a cycle, plu
     No. Principal backs guarantees. Yield is withdrawable value on top.
   </Accordion>
   <Accordion title="Do I earn on the testnets?">
-    The testnets use Aave's test tokens, which have no value. Any yield there is for testing only.
+    Not on Ethereum Sepolia: its `Treasury` was deployed without a yield strategy, so its pools hold their assets idle. Wherever a testnet pool does have a strategy, the tokens are Aave's test tokens and the yield has no value. `position.strategy` shows whether a pool has one.
   </Accordion>
   <Accordion title="Which assets are supported?">
     Ask the deployment with [`GET /core/tokens`](/api-reference/operator/tokens).

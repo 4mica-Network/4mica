@@ -1,3 +1,4 @@
+use alloy::primitives::Address;
 use async_trait::async_trait;
 use reqwest::{StatusCode, Url};
 use rpc::{
@@ -5,14 +6,14 @@ use rpc::{
     ERROR_CODE_DUPLICATE_GUARANTEE, ERROR_CODE_FUTURE_TIMESTAMP,
     ERROR_CODE_INSUFFICIENT_COLLATERAL, ERROR_CODE_STALE_TIMESTAMP,
     ERROR_CODE_TIMESTAMP_NOT_PAST_CUTOFF, ERROR_CODE_USER_NOT_REGISTERED,
-    ERROR_CODE_USER_SUSPENDED, GuaranteeReceipt, PaymentRequest, RpcProxy,
+    ERROR_CODE_USER_SUSPENDED, GuaranteeReceipt, PaymentRequest, PaymentRequestPayload, RpcProxy,
 };
 use serde_json::Value;
 use std::sync::Arc;
 use thiserror::Error;
 use tracing::{debug, warn};
 
-use crate::auth::AuthSession;
+use crate::auth::{AuthSession, SessionError};
 use crate::error_code::ErrorCode;
 
 #[async_trait]
@@ -31,6 +32,7 @@ pub struct IssueError {
     pub details: Option<Value>,
     /// True when core turned the request itself down, rather than failing to process it.
     pub refused: bool,
+    pub recipient: Option<Address>,
 }
 
 impl IssueError {
@@ -40,6 +42,29 @@ impl IssueError {
             original_code: None,
             details: None,
             refused: false,
+            recipient: None,
+        }
+    }
+
+    pub fn from_core(err: ApiClientError, payment: &PaymentRequestPayload) -> Self {
+        match err {
+            ApiClientError::Api {
+                status,
+                message,
+                code,
+                details,
+            } => Self {
+                refused: refuses_the_request(status, code.as_deref()),
+                message,
+                original_code: code,
+                details,
+                recipient: distinct_recipient(payment),
+            },
+            // Logged here and not returned: a transport error names the URL it failed against.
+            other => {
+                warn!(error = %other, "could not reach core");
+                Self::unavailable("could not reach core".into())
+            }
         }
     }
 
@@ -52,7 +77,7 @@ impl IssueError {
             Some(ERROR_CODE_FUTURE_TIMESTAMP) => ErrorCode::FutureTimestamp,
             Some(ERROR_CODE_STALE_TIMESTAMP) => ErrorCode::StaleTimestamp,
             Some(ERROR_CODE_USER_NOT_REGISTERED) => ErrorCode::PayerNotRegistered,
-            Some(ERROR_CODE_USER_SUSPENDED) => ErrorCode::PayerSuspended,
+            Some(ERROR_CODE_USER_SUSPENDED) => self.suspended(),
             Some(ERROR_CODE_DUPLICATE_GUARANTEE) => ErrorCode::DuplicateRequest,
             Some(unmapped) => {
                 warn!(
@@ -65,6 +90,19 @@ impl IssueError {
         }
     }
 
+    fn suspended(&self) -> ErrorCode {
+        let named = self
+            .details
+            .as_ref()
+            .and_then(|details| details.get("user"))
+            .and_then(Value::as_str)
+            .and_then(|user| user.parse::<Address>().ok());
+        match (named, self.recipient) {
+            (Some(named), Some(recipient)) if named == recipient => ErrorCode::RecipientSuspended,
+            _ => ErrorCode::PayerSuspended,
+        }
+    }
+
     fn uncoded(&self) -> ErrorCode {
         if self.refused {
             ErrorCode::InvalidPayload
@@ -74,31 +112,17 @@ impl IssueError {
     }
 }
 
-impl From<ApiClientError> for IssueError {
-    fn from(err: ApiClientError) -> Self {
-        match err {
-            ApiClientError::Api {
-                status,
-                message,
-                code,
-                details,
-            } => Self {
-                message,
-                original_code: code,
-                details,
-                // A 401 rejects this facilitator's own credentials, not the payer's request. Not
-                // 403: core answers a suspended payer with it.
-                refused: status.is_client_error()
-                    && status != StatusCode::TOO_MANY_REQUESTS
-                    && status != StatusCode::UNAUTHORIZED,
-            },
-            // Logged here and not returned: a transport error names the URL it failed against.
-            other => {
-                warn!(error = %other, "could not reach core");
-                Self::unavailable("could not reach core".into())
-            }
-        }
-    }
+fn distinct_recipient(payment: &PaymentRequestPayload) -> Option<Address> {
+    let recipient = payment.recipient_address().parse::<Address>().ok()?;
+    let payer = payment.user_address().parse::<Address>().ok();
+    (payer != Some(recipient)).then_some(recipient)
+}
+
+fn refuses_the_request(status: StatusCode, code: Option<&str>) -> bool {
+    status.is_client_error()
+        && status != StatusCode::UNAUTHORIZED
+        && status != StatusCode::TOO_MANY_REQUESTS
+        && !(status == StatusCode::CONFLICT && code.is_none())
 }
 
 pub struct LiveGuaranteeIssuer {
@@ -118,21 +142,40 @@ impl LiveGuaranteeIssuer {
 #[async_trait]
 impl GuaranteeIssuer for LiveGuaranteeIssuer {
     async fn issue(&self, request: PaymentRequest) -> Result<GuaranteeReceipt, IssueError> {
-        let mut proxy = self.proxy.clone();
-        if let Some(auth) = &self.auth {
-            let token = auth.access_token().await.map_err(|err| {
-                warn!(error = %err, "could not authenticate with core");
-                IssueError::unavailable("could not authenticate with core".into())
-            })?;
-            proxy = proxy.with_bearer_token(token);
-        }
-
         debug!(
             req_id = %request.payload.req_id(),
             cycle_id = %request.payload.cycle_id(),
             "Sending core guarantee request"
         );
-        let receipt = proxy.issue_guarantee(request).await?;
+        let issued = match &self.auth {
+            None => self.proxy.issue_guarantee(request.clone()).await,
+            Some(auth) => {
+                let issued = auth
+                    .with_token(
+                        |token| {
+                            let proxy = self.proxy.clone().with_bearer_token(token);
+                            let request = request.clone();
+                            async move { proxy.issue_guarantee(request).await }
+                        },
+                        |err| {
+                            matches!(err, ApiClientError::Api { status, .. }
+                                if *status == StatusCode::UNAUTHORIZED)
+                        },
+                    )
+                    .await;
+                match issued {
+                    Ok(receipt) => Ok(receipt),
+                    Err(SessionError::Call(err)) => Err(err),
+                    Err(SessionError::Auth(err)) => {
+                        warn!(error = %err, "could not authenticate with core");
+                        return Err(IssueError::unavailable(
+                            "could not authenticate with core".into(),
+                        ));
+                    }
+                }
+            }
+        };
+        let receipt = issued.map_err(|err| IssueError::from_core(err, &request.payload))?;
         debug!(receipt = %receipt.receipt, "Core guarantee response");
         Ok(receipt)
     }
@@ -141,40 +184,162 @@ impl GuaranteeIssuer for LiveGuaranteeIssuer {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::fake_core::FakeCore;
     use serde_json::json;
+
+    const PAYER: &str = "0x00000000000000000000000000000000000000aa";
+    const RECIPIENT: &str = "0x00000000000000000000000000000000000000bb";
+
+    fn payment() -> PaymentRequest {
+        serde_json::from_value(json!({
+            "payload": {
+                "version": "v1",
+                "user_address": PAYER,
+                "recipient_address": RECIPIENT,
+                "cycle_id": format!("0x{}", "33".repeat(32)),
+                "req_id": "0x1",
+                "amount": "10",
+                "asset_address": "0x0000000000000000000000000000000000000000",
+                "timestamp": 1,
+                "salt": format!("0x{}", "44".repeat(32)),
+            },
+            "signature": "0x00",
+        }))
+        .expect("payment request")
+    }
+
+    fn from_core(
+        status: StatusCode,
+        message: &str,
+        code: Option<&str>,
+        details: Option<Value>,
+    ) -> IssueError {
+        IssueError::from_core(
+            ApiClientError::Api {
+                status,
+                message: message.into(),
+                code: code.map(Into::into),
+                details,
+            },
+            &payment().payload,
+        )
+    }
 
     #[test]
     fn a_core_refusal_keeps_its_code_and_details() {
-        let err = IssueError::from(ApiClientError::Api {
-            status: StatusCode::CONFLICT,
-            message: "payer must submit a checkpoint".into(),
-            code: Some("CHECKPOINT_REQUIRED".into()),
-            details: Some(json!({ "uncheckpointed": 64 })),
-        });
+        let err = from_core(
+            StatusCode::CONFLICT,
+            "payer must submit a checkpoint",
+            Some("CHECKPOINT_REQUIRED"),
+            Some(json!({ "uncheckpointed": 64 })),
+        );
 
         assert_eq!(err.code(), ErrorCode::CheckpointRequired);
+        assert!(err.refused);
         assert_eq!(err.details, Some(json!({ "uncheckpointed": 64 })));
         assert_eq!(err.message, "payer must submit a checkpoint");
     }
 
     #[test]
     fn an_uncoded_refusal_is_the_payloads_fault_and_an_outage_is_not() {
-        let refused = IssueError::from(ApiClientError::Api {
-            status: StatusCode::BAD_REQUEST,
-            message: "invalid signature".into(),
-            code: None,
-            details: None,
-        });
+        let refused = from_core(StatusCode::BAD_REQUEST, "invalid signature", None, None);
         assert_eq!(refused.code(), ErrorCode::InvalidPayload);
         assert!(refused.refused);
 
-        let outage = IssueError::from(ApiClientError::Api {
-            status: StatusCode::SERVICE_UNAVAILABLE,
-            message: "issuance is halted".into(),
-            code: None,
-            details: None,
-        });
+        let outage = from_core(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "issuance is halted",
+            None,
+            None,
+        );
         assert_eq!(outage.code(), ErrorCode::UnexpectedSettleError);
         assert!(!outage.refused);
+    }
+
+    #[test]
+    fn a_lost_race_inside_core_is_retryable() {
+        let err = from_core(
+            StatusCode::CONFLICT,
+            "request failed, please retry",
+            None,
+            None,
+        );
+        assert!(!err.refused);
+        assert_eq!(err.code(), ErrorCode::UnexpectedSettleError);
+    }
+
+    #[test]
+    fn a_suspension_is_reported_against_whoever_core_names() {
+        let suspended = |user: &str| {
+            from_core(
+                StatusCode::FORBIDDEN,
+                "user suspended",
+                Some("USER_SUSPENDED"),
+                Some(json!({ "user": user })),
+            )
+        };
+
+        assert_eq!(suspended(PAYER).code(), ErrorCode::PayerSuspended);
+        assert_eq!(suspended(RECIPIENT).code(), ErrorCode::RecipientSuspended);
+        assert!(suspended(RECIPIENT).refused);
+    }
+
+    #[test]
+    fn a_suspended_self_payment_is_the_payers() {
+        let mut payment = payment();
+        let PaymentRequestPayload::V1(inner) = &mut payment.payload;
+        inner.recipient_address = PAYER.into();
+        let err = IssueError::from_core(
+            ApiClientError::Api {
+                status: StatusCode::FORBIDDEN,
+                message: "user suspended".into(),
+                code: Some("USER_SUSPENDED".into()),
+                details: Some(json!({ "user": PAYER })),
+            },
+            &payment.payload,
+        );
+        assert_eq!(err.code(), ErrorCode::PayerSuspended);
+    }
+
+    #[tokio::test]
+    async fn a_token_core_no_longer_accepts_is_replaced_and_the_request_sent_again() {
+        let core = FakeCore::start().await;
+        let issuer = LiveGuaranteeIssuer::try_new(core.url.clone(), Some(core.session())).unwrap();
+        issuer.issue(payment()).await.expect("first guarantee");
+
+        core.rotate_signing_key();
+        let receipt = issuer.issue(payment()).await.expect("guarantee");
+
+        assert_eq!(receipt.receipt, "0x01");
+        assert_eq!(core.rejected(), 1);
+        assert_eq!(core.sign_ins(), 1);
+        assert_eq!(core.refreshes(), 1);
+    }
+
+    #[tokio::test]
+    async fn a_second_rejection_is_reported_as_an_outage() {
+        let core = FakeCore::start().await;
+        core.reject_every_token();
+        let issuer = LiveGuaranteeIssuer::try_new(core.url.clone(), Some(core.session())).unwrap();
+
+        let err = issuer.issue(payment()).await.expect_err("rejected");
+
+        assert!(!err.refused);
+        assert_eq!(err.code(), ErrorCode::UnexpectedSettleError);
+        assert_eq!(core.rejected(), 2);
+    }
+
+    #[tokio::test]
+    async fn a_token_rejected_twice_is_not_sent_again() {
+        let core = FakeCore::start().await;
+        core.reject_every_token();
+        let issuer = LiveGuaranteeIssuer::try_new(core.url.clone(), Some(core.session())).unwrap();
+        issuer.issue(payment()).await.expect_err("rejected");
+
+        core.rotate_signing_key();
+        issuer.issue(payment()).await.expect("guarantee");
+
+        assert_eq!(core.rejected(), 2);
+        assert_eq!(core.refreshes(), 2);
     }
 }

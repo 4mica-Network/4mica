@@ -309,7 +309,16 @@ def test_an_unknown_revert_keeps_its_selector_and_data():
 
 
 def test_an_unsupported_asset_error_names_the_asset():
-    error = UnsupportedAssetError(ASSET)
+    error = UnsupportedAssetError(
+        f"UnsupportedAsset(asset={ASSET})",
+        error_name="UnsupportedAsset",
+        error_args={"asset": ASSET},
+    )
     assert isinstance(error, ContractError)
-    assert str(error) == f"unsupported asset: {ASSET}"
     assert error.asset == ASSET
+    assert UnsupportedAssetError("no args").asset == ""
+
+
+def test_a_contract_error_without_a_decoded_revert_has_no_name_or_args():
+    error = ContractError("execution reverted")
+    assert (error.error_name, error.error_args) == (None, {})

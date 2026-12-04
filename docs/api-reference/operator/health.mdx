@@ -79,3 +79,7 @@ func main() {
 | --- | --- |
 | `200` | Every check passed. |
 | `503` | At least one check failed. The body says which. |
+
+## Endpoints not documented here
+
+Core also serves `POST /core/users/{user}/suspension` (the `admin` role only), the deprecated `GET /core/recipients/{recipient}/payments` (it answers with a `Deprecation` header; use [list guarantees](/api-reference/operator/list-guarantees)), and `GET /metrics` (Prometheus metrics for operators). None of them is meant for integrators.

@@ -819,6 +819,33 @@ GUARANTEE_STATUSES = (
 )
 
 
+def _guarantee_item_fields(raw: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "guarantee_id": str(_get_any(raw, "guarantee_id", "guaranteeId") or ""),
+        "req_id": parse_u256(_get_any(raw, "req_id", "reqId") or 0),
+        "amount": parse_u256(_get_any(raw, "amount") or 0),
+        "timestamp": int(_get_any(raw, "timestamp") or 0),
+        "status": str(_get_any(raw, "status")),
+    }
+
+
+def _guarantee_page_fields(raw: dict[str, Any]) -> dict[str, Any]:
+    cursor = _get_any(raw, "next_cursor", "nextCursor")
+    return {
+        "cycle_id": normalize_bytes32_hex(str(_get_any(raw, "cycle_id", "cycleId"))),
+        "cycle_id_text": str(_get_any(raw, "cycle_id_text", "cycleIdText")),
+        "asset_address": normalize_address(
+            str(_get_any(raw, "asset_address", "assetAddress"))
+        ),
+        "next_cursor": cursor if isinstance(cursor, str) and cursor else None,
+    }
+
+
+def _guarantee_items(raw: dict[str, Any]) -> list[dict[str, Any]]:
+    items = _get_any(raw, "guarantees")
+    return items if isinstance(items, list) else []
+
+
 @dataclass
 class PayerGuaranteeInfo:
     guarantee_id: str
@@ -833,12 +860,8 @@ class PayerGuaranteeInfo:
     @classmethod
     def from_rpc(cls, raw: dict[str, Any]) -> PayerGuaranteeInfo:
         return cls(
-            guarantee_id=str(_get_any(raw, "guarantee_id", "guaranteeId") or ""),
             recipient=normalize_address(str(_get_any(raw, "recipient"))),
-            req_id=parse_u256(_get_any(raw, "req_id", "reqId") or 0),
-            amount=parse_u256(_get_any(raw, "amount") or 0),
-            timestamp=int(_get_any(raw, "timestamp") or 0),
-            status=str(_get_any(raw, "status")),
+            **_guarantee_item_fields(raw),
         )
 
 
@@ -856,22 +879,53 @@ class PayerGuaranteesPage:
     @classmethod
     def from_rpc(cls, raw: dict[str, Any]) -> PayerGuaranteesPage:
         try:
-            items = _get_any(raw, "guarantees")
-            cursor = _get_any(raw, "next_cursor", "nextCursor")
             return cls(
-                cycle_id=normalize_bytes32_hex(
-                    str(_get_any(raw, "cycle_id", "cycleId"))
-                ),
-                cycle_id_text=str(_get_any(raw, "cycle_id_text", "cycleIdText")),
-                asset_address=normalize_address(
-                    str(_get_any(raw, "asset_address", "assetAddress"))
-                ),
                 payer=normalize_address(str(_get_any(raw, "payer"))),
                 guarantees=[
-                    PayerGuaranteeInfo.from_rpc(item)
-                    for item in (items if isinstance(items, list) else [])
+                    PayerGuaranteeInfo.from_rpc(item) for item in _guarantee_items(raw)
                 ],
-                next_cursor=cursor if isinstance(cursor, str) and cursor else None,
+                **_guarantee_page_fields(raw),
+            )
+        except (ValidationError, ValueError, TypeError) as exc:
+            raise InvalidParamsError(f"invalid guarantee list: {exc}") from exc
+
+
+@dataclass
+class RecipientGuaranteeInfo:
+    guarantee_id: str
+    payer: str
+    req_id: int
+    amount: int
+    timestamp: int
+    status: str
+
+    @classmethod
+    def from_rpc(cls, raw: dict[str, Any]) -> RecipientGuaranteeInfo:
+        return cls(
+            payer=normalize_address(str(_get_any(raw, "payer"))),
+            **_guarantee_item_fields(raw),
+        )
+
+
+@dataclass
+class RecipientGuaranteesPage:
+    cycle_id: str
+    cycle_id_text: str
+    asset_address: str
+    recipient: str
+    guarantees: list[RecipientGuaranteeInfo]
+    next_cursor: str | None = None
+
+    @classmethod
+    def from_rpc(cls, raw: dict[str, Any]) -> RecipientGuaranteesPage:
+        try:
+            return cls(
+                recipient=normalize_address(str(_get_any(raw, "recipient"))),
+                guarantees=[
+                    RecipientGuaranteeInfo.from_rpc(item)
+                    for item in _guarantee_items(raw)
+                ],
+                **_guarantee_page_fields(raw),
             )
         except (ValidationError, ValueError, TypeError) as exc:
             raise InvalidParamsError(f"invalid guarantee list: {exc}") from exc

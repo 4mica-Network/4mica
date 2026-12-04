@@ -95,12 +95,13 @@ curl -L https://foundry.paradigm.xyz | bash && foundryup
 
 The root `Cargo.toml` pins `rpc-4mica` and `crypto-4mica` at `=2.0.0-alpha.4`
 for both the Rust SDK and the facilitator, and this guide follows core
-`v2.0.0-alpha.5`'s dev stack. A core speaking a different protocol fails at
-`/settle`, so pin it explicitly:
+`v2.0.0`'s dev stack. Core's crates were not re-versioned for that release:
+at `v2.0.0` they are still `2.0.0-alpha.4`, which is what the pin matches. A
+core speaking a different protocol fails at `/settle`, so pin it explicitly:
 
 ```bash
 git clone git@github.com:4mica-Network/4mica-core.git ../4mica-core
-cd ../4mica-core && git fetch --tags origin && git checkout v2.0.0-alpha.5
+cd ../4mica-core && git fetch --tags origin && git checkout v2.0.0
 ```
 
 Put it beside this repo, or point `FOURMICA_CORE_DIR` at it.

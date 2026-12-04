@@ -23,27 +23,24 @@ from web3.exceptions import (
 )
 
 import fourmica_sdk.contract as contract_module
+import fourmica_sdk.errors as errors_module
 from fourmica_sdk.contract import ContractGateway, _lost_broadcast
 from fourmica_sdk.errors import (
+    AlreadyPaidError,
     AmountZeroError,
     ContractError,
-    DepositsDisabledError,
-    GracePeriodNotElapsedError,
     InsufficientAvailableError,
     InsufficientLiquidityError,
-    NoWithdrawalRequestedError,
+    InvalidProofError,
     PausedError,
     PoolInsolventError,
     RevertedOnChainError,
-    StablecoinDepositsDisabledError,
     TransactionOutcomeUnknownError,
-    TransferFailedError,
+    UnknownRevertError,
     UnsupportedAssetError,
-    ValueMismatchError,
-    ZeroCollateralCreditError,
 )
 from fourmica_sdk.models import TxReceiptWaitOptions
-from fourmica_sdk.utils import ValidationError
+from fourmica_sdk.utils import ValidationError, load_abi
 
 USER = "0x90F79bf6EB2c4f870365E785982E1f101E93b906"
 SPENDER = "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC"
@@ -264,7 +261,7 @@ def test_the_contract_address_is_stored_in_checksum_form_whatever_the_input_case
     assert gateway.contract.address == CONTRACT_ADDRESS
     assert gateway.account.address == TEST_ADDRESS
     assert gateway.chain_id == 84532
-    assert len(gateway._error_abis) == 3
+    assert gateway._error_selectors
 
 
 def test_the_provider_is_given_the_ssl_context_when_one_is_available():
@@ -334,74 +331,164 @@ def test_a_contract_without_signature_lookup_falls_back_to_indexing_functions():
     assert func.args == (TOKEN_ADDRESS,)
 
 
-@pytest.mark.parametrize(
-    ("name", "types", "values", "error_type"),
-    [
-        ("AmountZero", [], [], AmountZeroError),
-        ("InsufficientAvailable", [], [], InsufficientAvailableError),
-        ("NoWithdrawalRequested", [], [], NoWithdrawalRequestedError),
-        ("GracePeriodNotElapsed", [], [], GracePeriodNotElapsedError),
-        ("TransferFailed", [], [], TransferFailedError),
-        (
+def _abi_errors() -> dict[str, list[dict]]:
+    found: dict[str, list[dict]] = {}
+    for abi in ("treasury.json", "clearing_house.json"):
+        for entry in load_abi(abi):
+            if entry.get("type") == "error":
+                found.setdefault(entry["name"], entry["inputs"])
+    return found
+
+
+ABI_ERRORS = _abi_errors()
+SAMPLE = {
+    "address": (TOKEN_ADDRESS.lower(), TOKEN_ADDRESS),
+    "bytes32": (b"\x11" * 32, "0x" + "11" * 32),
+    "uint256": (2**200 + 1, 2**200 + 1),
+    "uint64": (1_700_000_000, 1_700_000_000),
+    "uint8": (4, 4),
+}
+
+USER_FACING_CORE_ERRORS = {
+    "AlreadyClaimed",
+    "AlreadyPaid",
+    "AmountZero",
+    "AuthorizationAlreadyUsed",
+    "AuthorizationCycleMismatch",
+    "AuthorizationExpired",
+    "AuthorizationNotYetValid",
+    "ClaimConversionShortfall",
+    "ClaimExceedsFundedLiquidity",
+    "ClaimedCreditExceedsCommitted",
+    "CycleNotFound",
+    "CycleUnderfunded",
+    "DepositsDisabled",
+    "EscrowUnderflow",
+    "EthReconciliationLoss",
+    "ExactPaymentRequired",
+    "GracePeriodNotElapsed",
+    "InsufficientAvailable",
+    "InsufficientLiquidity",
+    "InvalidCycleStatus",
+    "InvalidProof",
+    "InvalidSignature",
+    "NativeAssetUnsupported",
+    "NoWithdrawalRequested",
+    "PaymentFinalityPending",
+    "PaymentWindowElapsed",
+    "PoolInsolvent",
+    "ReconciliationLoss",
+    "ResolvedDebitExceedsCommitted",
+    "StablecoinDepositsDisabled",
+    "TransferFailed",
+    "UnsupportedAsset",
+    "UserShareUnderflow",
+    "ValueMismatch",
+    "ZeroCollateralCredit",
+}
+
+
+def test_every_user_facing_core_error_is_typed_and_in_the_bundled_abis():
+    assert set(contract_module._TYPED_REVERTS) == USER_FACING_CORE_ERRORS
+    assert set(ABI_ERRORS) >= USER_FACING_CORE_ERRORS
+
+
+@pytest.mark.parametrize("name", sorted(USER_FACING_CORE_ERRORS))
+def test_each_user_facing_revert_is_typed_after_the_contract_error_with_its_args(
+    name,
+):
+    inputs = ABI_ERRORS[name]
+    types = [i["type"] for i in inputs]
+    decoded = make_gateway()._decode_contract_error(
+        custom_error(name, types, [SAMPLE[t][0] for t in types])
+    )
+    error_type = getattr(errors_module, f"{name}Error")
+    assert type(decoded) is error_type
+    assert issubclass(error_type, ContractError)
+    assert decoded.error_name == name
+    assert decoded.error_args == {i["name"]: SAMPLE[i["type"]][1] for i in inputs}
+    shown = ", ".join(f"{i['name']}={SAMPLE[i['type']][1]}" for i in inputs)
+    assert str(decoded) == f"{name}({shown})"
+
+
+def test_a_revert_keeps_its_decoded_arguments():
+    decoded = make_gateway()._decode_contract_error(
+        custom_error(
             "InsufficientLiquidity",
             ["address", "uint256", "uint256"],
             [TOKEN_ADDRESS, 5, 1],
-            InsufficientLiquidityError,
-        ),
-        ("PoolInsolvent", ["address"], [TOKEN_ADDRESS], PoolInsolventError),
-        ("DepositsDisabled", [], [], DepositsDisabledError),
-        (
-            "StablecoinDepositsDisabled",
-            ["address"],
-            [TOKEN_ADDRESS],
-            StablecoinDepositsDisabledError,
-        ),
-        ("EnforcedPause", [], [], PausedError),
-        ("ValueMismatch", ["uint256", "uint256"], [5, 4], ValueMismatchError),
-        (
-            "ZeroCollateralCredit",
-            ["address", "uint256"],
-            [TOKEN_ADDRESS, 1],
-            ZeroCollateralCreditError,
-        ),
-    ],
-)
-def test_each_known_revert_is_decoded_to_its_typed_error(
-    name, types, values, error_type
-):
-    decoded = make_gateway()._decode_contract_error(custom_error(name, types, values))
-    assert type(decoded) is error_type
-    assert str(decoded) == f"{name}()"
+        )
+    )
+    assert type(decoded) is InsufficientLiquidityError
+    assert decoded.error_args == {
+        "asset": TOKEN_ADDRESS,
+        "requested": 5,
+        "available": 1,
+    }
+    assert (
+        str(decoded)
+        == f"InsufficientLiquidity(asset={TOKEN_ADDRESS}, requested=5, available=1)"
+    )
 
 
-def test_an_unsupported_asset_revert_becomes_an_unsupported_asset_error():
+def test_an_unsupported_asset_revert_names_the_asset():
     decoded = make_gateway()._decode_contract_error(
-        custom_error("UnsupportedAsset", ["address"], [TOKEN_ADDRESS])
+        custom_error("UnsupportedAsset", ["address"], [TOKEN_ADDRESS.lower()])
     )
     assert type(decoded) is UnsupportedAssetError
-    assert decoded.asset == "unknown"
-    assert str(decoded) == "unsupported asset: unknown"
+    assert decoded.asset == TOKEN_ADDRESS
+
+
+def test_openzeppelins_pause_is_a_paused_error():
+    decoded = make_gateway()._decode_contract_error(
+        custom_error("EnforcedPause", [], [])
+    )
+    assert type(decoded) is PausedError
+    assert decoded.error_name == "EnforcedPause"
 
 
 @pytest.mark.parametrize(
-    ("name", "types", "values"),
+    ("name", "types", "values", "args"),
     [
-        ("InvalidProof", [], []),
-        ("AlreadyPaid", ["bytes32", "address"], [CYCLE_ID, TEST_ADDRESS]),
-        ("ZeroAddress", [], []),
+        ("ZeroAddress", [], [], {}),
+        ("FeeTooHigh", [], [], {}),
+        (
+            "CycleNotZeroSum",
+            ["uint256", "uint256"],
+            [3, 4],
+            {"totalNetDebit": 3, "totalNetCredit": 4},
+        ),
+        (
+            "SafeERC20FailedOperation",
+            ["address"],
+            [TOKEN_ADDRESS.lower()],
+            {"token": TOKEN_ADDRESS},
+        ),
     ],
 )
-def test_a_revert_in_the_abis_without_a_typed_error_keeps_its_name(name, types, values):
+def test_an_operator_only_revert_keeps_its_name_and_args_untyped(
+    name, types, values, args
+):
     decoded = make_gateway()._decode_contract_error(custom_error(name, types, values))
     assert type(decoded) is ContractError
-    assert str(decoded) == f"{name}()"
+    assert (decoded.error_name, decoded.error_args) == (name, args)
 
 
-def test_a_selector_in_no_abi_is_reported_as_an_unknown_custom_error():
+def test_arguments_that_do_not_decode_keep_the_type_and_name():
+    selector = keccak(text="AlreadyPaid(bytes32,address)")[:4].hex()
+    for data in ("0x" + selector + "00", "0x" + selector + "zz"):
+        decoded = make_gateway()._decode_contract_error(ContractCustomError(data))
+        assert type(decoded) is AlreadyPaidError
+        assert decoded.error_args == {}
+        assert str(decoded) == "AlreadyPaid(<undecodable arguments>)"
+
+
+def test_a_selector_in_no_abi_is_an_unknown_revert_error():
     error = ContractCustomError("0xdeadbeef00", data="0xdeadbeef00")
     decoded = make_gateway()._decode_contract_error(error)
-    assert type(decoded) is ContractError
-    assert str(decoded) == "unknown custom error: 0xdeadbeef"
+    assert type(decoded) is UnknownRevertError
+    assert (decoded.selector, decoded.data) == ("deadbeef", "0xdeadbeef00")
+    assert str(decoded) == "unknown revert (selector 0xdeadbeef)"
 
 
 def test_a_selector_without_the_hex_prefix_is_still_decoded():
@@ -1487,6 +1574,22 @@ async def test_the_withdrawal_grace_period_is_read_in_seconds():
     assert gateway.contract.log == [("withdrawalGracePeriod", (), {})]
 
 
+async def test_a_withdrawal_request_is_read_with_its_own_grace_period():
+    gateway = view_gateway("withdrawalRequests", (1_700_000_000, 5, 172_800))
+    assert await gateway.withdrawal_request(USER.lower(), TOKEN_ADDRESS.lower()) == {
+        "timestamp": 1_700_000_000,
+        "amount": 5,
+        "grace_period": 172_800,
+    }
+    assert gateway.contract.log == [("withdrawalRequests", (USER, TOKEN_ADDRESS), {})]
+
+
+async def test_a_failing_withdrawal_request_read_is_decoded():
+    gateway = view_gateway("withdrawalRequests", RuntimeError("timeout"))
+    with pytest.raises(ContractError, match="timeout"):
+        await gateway.withdrawal_request(USER, TOKEN_ADDRESS)
+
+
 async def test_a_failing_grace_period_read_is_decoded():
     gateway = view_gateway("withdrawalGracePeriod", RuntimeError("timeout"))
     with pytest.raises(ContractError, match="timeout"):
@@ -1588,5 +1691,5 @@ async def test_a_claim_reverting_in_simulation_surfaces_the_clearing_house_error
         await gateway.claim_net_credit_for(
             CLEARING_HOUSE_ADDRESS, USER, CYCLE_ID, 9, PROOF
         )
-    assert type(raised.value) is ContractError
+    assert type(raised.value) is InvalidProofError
     assert str(raised.value) == "InvalidProof()"

@@ -81,7 +81,7 @@ Core moves a guarantee between statuses. Neither party finalizes a guarantee by 
 
 | Status | Meaning | Collateral |
 | --- | --- | --- |
-| `ISSUED` | Stored and unresolved. Issuance writes one of the next two statuses directly, so you rarely see it. | Reserved |
+| `ISSUED` | Reserved. Core does not currently write it: issuance stores one of the next two statuses directly. | Reserved |
 | `PENDING_VALIDATION` | Waiting on its validator. Not payable yet. | Reserved |
 | `FINALIZED_PAYABLE` | Payable. It will be counted when the cycle is netted. | Reserved |
 | `DISPUTED` | The validator rejected it. It will not be paid. | Released |
@@ -143,11 +143,11 @@ Cycle timing is a deployment parameter. These are core's defaults:
 | --- | --- | --- |
 | Cycle open | 24 hours | Core issues guarantees into the cycle. |
 | Resolution cutoff | 6 hours after the cycle ends | Pending validations must resolve by now. The rest are cancelled. |
-| Commit | 15 minutes after the cutoff | Core commits the net positions on-chain. |
-| Payment deadline | 2 hours after the commit | Net debtors pay before this. The `ClearingHouse` refuses a later payment. |
-| Finality | 4 hours after the commit | An unpaid net debit is taken from the debtor's collateral. |
+| Commit | From 15 minutes after the cutoff | Core commits the net positions on-chain once this time has passed. |
+| Payment deadline | 2 hours after core sends the commit | Net debtors pay before this. The `ClearingHouse` refuses a later payment. |
+| Finality | 4 hours after core sends the commit | An unpaid net debit is taken from the debtor's collateral. |
 
-The hosted testnets run shorter windows. Read the live deadlines from the SDK (`client.positions()` reports `payBy` and `finalAt`) and do not hard-code them.
+Core fixes both deadlines when it sends the commit, counting from the later of its own clock and the chain's latest block, and writes them into the `ClearingHouse` with the cycle. A commit that core sends late therefore does not shorten the payment window. The hosted testnets run shorter windows. Read the live deadlines from the SDK (`client.positions()` reports `payBy` and `finalAt`) and do not hard-code them.
 
 See [Settlements](/core-concepts/settlements) and [Netting cycles](/core-concepts/bilateral-netting-cycles) for the settlement side in detail.
 

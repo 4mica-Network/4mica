@@ -91,10 +91,11 @@ A revert the SDK recognizes becomes a typed variant:
 | Enum | Typed reverts |
 | --- | --- |
 | `DepositError` | `AmountZero`, `UnsupportedAsset`, `DepositsDisabled`, `StablecoinDepositsDisabled`, `PoolInsolvent`, `Paused`, `ValueMismatch`, `ZeroCollateralCredit` |
-| `WithdrawError` | `AmountZero`, `InsufficientAvailable`, `NoWithdrawalRequested`, `GracePeriodNotElapsed`, `TransferFailed`, `UnsupportedAsset`, `InsufficientLiquidity`, `Paused` |
+| `WithdrawError` | `AmountZero`, `InsufficientAvailable`, `NoWithdrawalRequested`, `GracePeriodNotElapsed`, `TransferFailed`, `UnsupportedAsset`, `InsufficientLiquidity`, `Paused`, `InvalidSignature`, `AuthorizationExpired`, `AuthorizationNotYetValid`, `AuthorizationAlreadyUsed` |
+| `SettlementError` | `AmountZero`, `CycleNotFound`, `InvalidCycleStatus`, `PaymentWindowElapsed`, `PaymentFinalityPending`, `AlreadyPaid`, `AlreadyClaimed`, `InvalidProof`, `ResolvedDebitExceedsCommitted`, `ClaimedCreditExceedsCommitted`, `AuthorizationCycleMismatch`, `ExactPaymentRequired`, `NativeAssetUnsupported`, `CycleUnderfunded`, `ClaimExceedsFundedLiquidity`, `ClaimConversionShortfall`; and from the Treasury the ClearingHouse moves escrow through, `Paused`, `TransferFailed`, `EscrowUnderflow`, `ReconciliationLoss`, `EthReconciliationLoss` |
 | `AccountError` | `UnsupportedAsset` |
 
-Any other revert is `UnknownRevert { selector, data }`, and it carries its reason. When `data` is a standard `Error(string)` revert, the error's `Display` output is `reverted: <reason>`. Aave's numeric reason codes are spelled out, for example `reverted: 51 (Aave: supply cap exceeded)`. A revert with no reason string prints `unknown revert (selector 0x...)`, and `data` holds the raw bytes.
+Any other revert is `UnknownRevert { selector, data }`, and it carries its reason. When `data` is a standard `Error(string)` revert, the error's `Display` output is `reverted: <reason>`. Aave's numeric reason codes are spelled out, for example `reverted: 51 (Aave: supply cap exceeded)`. A revert that is one of the contracts' own errors without a variant above prints its name, for example `reverted: EscrowUnderflow (selector 0x...)`. Anything else prints `unknown revert (selector 0x...)`. `data` holds the raw bytes either way.
 
 ```rust
 use sdk_4mica::error::WithdrawError;

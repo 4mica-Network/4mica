@@ -1,4 +1,10 @@
-import { getAddress, type Hex, isAddress } from "viem";
+import {
+  getAddress,
+  type Hex,
+  isAddress,
+  keccak256,
+  stringToBytes,
+} from "viem";
 
 export class ValidationError extends Error {
   constructor(message: string) {
@@ -113,6 +119,21 @@ export function normalizeBytes32Hex(value: string): Hex {
     throw new ValidationError(`invalid bytes32 hex: ${value}`);
   }
   return `0x${stripped}`;
+}
+
+const CYCLE_ID_TEXT = /^0x[0-9a-f]{40}:(0|[1-9][0-9]*)$/;
+const MAX_PERIOD_START = 2n ** 63n - 1n;
+
+export function isCycleIdText(value: string): boolean {
+  const match = CYCLE_ID_TEXT.exec(value);
+  return match !== null && BigInt(match[1] as string) <= MAX_PERIOD_START;
+}
+
+export function cycleIdFromText(cycleIdText: string): Hex {
+  if (!isCycleIdText(cycleIdText)) {
+    throw new ValidationError(`invalid cycle id: ${cycleIdText}`);
+  }
+  return keccak256(stringToBytes(cycleIdText));
 }
 
 /** Normalize `0x`-prefixed hex of arbitrary length (validator params blobs). */

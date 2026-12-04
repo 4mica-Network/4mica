@@ -1,3 +1,4 @@
+import { normalizeBytes32Hex } from "@4mica/sdk";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { runtime } from "../../core/runtime.js";
 import { runCommand } from "../../test/run.js";
@@ -5,9 +6,12 @@ import { pinJson } from "../../test/shape.js";
 import CyclesCheckpoint from "./checkpoint.js";
 import CyclesClaim from "./claim.js";
 import CyclesPay from "./pay.js";
+import CyclesPositions from "./positions.js";
 
 const USDC = { symbol: "USDC", address: "0xToken", decimals: 6 };
 const CYCLE = "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913:1767225600";
+const CYCLE_ID =
+  "0x6f6646f5e1962f22c7b79ff31f622a4cd7f6f96115d8988f132545f35217bba8";
 const OTHER = "0x00000000000000000000000000000000000000aa";
 const terms = {
   cycleIdText: "0xtoken:100",
@@ -42,6 +46,7 @@ const payment = {
 };
 const client = {
   address: "0xWallet",
+  positions: vi.fn(),
   lowLevel: async () => ({
     settlement,
     payment,
@@ -172,6 +177,10 @@ describe("cycles pay", () => {
     ["abc"],
     ["0xtoken"],
     ["12:34"],
+    ["0x833589fcd6edb6e08f4c7c32d4f71b54bda0291:1767225600"],
+    ["0x833589fcd6edb6e08f4c7c32d4f71b54bda029133:1767225600"],
+    ["0x833589fcd6edb6e08f4c7c32d4f71b54bda02913:01767225600"],
+    ["0x833589fcd6edb6e08f4c7c32d4f71b54bda02913:9223372036854775808"],
   ])("refuses %j as a cycle id before connecting", async (cycle) => {
     const { error } = await runCommand(CyclesPay, [cycle, "--yes"]);
     expect(error).toMatchObject({ code: "BAD_CYCLE_ID", oclif: { exit: 2 } });
@@ -298,7 +307,12 @@ describe("cycles checkpoint", () => {
   };
   beforeEach(() => {
     payment.checkpointBatch.mockResolvedValue(batch);
-    payment.checkpointBatchForCycle.mockResolvedValue(batch);
+    payment.checkpointBatchForCycle.mockImplementation(
+      async (_asset: string, cycleId: string) => {
+        normalizeBytes32Hex(cycleId);
+        return batch;
+      },
+    );
     payment.checkpointCycle.mockResolvedValue({
       cycleIdText: "0xtoken:100",
       covered: 2,
@@ -360,14 +374,89 @@ describe("cycles checkpoint", () => {
     expect(payment.checkpointCycle).not.toHaveBeenCalled();
   });
 
-  it("refuses a --cycle that is not a cycle id", async () => {
+  it.each([
+    ["its text id", CYCLE],
+    ["its on-chain id", CYCLE_ID.toUpperCase().replace("0X", "0x")],
+  ])("reads a closed cycle named by %s, by its on-chain id", async (_, id) => {
+    const { json } = await runCommand(CyclesCheckpoint, [
+      "-a",
+      "USDC",
+      "--cycle",
+      id,
+      "--dry-run",
+      "--json",
+    ]);
+    expect(payment.checkpointBatchForCycle).toHaveBeenCalledWith(
+      "0xToken",
+      CYCLE_ID,
+    );
+    expect(json).toMatchObject({ dryRun: true, details: { payments: "2" } });
+  });
+
+  it.each([
+    ["nope"],
+    ["0x833589fcd6edb6e08f4c7c32d4f71b54bda0291:1767225600"],
+    ["0x833589fcd6edb6e08f4c7c32d4f71b54bda02913:01767225600"],
+    ["0x833589fcd6edb6e08f4c7c32d4f71b54bda02913:9223372036854775808"],
+  ])("refuses --cycle %j, which is not a cycle id", async (cycle) => {
     const { error } = await runCommand(CyclesCheckpoint, [
       "-a",
       "USDC",
       "--cycle",
-      "nope",
+      cycle,
     ]);
     expect(error).toMatchObject({ code: "BAD_CYCLE_ID" });
     expect(payment.checkpointBatchForCycle).not.toHaveBeenCalled();
+  });
+});
+
+describe("cycles positions", () => {
+  const position = (role: "debtor" | "creditor", commitConfirmed: boolean) => ({
+    cycle: CYCLE,
+    cycleId: CYCLE_ID,
+    asset: USDC,
+    role,
+    amount: "2.5",
+    grossOutgoing: "4",
+    grossIncoming: "1.5",
+    raw: {
+      amount: 2_500_000n,
+      grossOutgoing: 4_000_000n,
+      grossIncoming: 1_500_000n,
+    },
+    payBy: new Date("2026-01-02T08:15:00Z"),
+    finalAt: new Date("2026-01-02T10:15:00Z"),
+    commitConfirmed,
+    network: "eip155:84532",
+  });
+
+  it("lists each closed cycle to settle, by the id pay and claim take", async () => {
+    client.positions.mockResolvedValue([
+      position("debtor", true),
+      position("creditor", false),
+    ]);
+    const { stdout } = await runCommand(CyclesPositions, []);
+    const [, debit, credit] = stdout.split("\n");
+    expect(debit).toMatch(
+      new RegExp(
+        `^USDC\\s+debtor\\s+2\\.5\\s+${CYCLE}\\s+2026-01-02T08:15:00\\.000Z\\s+2026-01-02T10:15:00\\.000Z$`,
+      ),
+    );
+    expect(credit).toContain("(estimate)");
+    const { json } = await runCommand(CyclesPositions, ["--json"]);
+    expect(json).toMatchObject([
+      { cycle: CYCLE, cycleId: CYCLE_ID, role: "debtor", amount: "2.5" },
+      { role: "creditor", commitConfirmed: false },
+    ]);
+    pinJson("cycles positions", json);
+    await runCommand(CyclesPay, [(json as { cycle: string }[])[0].cycle, "-n"]);
+    expect(settlement.pay).toHaveBeenCalledWith(CYCLE);
+  });
+
+  it("says so when there is nothing to settle", async () => {
+    client.positions.mockResolvedValue([]);
+    const { stderr, json } = await runCommand(CyclesPositions, ["--json"]);
+    expect(json).toEqual([]);
+    expect(stderr).toContain("nothing to pay or claim");
   });
 });

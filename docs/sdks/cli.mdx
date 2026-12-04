@@ -62,8 +62,8 @@ The CLI uses the Base Sepolia testnet unless told otherwise, even though the SDK
 | `deposit <amount>` | Deposit collateral. |
 | `withdraw <amount>`, `withdrawals`, `withdrawals finalize`, `withdrawals cancel` | Request a withdrawal, see pending ones, then pay out or cancel. |
 | `fetch <url>` | Request a URL, paying a 402 within `--max`. |
-| `cycles`, `cycles checkpoint`, `cycles pay`, `cycles claim` | The open cycle per asset; confirm payments; pay or collect a closed cycle's net amount. |
-| `payments` | Payments guaranteed to this wallet. |
+| `cycles`, `cycles checkpoint`, `cycles positions`, `cycles pay`, `cycles claim` | The open cycle per asset; confirm payments; list the closed cycles this wallet owes or is owed in, by the id `pay` and `claim` take; pay or collect a closed cycle's net amount. |
+| `payments` | The guarantees this wallet was paid with in one cycle: the open cycle of `--asset`, or the one `--cycle` names. One page at a time; `--after` takes the `nextCursor` of the last. |
 | `guarantees verify <file>` | Check that a guarantee receipt was signed by 4Mica. Needs no wallet. |
 | `networks`, `tokens`, `status` | Supported networks, accepted tokens, service and wallet health. |
 | `config`, `config set`, `config get`, `config unset`, `config reset` | Settings, and where each comes from. `reset` keeps the wallet keys. |

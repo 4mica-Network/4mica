@@ -686,6 +686,15 @@ impl FourMicaHandler {
             ));
         }
 
+        if let Some(deadline) = required.deadline
+            && deadline <= unix_now()
+        {
+            return Err(ValidationError::InvalidRequirements(format!(
+                "extra.validation.deadline {deadline} has passed; the resource server must ask \
+                 for a later one"
+            )));
+        }
+
         Ok(())
     }
 
@@ -826,6 +835,12 @@ fn ensure_receipt_matches_request(
         }
     }
     Ok(())
+}
+
+fn unix_now() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs())
 }
 
 pub fn resolve_x402_version(

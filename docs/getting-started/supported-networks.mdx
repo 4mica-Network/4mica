@@ -34,6 +34,8 @@ Ask a facilitator which networks it serves with [`GET /supported`](/api-referenc
 
 Core decides which tokens it accepts on each network. Ask it with [`GET /core/tokens`](/api-reference/operator/tokens) on the network's core API URL; that list is always current.
 
+On Base, core accepts USDC (`0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913`). Governance can add another stablecoin to a network later, and the token list then includes it.
+
 On the testnets, core accepts Aave's test tokens:
 
 | Network | USDC | USDT |
@@ -48,7 +50,7 @@ The token list holds ERC-20 tokens only. The Treasury also takes native ETH as c
 ## Choosing a network
 
 - **Build on Base Sepolia.** It is the default testnet in the CLI and the network the examples in these docs use.
-- **Use Ethereum Sepolia** when you need to test on Ethereum itself. It runs the same protocol version and uses the same testnet facilitator.
+- **Use Ethereum Sepolia** when you need to test on Ethereum itself. It runs the same protocol version and uses the same testnet facilitator. Its withdrawal grace period is the `Treasury` default of 22 days, and its stablecoin pools have no yield strategy.
 - **Go live on Base.** Collateral, guarantees, and settlement there move real funds.
 - **Ethereum mainnet is coming soon.** The SDKs already know its name and network ID, but there is no hosted facilitator for it yet. Do not send funds there until this page lists it as live.
 

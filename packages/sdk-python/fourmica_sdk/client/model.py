@@ -73,6 +73,27 @@ class AssetPosition:
 
 
 @dataclass
+class WithdrawalRequest:
+    asset: str
+    amount: int
+    timestamp: int
+    grace_period: int
+
+    @property
+    def ready_at(self) -> int:
+        return self.timestamp + self.grace_period
+
+    @classmethod
+    def from_gateway(cls, asset: str, raw: dict[str, Any]) -> WithdrawalRequest:
+        return cls(
+            asset=normalize_address(asset),
+            amount=parse_u256(raw["amount"]),
+            timestamp=int(raw["timestamp"]),
+            grace_period=int(raw["grace_period"]),
+        )
+
+
+@dataclass
 class StablecoinPosition:
     asset: str
     principal: int

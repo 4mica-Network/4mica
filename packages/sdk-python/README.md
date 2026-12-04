@@ -5,8 +5,10 @@ verify the operator's guarantee receipts, checkpoint what a payer owes,
 settle clearing cycles, and manage collateral.
 
 This is the 2.0 line, built for the **settlement-cycle** protocol with
-checkpointed guarantees, and targets core 2.0.0-alpha.4. The 1.x tab model no
-longer exists on the server — see [Migrating from 1.x](#migrating-from-1x).
+checkpointed guarantees, and requires core v2.0.0: it calls routes earlier
+2.0 pre-releases do not serve, such as participant positions and the payer and
+recipient guarantee lists. The 1.x tab model no longer exists on the server —
+see [Migrating from 1.x](#migrating-from-1x).
 
 ```bash
 pip install sdk-4mica
@@ -193,7 +195,12 @@ pin narrows how, and a terminal does it.
 ### Payment guarantees
 
 The payer signs a payment; the recipient redeems it for the operator's
-guarantee receipt and verifies it locally:
+guarantee receipt and verifies it locally. Core issues a guarantee only to a
+token carrying the `guarantee:issue` scope whose wallet is the payment's
+recipient or holds the `facilitator` role. A SIWE session gets core's default
+scopes, `payment:read` alone, unless core's operator granted the wallet more,
+so an ordinary recipient is refused with a 401 `missing scope`; in the x402
+flow the facilitator issues the guarantee on the recipient's behalf.
 
 ```python
 # payer side
@@ -312,6 +319,9 @@ accepted here.
 cycle's text id, and `await client.payment.list_issued(cycle_id)` pages
 through the guarantees the signer issued in a cycle (this one takes the
 on-chain id, `cycle_id` on a position).
+`await client.payment.list_received(cycle_id)` is the recipient's side: the
+guarantees issued to the signer in a cycle, each naming its payer. Both return
+one page; pass its `next_cursor` back as `after` for the next.
 
 ### Collateral
 

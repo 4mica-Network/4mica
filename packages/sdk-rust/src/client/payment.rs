@@ -296,6 +296,10 @@ where
     }
 
     /// Payments guaranteed to the signer as a recipient.
+    #[deprecated(
+        note = "core no longer records new payments on this route, so it returns only old ones; \
+                core's per-cycle GET /core/recipients/{recipient}/guarantees replaces it"
+    )]
     pub async fn list_received(&self) -> Result<Vec<RecipientPaymentInfo>, PaymentError> {
         let address = self.ctx.signer_address().to_string();
         self.ctx

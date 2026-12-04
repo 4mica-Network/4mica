@@ -168,16 +168,17 @@ func main() {
 | `errorReason` | Meaning |
 | --- | --- |
 | `insufficient_funds` | The payer does not have enough free collateral to back the amount in full. |
-| `invalid_4mica_credit_payer_not_registered` | The payer has never deposited. |
-| `invalid_4mica_credit_payer_suspended` | The payer is suspended. |
+| `invalid_4mica_credit_payer_not_registered` | Core has no account for the payer: it has never deposited and never been paid. |
+| `invalid_4mica_credit_payer_suspended` | The payer is suspended. `extra.details.user` names it. |
+| `invalid_4mica_credit_recipient_suspended` | The recipient (`payTo`) is suspended, so core issues no guarantees to it. `extra.details.user` names it. |
 | `invalid_4mica_credit_cycle_mismatch` | The payment was signed for a cycle other than the active one. `extra.details` names the active cycle. |
 | `invalid_4mica_credit_future_timestamp` | The payment is stamped later than core's clock. |
 | `invalid_4mica_credit_stale_timestamp` | The payment is stamped before the active cycle started. |
 | `invalid_4mica_credit_timestamp_not_past_cutoff` | The payment is stamped at or before the payer's latest checkpoint cutoff. |
 | `invalid_4mica_credit_checkpoint_required` | The payer must submit a checkpoint before core accepts more guarantees in this cycle. |
 | `invalid_4mica_credit_duplicate_request` | The payer already used this `req_id` for a different payment in the cycle. |
-| `invalid_payload` | Core refused the request for a reason it attached no code to, such as a signature it could not verify. |
-| `unexpected_settle_error` | Core was unreachable, or the facilitator failed for a reason that is not the request's fault. `extra.retryable` is `true` when core did not refuse the request itself. |
+| `invalid_payload` | Core refused the request for a reason it attached no code to, such as a signature it could not verify, or a validation deadline closer than core's minimum validation window. |
+| `unexpected_settle_error` | Core was unreachable, lost a race with a concurrent write to the payer's account, or the facilitator failed for a reason that is not the request's fault. `extra.retryable` is `true` when core did not refuse the request itself; send the same payment again. |
 
 Sending the identical payment again is safe: core returns the receipt it already issued.
 

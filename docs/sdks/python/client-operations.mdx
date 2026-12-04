@@ -51,7 +51,11 @@ await client.withdraw.finalize(token_address).send()  # after the grace period e
 
 ## Payment guarantees
 
-The payer signs a payment. The recipient redeems it for core's guarantee receipt and verifies it:
+The payer signs a payment. The recipient redeems it for core's guarantee receipt and verifies it.
+
+<Note>
+  Core issues a guarantee only to a token that carries the `guarantee:issue` scope and whose wallet is the payment's recipient or holds the `facilitator` role. A SIWE session gets core's default scopes, `payment:read` alone, unless core's operator granted the wallet more, so an ordinary recipient is refused with a 401 `missing scope`. In the x402 flow the facilitator issues the guarantee on the recipient's behalf.
+</Note>
 
 ```python
 # Payer side
@@ -72,7 +76,7 @@ print("guaranteed", guarantee.amount, "in cycle", hex(guarantee.cycle_id))
 - `sign_request(payload)`: sign the payload as the payer, returning a `PaymentRequest`.
 - `issue_guarantee(request)`: redeem a signed request for core's `GuaranteeReceipt`.
 - `verify_guarantee(receipt)`: check the receipt was signed by the guarantee signer core publishes, and return the `Guarantee` it attests. This one is synchronous.
-- `list_received()`: payments guaranteed to the signer as a recipient.
+- `list_received(cycle_id, limit=None, after=None)`: one page of the guarantees issued to the signer as a recipient in a cycle, each with its payer, request id, amount, timestamp, and status. Takes the on-chain `bytes32` cycle id; pass the page's `next_cursor` back as `after` for the next.
 - `list_issued(cycle_id, limit=None, after=None)`: one page of the guarantees the signer issued in a cycle.
 - `checkpoint_active_cycle(asset=None)` / `checkpoint_cycle(asset, cycle_id)`: sign and submit a checkpoint (see [Checkpoints](#checkpoints)).
 

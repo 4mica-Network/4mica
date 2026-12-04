@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
+  cycleIdFromText,
   ensureHexPrefix,
+  isCycleIdText,
   normalizeAddress,
   normalizePrivateKey,
   parseU256,
@@ -59,5 +61,46 @@ describe("utils", () => {
   it("ensureHexPrefix adds prefix when missing", () => {
     expect(ensureHexPrefix("deadbeef")).toBe("0xdeadbeef");
     expect(ensureHexPrefix("0xdeadbeef")).toBe("0xdeadbeef");
+  });
+});
+
+describe("cycleIdFromText", () => {
+  it("is core's keccak256 of the text id", () => {
+    expect(
+      cycleIdFromText("0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266:1777248000"),
+    ).toBe(
+      "0x4bbf1b98de1cbc047a0c2a7781a0a193c3702dc39d0188f5d3fb0b4c05a46d9e",
+    );
+  });
+
+  it.each([
+    [
+      "a checksummed asset",
+      "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266:1777248000",
+    ],
+    ["a short asset", "0xf39fd6e51aad88f6f4ce6ab8827279cfffb9226:1777248000"],
+    ["a long asset", "0xf39fd6e51aad88f6f4ce6ab8827279cfffb922660:1777248000"],
+    [
+      "a leading zero",
+      "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266:01777248000",
+    ],
+    ["a negative start", "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266:-1"],
+    [
+      "a start past i64",
+      "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266:9223372036854775808",
+    ],
+    ["no start", "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266:"],
+    ["no asset", "base-sepolia:2026-04-30T00"],
+  ])("refuses %s, which names no cycle core writes", (_, text) => {
+    expect(isCycleIdText(text)).toBe(false);
+    expect(() => cycleIdFromText(text)).toThrow(ValidationError);
+  });
+
+  it("takes the largest start core can write", () => {
+    expect(
+      isCycleIdText(
+        "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266:9223372036854775807",
+      ),
+    ).toBe(true);
   });
 });

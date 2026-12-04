@@ -29,6 +29,12 @@ pub enum AuthError {
     Signing(String),
 }
 
+#[derive(Debug)]
+pub enum SessionError<E> {
+    Auth(AuthError),
+    Call(E),
+}
+
 #[derive(Debug, Clone)]
 pub struct AuthTokens {
     pub access_token: String,
@@ -176,6 +182,41 @@ impl AuthSession {
             self.login_locked().await?
         };
         Ok(tokens.access_token)
+    }
+
+    pub async fn with_token<T, E, Fut>(
+        &self,
+        mut call: impl FnMut(String) -> Fut,
+        rejected: impl Fn(&E) -> bool,
+    ) -> Result<T, SessionError<E>>
+    where
+        Fut: Future<Output = Result<T, E>>,
+    {
+        let token = self.access_token().await.map_err(SessionError::Auth)?;
+        match call(token.clone()).await {
+            Err(err) if rejected(&err) => {
+                self.expire(&token).map_err(SessionError::Auth)?;
+                let token = self.access_token().await.map_err(SessionError::Auth)?;
+                match call(token.clone()).await {
+                    Err(err) if rejected(&err) => {
+                        self.expire(&token).map_err(SessionError::Auth)?;
+                        Err(SessionError::Call(err))
+                    }
+                    other => other.map_err(SessionError::Call),
+                }
+            }
+            other => other.map_err(SessionError::Call),
+        }
+    }
+
+    fn expire(&self, rejected: &str) -> Result<(), AuthError> {
+        let mut state = self.lock_state()?;
+        if let Some(state) = state.as_mut()
+            && state.access_token == rejected
+        {
+            state.expires_at = SystemTime::UNIX_EPOCH;
+        }
+        Ok(())
     }
 
     fn cached_access_token(&self) -> Result<Option<String>, AuthError> {

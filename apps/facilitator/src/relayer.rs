@@ -101,7 +101,6 @@ mod clearing_house {
         error PaymentWindowElapsed(uint64 deadline);
         error ClaimExceedsFundedLiquidity(uint256 available, uint256 requested);
         error CycleUnderfunded(uint256 available, uint256 required);
-        error NativeTransferFailed(address recipient, uint256 amount);
         error ClaimConversionShortfall(uint256 requested, uint256 got);
         error ClaimedCreditExceedsCommitted(uint256 attempted, uint256 total);
         error ResolvedDebitExceedsCommitted(uint256 attempted, uint256 total);

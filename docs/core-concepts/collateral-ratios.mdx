@@ -79,7 +79,7 @@ Core refuses the guarantee, the facilitator reports the payment as invalid, and 
 
 ## Collateral and withdrawals
 
-You can request a withdrawal of available collateral, and finalize it once the grace period has passed. Core can still take collateral that backs an unpaid net debit during the grace period, which is why the grace period is longer than a full cycle through finality.
+You can request a withdrawal of up to your whole on-chain balance in an asset, locked collateral included, and finalize it once the grace period has passed. A request does not shield it: core can still take collateral that backs an unpaid net debit during the grace period, which is why the grace period is longer than a full cycle through finality. Finalizing pays the smaller of the request and what remains.
 
 See [deposits and withdrawals](/core-concepts/deposits-and-withdrawals).
 

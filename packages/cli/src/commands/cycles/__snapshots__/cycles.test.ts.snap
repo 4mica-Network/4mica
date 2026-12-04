@@ -76,3 +76,30 @@ exports[`cycles pay > shows core's amount on a dry run and sends nothing > json 
   "wallet": "string",
 }
 `;
+
+exports[`cycles positions > lists each closed cycle to settle, by the id pay and claim take > json shape: cycles positions 1`] = `
+[
+  {
+    "amount": "string",
+    "asset": {
+      "address": "string",
+      "decimals": "number",
+      "symbol": "string",
+    },
+    "commitConfirmed": "boolean",
+    "cycle": "string",
+    "cycleId": "string",
+    "finalAt": "string",
+    "grossIncoming": "string",
+    "grossOutgoing": "string",
+    "network": "string",
+    "payBy": "string",
+    "raw": {
+      "amount": "string",
+      "grossIncoming": "string",
+      "grossOutgoing": "string",
+    },
+    "role": "string",
+  },
+]
+`;

@@ -115,6 +115,7 @@ The synchronous HTTP flow ends when the seller releases the response. Validation
 - `/settle` sends the signed request to core and returns the guarantee receipt, `{ receipt, signature }`, signed by core's guarantee signer.
 - Every guarantee is backed in full when it is issued, by the payer's deposited collateral and by payable guarantees the payer has already received in the same cycle and asset.
 - Every payment carries a random `req_id`. Core returns the same receipt when the identical request is sent again and refuses a different request that reuses the ID.
+- A refused payment can become redeemable later, once the payer checkpoints or once its timestamp passes. So when the x402 clients fix what a refusal names and sign again, they sign the retry under the refused payment's `req_id`, and the seller can redeem one of the two, never both.
 - A payment names its cycle. Core refuses one signed for any cycle but the active one, and a guarantee never moves to a later cycle.
 - A guarantee with no validation requirement is `FINALIZED_PAYABLE` at issuance.
 - A validated guarantee stays `PENDING_VALIDATION` until its validator approves it, rejects it, or the deadline passes. Core moves these states. Neither party finalizes a guarantee by hand.

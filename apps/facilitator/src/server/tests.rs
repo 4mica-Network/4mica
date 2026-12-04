@@ -801,8 +801,8 @@ async fn verify_treats_a_null_validation_requirement_as_ungated() {
 async fn verify_rejects_a_validation_differing_only_in_deadline_or_params() {
     let cases = [
         (
-            json!({ "validator": TEST_VALIDATOR, "subject": TEST_SUBJECT, "deadline": 1_800_000_000u64 }),
-            json!({ "validator": TEST_VALIDATOR, "subject": TEST_SUBJECT, "deadline": 1_900_000_000u64 }),
+            json!({ "validator": TEST_VALIDATOR, "subject": TEST_SUBJECT, "deadline": 4_000_000_000u64 }),
+            json!({ "validator": TEST_VALIDATOR, "subject": TEST_SUBJECT, "deadline": 4_100_000_000u64 }),
             "deadline",
         ),
         (
@@ -812,7 +812,7 @@ async fn verify_rejects_a_validation_differing_only_in_deadline_or_params() {
         ),
         // A signed requirement that simply omits what the server asked for must fail too.
         (
-            json!({ "validator": TEST_VALIDATOR, "subject": TEST_SUBJECT, "deadline": 1_800_000_000u64 }),
+            json!({ "validator": TEST_VALIDATOR, "subject": TEST_SUBJECT, "deadline": 4_000_000_000u64 }),
             json!({ "validator": TEST_VALIDATOR, "subject": TEST_SUBJECT }),
             "deadline",
         ),
@@ -853,7 +853,7 @@ async fn verify_accepts_a_validation_matching_on_every_optional_field() {
     let validation = json!({
         "validator": TEST_VALIDATOR,
         "subject": TEST_SUBJECT,
-        "deadline": 1_800_000_000u64,
+        "deadline": 4_000_000_000u64,
         "params": "0xabcd"
     });
 
@@ -868,6 +868,44 @@ async fn verify_accepts_a_validation_matching_on_every_optional_field() {
     .await;
 
     assert!(response.is_valid, "reason: {:?}", response.invalid_reason);
+}
+
+#[tokio::test]
+async fn a_validation_deadline_that_has_passed_is_refused_before_core() {
+    let validation =
+        json!({ "validator": TEST_VALIDATOR, "subject": TEST_SUBJECT, "deadline": 1u64 });
+    let issuer = Arc::new(MockIssuer::success());
+    let state = test_state(Arc::new(MockVerifier::success()), issuer.clone());
+
+    let response = post_verify(
+        state.clone(),
+        &VerifyRequest {
+            x402_version: Some(2),
+            payment_payload: payment_payload_v2_inner("10", Some(validation.clone())),
+            payment_requirements: requirements_gated_on(validation.clone()),
+        },
+    )
+    .await;
+    assert_rejected_because(&response, "has passed");
+    assert_eq!(
+        response.invalid_reason.as_deref(),
+        Some("invalid_payment_requirements")
+    );
+
+    let settle = SettleRequest {
+        x402_version: Some(2),
+        payment_payload: payment_payload_v2_inner("10", Some(validation.clone())),
+        payment_requirements: requirements_gated_on(validation),
+    };
+    let response = build_router(state)
+        .oneshot(post_json("/settle", &settle))
+        .await
+        .unwrap();
+    let payload: Value =
+        serde_json::from_slice(&to_bytes(response.into_body(), usize::MAX).await.unwrap()).unwrap();
+    assert_eq!(payload["success"], false);
+    assert_eq!(payload["errorReason"], "invalid_payment_requirements");
+    assert_eq!(issuer.issue_calls(), 0);
 }
 
 #[tokio::test]
@@ -1738,7 +1776,7 @@ fn deposit_request_accepts_an_sdk_serialized_authorization() {
 
 fn claim_body() -> Value {
     json!({
-        "cycleId": "eth:1800000000",
+        "cycleId": "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913:1800000000",
         "creditor": "0x000000000000000000000000000000000000c0ed",
     })
 }
@@ -1824,6 +1862,38 @@ async fn claim_rejects_a_cycle_id_that_could_escape_its_url() {
 }
 
 #[tokio::test]
+async fn claim_and_pay_refuse_the_on_chain_cycle_hash() {
+    let state = test_state(
+        Arc::new(MockVerifier::success()),
+        Arc::new(MockIssuer::success()),
+    );
+    let hash = json!(format!("0x{}", "aa".repeat(32)));
+    let mut claim = claim_body();
+    claim["cycleId"] = hash.clone();
+    let mut pay = pay_body();
+    pay["cycleId"] = hash;
+
+    for (path, body) in [("/clearing/claim", claim), ("/clearing/pay", pay)] {
+        let response = build_router(state.clone())
+            .oneshot(post_json(path, &body))
+            .await
+            .unwrap();
+        let payload: Value =
+            serde_json::from_slice(&to_bytes(response.into_body(), usize::MAX).await.unwrap())
+                .unwrap();
+        assert_eq!(payload["success"], false, "{path}");
+        assert_eq!(payload["errorReason"], "invalid_payload", "{path}");
+        assert!(
+            payload["errorMessage"]
+                .as_str()
+                .unwrap()
+                .contains("cycle_id_text"),
+            "{path}: {payload}"
+        );
+    }
+}
+
+#[tokio::test]
 async fn claim_without_a_cycle_reports_a_missing_relayer() {
     let state = test_state(
         Arc::new(MockVerifier::success()),
@@ -1889,7 +1959,7 @@ async fn claim_verify_requires_a_cycle() {
 
 fn pay_body() -> Value {
     json!({
-        "cycleId": "eth:1800000000",
+        "cycleId": "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913:1800000000",
         "authorization": {
             "from": "0x000000000000000000000000000000000000debb",
             "validAfter": "0",
@@ -1968,7 +2038,7 @@ async fn pay_requires_an_authorization() {
         Arc::new(MockVerifier::success()),
         Arc::new(MockIssuer::success()),
     );
-    let body = json!({ "cycleId": "eth:1800000000" });
+    let body = json!({ "cycleId": "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913:1800000000" });
 
     let response = build_router(state)
         .oneshot(post_json("/clearing/pay", &body))
@@ -2407,6 +2477,7 @@ impl MockIssuer {
                 original_code: None,
                 details: None,
                 refused: false,
+                recipient: None,
             }),
             issue_calls: AtomicUsize::new(0),
         }
@@ -2419,6 +2490,7 @@ impl MockIssuer {
                 original_code: Some(code.into()),
                 details: Some(details),
                 refused: true,
+                recipient: None,
             }),
             issue_calls: AtomicUsize::new(0),
         }

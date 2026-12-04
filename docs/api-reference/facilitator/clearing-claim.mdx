@@ -148,9 +148,9 @@ print(requests.post("https://testnet.payment.4mica.io/clearing/claim", json=body
 
 | `errorReason` | Meaning |
 | --- | --- |
-| `invalid_payload` | The body is malformed. |
-| `clearing_action_unavailable` | Core served no net credit for this address in this cycle: the cycle is unknown, not yet committed, or the address is owed nothing in it. |
-| `clearing_action_mismatch` | Core answered with a debit, not a credit. |
+| `invalid_payload` | The body is malformed, or `cycleId` is not a cycle text ID (the on-chain `0x` hash is refused). |
+| `clearing_action_unavailable` | Core served no net credit for this address in this cycle: the cycle is unknown, not yet committed, or the address is not a net creditor in it. |
+| `clearing_action_mismatch` | Core's terms prove a different participant from `creditor`. The facilitator does not submit them. |
 | `simulation_reverted` | The claim would revert: it was already claimed, the cycle is finalized, or the cycle's payments are not final yet. |
 | `sponsorship_unavailable` | The facilitator is not set up to sponsor gas on this network. |
 | `relayer_underfunded` | The relayer cannot pay for gas right now. |

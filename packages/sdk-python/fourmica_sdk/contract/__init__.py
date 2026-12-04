@@ -4,12 +4,14 @@ import asyncio
 import contextlib
 import ssl
 import time
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Iterable, Mapping
 from functools import partial
 from typing import Any, TypeVar, cast
 
 import aiohttp
 import certifi
+from eth_abi import decode as abi_decode
+from eth_abi.exceptions import DecodingError
 from eth_utils import keccak
 from web3 import AsyncHTTPProvider, AsyncWeb3
 from web3.contract import AsyncContract
@@ -23,23 +25,12 @@ from web3.exceptions import (
 )
 from web3.types import Nonce, TxParams, Wei
 
+from .. import errors
 from ..errors import (
-    AmountZeroError,
     ContractError,
-    DepositsDisabledError,
-    GracePeriodNotElapsedError,
-    InsufficientAvailableError,
-    InsufficientLiquidityError,
-    NoWithdrawalRequestedError,
-    PausedError,
-    PoolInsolventError,
     RevertedOnChainError,
-    StablecoinDepositsDisabledError,
     TransactionOutcomeUnknownError,
-    TransferFailedError,
-    UnsupportedAssetError,
-    ValueMismatchError,
-    ZeroCollateralCreditError,
+    UnknownRevertError,
 )
 from ..models import TxReceiptWaitOptions
 from ..utils import load_abi, normalize_address, parse_u256, refused_status
@@ -107,21 +98,87 @@ def _lost_broadcast(exc: BaseException) -> bool:
     return False
 
 
+_TYPED_REVERTS = (
+    "AlreadyClaimed",
+    "AlreadyPaid",
+    "AmountZero",
+    "AuthorizationAlreadyUsed",
+    "AuthorizationCycleMismatch",
+    "AuthorizationExpired",
+    "AuthorizationNotYetValid",
+    "ClaimConversionShortfall",
+    "ClaimExceedsFundedLiquidity",
+    "ClaimedCreditExceedsCommitted",
+    "CycleNotFound",
+    "CycleUnderfunded",
+    "DepositsDisabled",
+    "EscrowUnderflow",
+    "EthReconciliationLoss",
+    "ExactPaymentRequired",
+    "GracePeriodNotElapsed",
+    "InsufficientAvailable",
+    "InsufficientLiquidity",
+    "InvalidCycleStatus",
+    "InvalidProof",
+    "InvalidSignature",
+    "NativeAssetUnsupported",
+    "NoWithdrawalRequested",
+    "PaymentFinalityPending",
+    "PaymentWindowElapsed",
+    "PoolInsolvent",
+    "ReconciliationLoss",
+    "ResolvedDebitExceedsCommitted",
+    "StablecoinDepositsDisabled",
+    "TransferFailed",
+    "UnsupportedAsset",
+    "UserShareUnderflow",
+    "ValueMismatch",
+    "ZeroCollateralCredit",
+)
 _REVERT_EXCEPTIONS: dict[str, type[ContractError]] = {
-    "AmountZero": AmountZeroError,
-    "InsufficientAvailable": InsufficientAvailableError,
-    "NoWithdrawalRequested": NoWithdrawalRequestedError,
-    "GracePeriodNotElapsed": GracePeriodNotElapsedError,
-    "TransferFailed": TransferFailedError,
-    "UnsupportedAsset": UnsupportedAssetError,
-    "InsufficientLiquidity": InsufficientLiquidityError,
-    "PoolInsolvent": PoolInsolventError,
-    "DepositsDisabled": DepositsDisabledError,
-    "StablecoinDepositsDisabled": StablecoinDepositsDisabledError,
-    "EnforcedPause": PausedError,
-    "ValueMismatch": ValueMismatchError,
-    "ZeroCollateralCredit": ZeroCollateralCreditError,
+    **{name: getattr(errors, f"{name}Error") for name in _TYPED_REVERTS},
+    "EnforcedPause": errors.PausedError,
 }
+
+
+def _error_selectors(
+    abis: Iterable[Iterable[Mapping[str, Any]]],
+) -> dict[str, tuple[str, list[dict[str, Any]]]]:
+    selectors: dict[str, tuple[str, list[dict[str, Any]]]] = {}
+    for abi in abis:
+        for entry in abi:
+            if entry.get("type") != "error":
+                continue
+            name = entry.get("name", "")
+            inputs = entry.get("inputs", [])
+            sig = f"{name}({','.join(i['type'] for i in inputs)})"
+            selectors.setdefault(keccak(text=sig).hex()[:8], (name, inputs))
+    return selectors
+
+
+def _arg_value(value: Any, abi_type: str) -> Any:
+    if abi_type == "address":
+        return normalize_address(value)
+    if isinstance(value, bytes):
+        return "0x" + value.hex()
+    return value
+
+
+def _decode_revert(
+    name: str, inputs: list[dict[str, Any]], args_hex: str
+) -> ContractError:
+    exc_cls = _REVERT_EXCEPTIONS.get(name, ContractError)
+    types = [i["type"] for i in inputs]
+    try:
+        values = abi_decode(types, bytes.fromhex(args_hex)) if types else ()
+    except (DecodingError, ValueError):
+        return exc_cls(f"{name}(<undecodable arguments>)", error_name=name)
+    args = {
+        i.get("name") or f"arg{n}": _arg_value(v, i["type"])
+        for n, (i, v) in enumerate(zip(inputs, values, strict=True))
+    }
+    shown = ", ".join(f"{k}={v}" for k, v in args.items())
+    return exc_cls(f"{name}({shown})", error_name=name, error_args=args)
 
 
 class ContractGateway:
@@ -150,11 +207,9 @@ class ContractGateway:
         self._send_lock = asyncio.Lock()
         self._next_nonce = 0
         self._mined: tuple[int, float] | None = None
-        self._error_abis = [
-            self.contract.abi,
-            self._clearing_house_abi,
-            load_abi("erc20.json"),
-        ]
+        self._error_selectors = _error_selectors(
+            [self.contract.abi, self._clearing_house_abi, load_abi("erc20.json")]
+        )
 
     async def verify_chain_id(self) -> None:
         actual = await self.w3.eth.chain_id
@@ -174,25 +229,14 @@ class ContractGateway:
         if not isinstance(exc, ContractCustomError):
             return _undecoded(exc)
         raw = exc.args[0] if exc.args else ""
-        selector = (raw if isinstance(raw, str) else "").replace("0x", "")[:8]
+        data = (raw if isinstance(raw, str) else "").removeprefix("0x")
+        selector = data[:_SELECTOR_HEX_LENGTH]
         if len(selector) != _SELECTOR_HEX_LENGTH:
             return ContractError(str(exc))
-        for abi in self._error_abis:
-            for entry in abi:
-                if entry.get("type") != "error":
-                    continue
-                name = entry.get("name", "")
-                inputs = entry.get("inputs", [])
-                sig = f"{name}({','.join(i['type'] for i in inputs)})"
-                if keccak(text=sig).hex()[:8] != selector:
-                    continue
-                exc_cls = _REVERT_EXCEPTIONS.get(name)
-                if exc_cls is UnsupportedAssetError:
-                    return UnsupportedAssetError("unknown")
-                if exc_cls is not None:
-                    return exc_cls(f"{name}()")
-                return ContractError(f"{name}()")
-        return ContractError(f"unknown custom error: 0x{selector}")
+        known = self._error_selectors.get(selector.lower())
+        if known is None:
+            return UnknownRevertError(selector, raw)
+        return _decode_revert(*known, data[_SELECTOR_HEX_LENGTH:])
 
     async def aclose(self) -> None:
         provider = getattr(self.w3, "provider", None)
@@ -535,6 +579,18 @@ class ContractGateway:
     async def withdrawal_grace_period(self) -> int:
         """In seconds."""
         return int(await self._view(self.contract.functions.withdrawalGracePeriod()))
+
+    async def withdrawal_request(self, user: str, asset: str) -> dict[str, int]:
+        timestamp, amount, grace_period = await self._view(
+            self.contract.functions.withdrawalRequests(
+                normalize_address(user), normalize_address(asset)
+            )
+        )
+        return {
+            "timestamp": int(timestamp),
+            "amount": parse_u256(amount),
+            "grace_period": int(grace_period),
+        }
 
     async def principal_balance(self, user: str, asset: str) -> int:
         return parse_u256(
