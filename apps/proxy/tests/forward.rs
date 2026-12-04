@@ -38,7 +38,9 @@ fn fake(base_url: String) -> Provider {
         }),
         routes: vec![
             Route::new(Method::POST, "/v1/jobs", "jobs", None).starts_job(),
-            Route::new(Method::GET, "/v1/jobs/", "jobs", None).follows_job(),
+            Route::new(Method::GET, "/v1/jobs/", "jobs", None)
+                .follows_job()
+                .free(),
             Route::new(Method::POST, "/v1/", "echo", Some("slot")),
         ],
     }
@@ -197,6 +199,34 @@ async fn forwards_and_enforces_capacity() {
     assert_eq!(
         call("/v1/nope", "x").await.unwrap().status(),
         StatusCode::NOT_FOUND
+    );
+    let unsupported = http
+        .get(format!("{proxy}/fake/v2/anything"))
+        .bearer_auth(&token)
+        .header("x-invocation-id", format!("n-{run}"))
+        .header("x-payer", format!("payer-{run}"))
+        .header("x-max-cost", "200")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(unsupported.status(), StatusCode::NOT_FOUND);
+    assert_eq!(
+        serde_json::from_str::<Value>(&unsupported.text().await.unwrap()).unwrap()["code"],
+        "unsupported_endpoint"
+    );
+    let too_low = http
+        .post(format!("{proxy}/fake/v1/echo"))
+        .bearer_auth(&token)
+        .header("x-invocation-id", format!("z-{run}"))
+        .header("x-payer", format!("payer-{run}"))
+        .header("x-max-cost", "0")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(too_low.status(), StatusCode::BAD_REQUEST);
+    assert_eq!(
+        serde_json::from_str::<Value>(&too_low.text().await.unwrap()).unwrap()["code"],
+        "budget_too_low"
     );
 
     let started = call("/v1/jobs", "j").await.unwrap();

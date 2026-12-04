@@ -104,13 +104,15 @@ async fn call(
         class,
         budget: 1_000,
         lease_ttl: Duration::from_secs(60),
+        follows_job: false,
+        free: false,
     };
     let key_of = |c: &credential::Model| Some(c.key_env.clone());
     capacity
         .pick(provider, 10_000, &demand, candidates, key_of, Utc::now())
         .await
         .unwrap()
-        .map(|(credential, _, _, lease)| (credential.id, lease))
+        .map(|leased| (leased.credential.id, leased.lease))
 }
 
 /// `calls` calls racing at once, each from its own payer.
@@ -272,10 +274,12 @@ async fn a_cooling_or_keyless_credential_is_skipped() {
         class: None,
         budget: 1_000,
         lease_ttl: Duration::from_secs(60),
+        follows_job: false,
+        free: false,
     };
     let keyless_id = keyless.0.id;
     let key_of = |c: &credential::Model| (c.id != keyless_id).then(|| c.key_env.clone());
-    let (credential, _, key, _) = capacity
+    let leased = capacity
         .pick(
             &provider(),
             10_000,
@@ -287,8 +291,8 @@ async fn a_cooling_or_keyless_credential_is_skipped() {
         .await
         .unwrap()
         .unwrap();
-    assert_eq!(credential.id, paid.0.id);
-    assert_eq!(key, paid.0.key_env);
+    assert_eq!(leased.credential.id, paid.0.id);
+    assert_eq!(leased.key, paid.0.key_env);
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -309,6 +313,8 @@ async fn a_busy_payer_is_refused_without_trying_other_credentials() {
                 class: None,
                 budget: 1_000,
                 lease_ttl: Duration::from_secs(60),
+                follows_job: false,
+                free: false,
             };
             let key_of = |c: &credential::Model| Some(c.key_env.clone());
             capacity
@@ -335,4 +341,89 @@ async fn a_busy_payer_is_refused_without_trying_other_credentials() {
         ]
     );
     assert_eq!(pick(format!("payer-{}", fresh_id())).await, Ok(()));
+}
+
+/// Picks with `budget` micro-USD, as a free follow-up or a paid call; `Ok` is the credential picked.
+async fn pick_for(
+    capacity: &Capacity,
+    candidates: Vec<(credential::Model, account::Model)>,
+    budget: u64,
+    free_follow_up: bool,
+) -> Result<i64, Refusal> {
+    let lease_id = format!("lease-{}", fresh_id());
+    let payer = format!("payer-{}", fresh_id());
+    let demand = Demand {
+        payer: &payer,
+        lease_id: &lease_id,
+        bucket: "scrape",
+        class: None,
+        budget,
+        lease_ttl: Duration::from_secs(60),
+        follows_job: free_follow_up,
+        free: free_follow_up,
+    };
+    let key_of = |c: &credential::Model| Some(c.key_env.clone());
+    capacity
+        .pick(&provider(), 10_000, &demand, candidates, key_of, Utc::now())
+        .await
+        .unwrap()
+        .map(|leased| leased.credential.id)
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs Valkey: set TEST_VALKEY_URL to a spare database"]
+async fn a_budget_under_one_credit_is_refused_but_a_free_follow_up_is_not() {
+    let capacity = connect().await;
+    let plan = plan(
+        0,
+        Limits {
+            monthly_quota: Some(1),
+            ..Limits::default()
+        },
+    );
+    let id = plan.0.id;
+    assert_eq!(
+        pick_for(&capacity, vec![plan.clone()], 999, false).await,
+        Err(Refusal::BudgetTooLow)
+    );
+
+    // Spent and cooling down: closed to new calls, still open to the job it already runs.
+    capacity
+        .adjust_quota(plan.1.id, Utc::now(), 1)
+        .await
+        .unwrap();
+    capacity
+        .cool_down(id, Duration::from_secs(60))
+        .await
+        .unwrap();
+    assert_eq!(
+        pick_for(&capacity, vec![plan.clone()], 1_000, false).await,
+        Err(Refusal::Exhausted)
+    );
+    assert_eq!(pick_for(&capacity, vec![plan], 0, true).await, Ok(id));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs Valkey: set TEST_VALKEY_URL to a spare database"]
+async fn an_account_with_a_zero_second_window_is_skipped() {
+    let capacity = connect().await;
+    let broken = plan(
+        0,
+        Limits {
+            rates: [(
+                "scrape".into(),
+                Rate {
+                    max: 5,
+                    per_secs: 0,
+                },
+            )]
+            .into(),
+            ..Limits::default()
+        },
+    );
+    let paid = roomy_paid_plan();
+    assert_eq!(
+        pick_for(&capacity, vec![broken, paid.clone()], 1_000, false).await,
+        Ok(paid.0.id)
+    );
 }

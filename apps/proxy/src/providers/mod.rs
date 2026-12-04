@@ -7,18 +7,6 @@ use axum::http::Method;
 use reqwest::RequestBuilder;
 use serde_json::Value;
 
-/// Bucket for paths no route matches.
-pub const DEFAULT_BUCKET: &str = "default";
-
-static DEFAULT_ROUTE: Route = Route {
-    method: Method::GET,
-    path_prefix: "",
-    bucket: DEFAULT_BUCKET,
-    class: None,
-    cost_field: None,
-    job: None,
-};
-
 pub struct Provider {
     pub id: &'static str,
     pub base_url: String,
@@ -68,6 +56,8 @@ pub struct Route {
     /// Overrides the provider's `cost_field`; `Some(None)` means this route reports no cost.
     pub cost_field: Option<Option<&'static str>>,
     pub job: Option<JobRole>,
+    /// Costs nothing: takes no quota and needs no budget.
+    pub free: bool,
 }
 
 impl Route {
@@ -84,6 +74,7 @@ impl Route {
             class,
             cost_field: None,
             job: None,
+            free: false,
         }
     }
 
@@ -94,6 +85,11 @@ impl Route {
 
     pub fn follows_job(mut self) -> Self {
         self.job = Some(JobRole::Follow);
+        self
+    }
+
+    pub fn free(mut self) -> Self {
+        self.free = true;
         self
     }
 
@@ -112,12 +108,11 @@ impl Route {
 }
 
 impl Provider {
-    /// The route a call matches, or a default one with no limits beyond `DEFAULT_BUCKET`.
-    pub fn route_for(&self, method: &Method, path: &str) -> &Route {
+    /// The route a call matches; `None` for an endpoint the proxy does not forward.
+    pub fn route_for(&self, method: &Method, path: &str) -> Option<&Route> {
         self.routes
             .iter()
             .find(|r| r.method == method && path.starts_with(r.path_prefix))
-            .unwrap_or(&DEFAULT_ROUTE)
     }
 
     pub fn authorize(&self, request: RequestBuilder, key: &str) -> RequestBuilder {
@@ -190,24 +185,28 @@ mod tests {
     }
 
     #[test]
-    fn routes_match_method_and_path_prefix_with_a_default() {
+    fn routes_match_method_and_path_prefix_only() {
         let p = provider();
-        let limits = |method, path| {
-            let r = p.route_for(&method, path);
-            (r.bucket, r.class)
-        };
-        assert_eq!(limits(Method::POST, "/v1/jobs"), ("jobs", Some("worker")));
-        assert_eq!(limits(Method::GET, "/v1/jobs/42"), ("job_status", None));
-        assert_eq!(limits(Method::GET, "/v1/other"), (DEFAULT_BUCKET, None));
+        let limits = |method, path| p.route_for(&method, path).map(|r| (r.bucket, r.class));
+        assert_eq!(
+            limits(Method::POST, "/v1/jobs"),
+            Some(("jobs", Some("worker")))
+        );
+        assert_eq!(
+            limits(Method::GET, "/v1/jobs/42"),
+            Some(("job_status", None))
+        );
+        assert_eq!(limits(Method::GET, "/v1/other"), None);
+        assert_eq!(limits(Method::DELETE, "/v1/jobs"), None);
     }
 
     #[test]
     fn reported_cost_reads_the_route_field_or_the_provider_default() {
         let p = provider();
-        let cost = |method, path, body: &[u8]| p.reported_cost(p.route_for(&method, path), body);
+        let cost =
+            |method, path, body: &[u8]| p.reported_cost(p.route_for(&method, path).unwrap(), body);
         let both = br#"{ "usage": { "credits": 7 }, "meta": { "credits": 3 } }"#;
         assert_eq!(cost(Method::POST, "/v1/jobs", both), Some(7));
-        assert_eq!(cost(Method::GET, "/v1/other", both), Some(7));
         assert_eq!(cost(Method::POST, "/v1/pages", both), Some(3));
         assert_eq!(cost(Method::GET, "/v1/jobs/42", both), None);
         assert_eq!(cost(Method::POST, "/v1/jobs", b"{}"), None);
@@ -217,7 +216,7 @@ mod tests {
     #[test]
     fn jobs_are_read_from_start_and_follow_up_responses() {
         let p = provider();
-        let status = p.route_for(&Method::GET, "/v1/jobs/42");
+        let status = p.route_for(&Method::GET, "/v1/jobs/42").unwrap();
         assert_eq!(status.job_id("/v1/jobs/42"), Some("42"));
         assert_eq!(status.job_id("/v1/jobs/42/errors"), Some("42"));
         assert_eq!(status.job_id("/v1/jobs/"), None);

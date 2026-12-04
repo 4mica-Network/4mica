@@ -29,12 +29,24 @@ pub fn firecrawl() -> Provider {
             Route::new(Method::POST, "/v2/batch/scrape", "crawl", None).starts_job(),
             Route::new(Method::POST, "/v2/extract", "agent", None).starts_job(),
             Route::new(Method::POST, "/v2/agent", "agent", None).starts_job(),
-            Route::new(Method::GET, "/v2/crawl/", "crawl_status", None).follows_job(),
-            Route::new(Method::DELETE, "/v2/crawl/", "crawl_status", None).follows_job(),
-            Route::new(Method::GET, "/v2/batch/scrape/", "crawl_status", None).follows_job(),
-            Route::new(Method::DELETE, "/v2/batch/scrape/", "crawl_status", None).follows_job(),
-            Route::new(Method::GET, "/v2/extract/", "agent_status", None).follows_job(),
-            Route::new(Method::GET, "/v2/agent/", "agent_status", None).follows_job(),
+            Route::new(Method::GET, "/v2/crawl/", "crawl_status", None)
+                .follows_job()
+                .free(),
+            Route::new(Method::DELETE, "/v2/crawl/", "crawl_status", None)
+                .follows_job()
+                .free(),
+            Route::new(Method::GET, "/v2/batch/scrape/", "crawl_status", None)
+                .follows_job()
+                .free(),
+            Route::new(Method::DELETE, "/v2/batch/scrape/", "crawl_status", None)
+                .follows_job()
+                .free(),
+            Route::new(Method::GET, "/v2/extract/", "agent_status", None)
+                .follows_job()
+                .free(),
+            Route::new(Method::GET, "/v2/agent/", "agent_status", None)
+                .follows_job()
+                .free(),
         ],
     }
 }

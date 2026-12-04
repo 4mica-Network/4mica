@@ -17,7 +17,7 @@ use entities::invocation::InvocationStatus;
 use entities::{account, credential, job};
 
 use crate::App;
-use crate::capacity::{Demand, Lease, Refusal};
+use crate::capacity::{Demand, Leased, Refusal};
 use crate::pricing::CreditPrice;
 use crate::providers::{JobRole, Provider, Route};
 use crate::repo::invocations::{self, NewInvocation, Outcome};
@@ -43,6 +43,30 @@ pub async fn handle(
     headers: HeaderMap,
     body: Bytes,
 ) -> Result<Response, ApiError> {
+    // In its own task, so a seller that hangs up cannot cancel the call before its lease is
+    // released and its invocation recorded.
+    tokio::spawn(forward(
+        app,
+        provider_id,
+        path,
+        query,
+        method,
+        headers,
+        body,
+    ))
+    .await
+    .map_err(ApiError::internal)?
+}
+
+async fn forward(
+    app: Arc<App>,
+    provider_id: String,
+    path: String,
+    query: Option<String>,
+    method: Method,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Result<Response, ApiError> {
     let seller_id = authenticate(&app, &headers).await?;
     let provider = app.providers.get(provider_id.as_str()).ok_or_else(|| {
         ApiError::new(
@@ -57,7 +81,13 @@ pub async fn handle(
     let max_cost: u64 = parse_header(&headers, MAX_COST_HEADER)?
         .ok_or_else(|| invalid_request(format!("{MAX_COST_HEADER} header is required")))?;
 
-    let route = provider.route_for(&method, &path);
+    let route = provider.route_for(&method, &path).ok_or_else(|| {
+        ApiError::new(
+            StatusCode::NOT_FOUND,
+            "unsupported_endpoint",
+            "the proxy does not forward this endpoint",
+        )
+    })?;
     let job = match route.job {
         Some(JobRole::Follow) => Some(find_job(&app, provider.id, seller_id, route, &path).await?),
         _ => None,
@@ -86,6 +116,8 @@ pub async fn handle(
         class: route.class,
         budget: max_cost,
         lease_ttl: provider.timeout + Duration::from_secs(5),
+        follows_job: job.is_some(),
+        free: route.free,
     };
 
     let mut url = format!("{}{path}", provider.base_url);
@@ -108,14 +140,23 @@ pub async fn handle(
     let started = Instant::now();
     let pinned = job.as_ref().map(|j| j.credential_id);
     let (response, outcome) = match lease_credential(&app, provider, &demand, pinned).await {
-        Ok((credential, account, key, lease)) => {
+        Ok(Leased {
+            credential,
+            account,
+            key,
+            lease,
+        }) => {
             let price = CreditPrice::of(&account, provider.credit_price);
             let mut done = send(
                 &app,
                 provider,
                 route,
                 credential.id,
-                price.credits_within(max_cost),
+                if route.free {
+                    0
+                } else {
+                    price.credits_within(max_cost)
+                },
                 provider.authorize(request, &key),
             )
             .await;
@@ -308,7 +349,7 @@ async fn lease_credential(
     provider: &Provider,
     demand: &Demand<'_>,
     pinned: Option<i64>,
-) -> Result<(credential::Model, account::Model, String, Lease), ApiError> {
+) -> Result<Leased, ApiError> {
     let candidates = credentials::candidates(&app.db, provider.id, pinned).await?;
     if pinned.is_some() && candidates.is_empty() {
         return Err(ApiError::new(
@@ -334,6 +375,11 @@ async fn lease_credential(
             StatusCode::TOO_MANY_REQUESTS,
             "payer_rate_limited",
             "too many requests from this payer",
+        ),
+        Refusal::BudgetTooLow => ApiError::new(
+            StatusCode::BAD_REQUEST,
+            "budget_too_low",
+            format!("{MAX_COST_HEADER} buys less than one credit"),
         ),
         Refusal::Exhausted => ApiError::new(
             StatusCode::TOO_MANY_REQUESTS,

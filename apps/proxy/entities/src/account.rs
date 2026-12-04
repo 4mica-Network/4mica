@@ -16,8 +16,7 @@ pub struct Model {
     pub name: String,
     #[sea_orm(column_type = "JsonBinary")]
     pub limits: Limits,
-    /// What the plan costs per month, in US cents; 0 is a free plan. Over `limits.monthly_quota` it
-    /// prices a credit, and accounts with cheaper credits are tried first.
+    /// Monthly price in US cents; 0 is a free plan.
     pub price_cents: i64,
     pub enabled: bool,
     pub created_at: DateTimeWithTimeZone,

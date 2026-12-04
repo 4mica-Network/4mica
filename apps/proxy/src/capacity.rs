@@ -43,12 +43,17 @@ pub struct Demand<'a> {
     pub budget: u64,
     /// How long a concurrency slot is held if the lease is never released.
     pub lease_ttl: Duration,
+    /// A job's follow-up, pinned to the job's credential.
+    pub follows_job: bool,
+    pub free: bool,
 }
 
 /// Why no credential could take a call.
 #[derive(Debug, PartialEq)]
 pub enum Refusal {
     PayerRateLimited,
+    /// The budget buys less than one credit on every account.
+    BudgetTooLow,
     Exhausted,
 }
 
@@ -56,6 +61,43 @@ pub struct Lease {
     id: String,
     concurrency: Vec<String>,
     quota: Option<(String, u64)>,
+}
+
+/// A credential that could take a call, priced for it.
+struct Candidate {
+    credential: credential::Model,
+    account: account::Model,
+    price: CreditPrice,
+    /// What the call's budget buys on this account.
+    credits: u64,
+}
+
+impl Candidate {
+    fn new(
+        (credential, account): (credential::Model, account::Model),
+        provider: &Provider,
+        demand: &Demand,
+    ) -> Self {
+        let price = CreditPrice::of(&account, provider.credit_price);
+        Self {
+            credits: price.credits_within(demand.budget),
+            credential,
+            account,
+            price,
+        }
+    }
+
+    fn affordable(&self, demand: &Demand) -> bool {
+        demand.free || self.credits > 0
+    }
+}
+
+/// A credential picked for a call, with its account, its key and the capacity held for it.
+pub struct Leased {
+    pub credential: credential::Model,
+    pub account: account::Model,
+    pub key: String,
+    pub lease: Lease,
 }
 
 #[derive(Clone)]
@@ -83,9 +125,13 @@ pub fn credential_checks(
 ) -> Vec<Check> {
     let limits = &account.limits;
     let account = account.id;
-    let mut checks = vec![Check::Cooldown {
-        key: cooldown_key(credential_id),
-    }];
+    let mut checks = vec![];
+    // Refusing a follow-up would strand a job its seller has to settle.
+    if !demand.follows_job {
+        checks.push(Check::Cooldown {
+            key: cooldown_key(credential_id),
+        });
+    }
 
     if let Some(rate) = limits.rates.get(demand.bucket) {
         let window_ms = rate.per_secs * 1000;
@@ -103,7 +149,9 @@ pub fn credential_checks(
             ttl_ms: demand.lease_ttl.as_millis() as u64,
         });
     }
-    if let Some(max) = limits.monthly_quota {
+    if let Some(max) = limits.monthly_quota
+        && !demand.free
+    {
         checks.push(Check::Quota {
             key: quota_key(account, now),
             max,
@@ -138,20 +186,41 @@ impl Capacity {
         provider: &Provider,
         payer_per_minute: u32,
         demand: &Demand<'_>,
-        mut candidates: Vec<(credential::Model, account::Model)>,
+        candidates: Vec<(credential::Model, account::Model)>,
         key_of: impl Fn(&credential::Model) -> Option<String>,
         now: DateTime<Utc>,
-    ) -> redis::RedisResult<Result<(credential::Model, account::Model, String, Lease), Refusal>>
-    {
-        let price = |account: &account::Model| CreditPrice::of(account, provider.credit_price);
+    ) -> redis::RedisResult<Result<Leased, Refusal>> {
+        let mut candidates: Vec<Candidate> = candidates
+            .into_iter()
+            .map(|pair| Candidate::new(pair, provider, demand))
+            .collect();
+        if !candidates.is_empty() && !candidates.iter().any(|c| c.affordable(demand)) {
+            return Ok(Err(Refusal::BudgetTooLow));
+        }
+
         // Stable, so accounts at the same price keep their random order.
-        candidates.sort_by(|(_, a), (_, b)| price(a).compare(&price(b)));
-        for (credential, account) in candidates {
+        candidates.sort_by(|a, b| a.price.compare(&b.price));
+        for candidate in candidates {
+            if !candidate.affordable(demand) {
+                continue;
+            }
+            let Candidate {
+                credential,
+                account,
+                credits,
+                ..
+            } = candidate;
             let Some(key) = key_of(&credential) else {
                 error!(credential = credential.id, env = %credential.key_env, "credential key is not set");
                 continue;
             };
-            let credits = price(&account).credits_within(demand.budget);
+            if account.limits.rates.values().any(|rate| rate.per_secs == 0) {
+                error!(
+                    account = account.id,
+                    "a rate limit has a zero-second window"
+                );
+                continue;
+            }
             let mut checks = vec![payer_check(
                 provider.id,
                 demand.payer,
@@ -166,7 +235,14 @@ impl Capacity {
                 now,
             ));
             match self.acquire(&checks, demand.lease_id, now).await? {
-                Ok(lease) => return Ok(Ok((credential, account, key, lease))),
+                Ok(lease) => {
+                    return Ok(Ok(Leased {
+                        credential,
+                        account,
+                        key,
+                        lease,
+                    }));
+                }
                 Err(0) => return Ok(Err(Refusal::PayerRateLimited)),
                 Err(_) => continue,
             }
@@ -272,6 +348,8 @@ mod tests {
             class: Some("browser"),
             budget: 10_000,
             lease_ttl: Duration::from_secs(35),
+            follows_job: false,
+            free: false,
         }
     }
 
@@ -295,6 +373,34 @@ mod tests {
             vec![Check::Cooldown {
                 key: "proxy:cooldown:7".into()
             }]
+        );
+    }
+
+    #[test]
+    fn a_free_call_skips_the_quota_and_a_follow_up_the_cooldown() {
+        let quota = || {
+            account(Limits {
+                monthly_quota: Some(100),
+                ..Limits::default()
+            })
+        };
+        let free = Demand {
+            free: true,
+            ..demand()
+        };
+        assert_eq!(
+            credential_checks(7, &quota(), &free, 0, Utc::now()),
+            vec![Check::Cooldown {
+                key: "proxy:cooldown:7".into()
+            }]
+        );
+        let follow_up = Demand {
+            follows_job: true,
+            ..free
+        };
+        assert_eq!(
+            credential_checks(7, &quota(), &follow_up, 0, Utc::now()),
+            vec![]
         );
     }
 
