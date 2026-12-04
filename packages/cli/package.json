@@ -102,6 +102,7 @@
   "dependencies": {
     "@4mica/sdk": "workspace:^",
     "@clack/prompts": "catalog:",
+    "@ngrok/ngrok": "catalog:",
     "@oclif/core": "catalog:",
     "@oclif/plugin-autocomplete": "catalog:",
     "execa": "catalog:",

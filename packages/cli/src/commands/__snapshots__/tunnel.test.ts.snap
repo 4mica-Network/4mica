@@ -1,0 +1,17 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`4mica tunnel > stops on Ctrl-C, restores the endpoint, and reports the tunnel > json shape: tunnel 1`] = `
+{
+  "ended": "string",
+  "environment": "string",
+  "tunnel": {
+    "field": "string",
+    "id": "string",
+    "target": {
+      "kind": "string",
+      "slug": "string",
+    },
+    "url": "string",
+  },
+}
+`;

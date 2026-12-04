@@ -25,7 +25,7 @@ let interruptInstalled = false;
 export function onInterrupt(json: boolean): void {
   // A child process (`dev`) has the terminal; Ctrl-C is for it, and this
   // process ends when it does.
-  if (runtime.childInForeground) return;
+  if (runtime.childInForeground || runtime.handlesInterrupt) return;
   const sent = inFlightSummary();
   const message = sent
     ? `interrupted: ${sent}; it may still go through`

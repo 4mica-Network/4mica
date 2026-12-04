@@ -14,6 +14,8 @@ export interface MockPlatform extends MockServer {
   bearers: string[];
   wallets: { id: string; label: string; address: string; network: string }[];
   environments: (string | undefined)[];
+  tunnelCalls: string[];
+  tunnelStatus: Record<string, number>;
   agents: Record<string, Record<string, unknown>[]>;
   challenge?: string;
   clientName?: string;
@@ -75,6 +77,8 @@ export async function mockPlatform(): Promise<MockPlatform> {
     bearers: [],
     wallets: [],
     environments: [],
+    tunnelCalls: [],
+    tunnelStatus: {},
     agents: { sandbox: [], production: [] },
   } as unknown as MockPlatform;
   let issued = "";
@@ -181,6 +185,41 @@ export async function mockPlatform(): Promise<MockPlatform> {
         total: matching.length,
         page,
         limit,
+      });
+    }
+    if (url.pathname.startsWith("/v1/tunnels")) {
+      const action =
+        req.method === "DELETE"
+          ? "close"
+          : (url.pathname.split("/")[4] ?? "create");
+      state.tunnelCalls.push(action);
+      if (action === "create" && environment !== "sandbox") {
+        return send(res, 422, {
+          error: "tunnel_environment_not_supported",
+          message: "Tunneling is only available in the Sandbox environment.",
+        });
+      }
+      const status =
+        state.tunnelStatus[action] ??
+        (action === "create" ? 201 : action === "close" ? 204 : 200);
+      if (status >= 400) {
+        return send(res, status, {
+          error: `tunnel_${action}`,
+          message: action,
+        });
+      }
+      if (status === 204) return send(res, 204);
+      return send(res, status, {
+        id: "tunnel-1",
+        status: action === "create" ? "PENDING" : "ACTIVE",
+        url: "https://t1.ngrok.app",
+        domain: "t1.ngrok.app",
+        field: body.field ?? "ENDPOINT",
+        authtoken: "ngrok-token",
+        probeToken: "probe-token-0123456789",
+        leaseSeconds: 60,
+        heartbeatSeconds: 1,
+        expiresAt: "2026-12-05T00:00:00.000Z",
       });
     }
     if (route === "GET /me/agents") {

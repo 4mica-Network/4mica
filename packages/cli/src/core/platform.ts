@@ -282,6 +282,7 @@ export const DEFAULT_SCOPES = [
   "agents:read",
   "wallets:read",
   "wallets:link",
+  "tunnels:write",
 ] as const;
 
 const SCOPE_NEEDS: Record<string, string[]> = {
@@ -294,6 +295,7 @@ const ALL_SCOPES = [
   "wallets:read",
   "wallets:link",
   "wallets:unlink",
+  "tunnels:write",
 ];
 
 export function loginCommandFor(needed: string[]): string {
