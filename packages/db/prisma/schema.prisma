@@ -89,6 +89,7 @@ model Agent {
   policy      ResourcePolicy?
   faqs        FaqItem[]
   apiKeys     ApiKey[]
+  tunnels     Tunnel[]
 
   @@unique([environment, walletAddress, network])
   @@unique([ownerId, environment, slug])
@@ -234,6 +235,7 @@ model User {
   supportRequests                SupportRequest[]
   walletNonces                   WalletNonce[]
   cliSessions                    CliSession[]
+  tunnels                        Tunnel[]
   cliDeviceRequests              CliDeviceRequest[]
   reportedPayments               Payment[]
   customers                      Customer[]
@@ -385,6 +387,7 @@ model ApiListing {
   policy   ResourcePolicy?
   faqs     FaqItem[]
   apiKeys  ApiKey[]
+  tunnels  Tunnel[]
 
   @@unique([ownerId, environment, slug])
   @@index([ownerId, environment, visibility])
@@ -853,7 +856,8 @@ model CliSession {
   createdAt   DateTime       @default(now()) @map("created_at")
   updatedAt   DateTime       @updatedAt @map("updated_at")
 
-  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user    User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tunnels Tunnel[]
 
   @@index([userId, createdAt(sort: Desc)])
   @@map("cli_sessions")
@@ -1083,4 +1087,58 @@ model SupportMessage {
 
   @@index([requestId, createdAt])
   @@map("support_messages")
+}
+
+enum TunnelStatus {
+  PENDING
+  ACTIVE
+  CLOSING
+  CLOSED
+  FAILED
+  EXPIRED
+}
+
+enum TunnelField {
+  ENDPOINT
+  X402_ENDPOINT
+}
+
+model Tunnel {
+  id                   String       @id @default(uuid(7))
+  ownerId              String       @map("owner_id")
+  cliSessionId         String?      @map("cli_session_id")
+  environment          Environment
+  agentId              String?      @map("agent_id")
+  listingId            String?      @map("listing_id")
+  field                TunnelField
+  status               TunnelStatus @default(PENDING)
+  domain               String       @unique @db.VarChar(253)
+  tunnelUrl            String       @map("tunnel_url") @db.VarChar(2048)
+  previousValue        String?      @map("previous_value") @db.VarChar(2048)
+  probeTokenHash       String       @map("probe_token_hash")
+  providerCredentialId String?      @map("provider_credential_id") @db.VarChar(128)
+  providerDomainId     String?      @map("provider_domain_id") @db.VarChar(128)
+  leaseExpiresAt       DateTime     @map("lease_expires_at")
+  expiresAt            DateTime     @map("expires_at")
+  activatedAt          DateTime?    @map("activated_at")
+  closedAt             DateTime?    @map("closed_at")
+  closeReason          String?      @map("close_reason") @db.VarChar(64)
+  cleanupAttempts      Int          @default(0) @map("cleanup_attempts")
+  nextCleanupAt        DateTime?    @map("next_cleanup_at")
+  lastError            String?      @map("last_error") @db.VarChar(500)
+  createdAt            DateTime     @default(now()) @map("created_at")
+  updatedAt            DateTime     @updatedAt @map("updated_at")
+
+  owner      User        @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  cliSession CliSession? @relation(fields: [cliSessionId], references: [id], onDelete: SetNull)
+  agent      Agent?      @relation(fields: [agentId], references: [id], onDelete: SetNull)
+  listing    ApiListing? @relation(fields: [listingId], references: [id], onDelete: SetNull)
+
+  @@index([ownerId, status])
+  @@index([status, leaseExpiresAt])
+  @@index([status, nextCleanupAt])
+  @@index([cliSessionId])
+  @@index([agentId])
+  @@index([listingId])
+  @@map("tunnels")
 }
