@@ -51,8 +51,8 @@ export const cleanupTunnel = async (
       throw new Error("NGROK_API_KEY is unset; provider resources remain");
     }
     if (provider && row.providerCredentialId) {
-      await provider.stopSessions(row.providerCredentialId);
       await provider.revokeCredential(row.providerCredentialId);
+      await provider.stopSessions(row.providerCredentialId);
     }
     if (provider && row.providerDomainId) {
       await provider.releaseDomain(row.providerDomainId);

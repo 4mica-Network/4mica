@@ -595,6 +595,18 @@ describe("closing", () => {
     );
   });
 
+  it("revokes the credential before stopping the session", async () => {
+    const opened = await openAndActivate();
+
+    await call("DELETE", `/v1/tunnels/${opened.id}`);
+
+    const revoked = provider.current?.revokeCredential.mock
+      .invocationCallOrder[0] as number;
+    const stopped = provider.current?.stopSessions.mock
+      .invocationCallOrder[0] as number;
+    expect(revoked).toBeLessThan(stopped);
+  });
+
   it("is idempotent", async () => {
     const opened = await openAndActivate();
 

@@ -97,6 +97,44 @@ describe("ngrokProvider", () => {
     ]);
   });
 
+  it("names ngrok's error code and reason", async () => {
+    const { send } = fakeFetch({
+      "POST /reserved_domains": () =>
+        json(400, {
+          error_code: "ERR_NGROK_401",
+          status_code: 400,
+          msg: "Only accounts on paid plans can reserve domains.\nYour account can't reserve domains.",
+        }),
+    });
+
+    await expect(
+      ngrokProvider("key", send).provision("tabc.ngrok.app", "t"),
+    ).rejects.toMatchObject({
+      code: "ERR_NGROK_401",
+      message: expect.stringContaining(
+        "ERR_NGROK_401 to POST /reserved_domains: Only accounts on paid plans can reserve domains.",
+      ),
+    });
+  });
+
+  it("moves on from an agent that cannot be stopped remotely", async () => {
+    const { send } = fakeFetch({
+      "GET /tunnel_sessions?limit=100": () =>
+        json(200, {
+          tunnel_sessions: [{ id: "ts_1", credential: { id: "cr_1" } }],
+        }),
+      "POST /tunnel_sessions/ts_1/stop": () =>
+        json(400, {
+          error_code: "ERR_NGROK_805",
+          msg: "This ngrok agent does not support remote stopping",
+        }),
+    });
+
+    await expect(
+      ngrokProvider("key", send).stopSessions("cr_1"),
+    ).resolves.toBeUndefined();
+  });
+
   it("treats an already-deleted credential or domain as done", async () => {
     const { send } = fakeFetch({
       "DELETE /credentials/cr_1": () => json(404, { msg: "gone" }),

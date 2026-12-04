@@ -16,6 +16,7 @@ export class TunnelProviderError extends Error {
   constructor(
     message: string,
     readonly status: number | null = null,
+    readonly code: string | null = null,
   ) {
     super(message);
     this.name = "TunnelProviderError";
