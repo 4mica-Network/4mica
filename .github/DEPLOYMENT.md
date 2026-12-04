@@ -257,7 +257,7 @@ service deploys green but cannot reach its neighbours.
 | Service | Secrets | Variables |
 | --- | --- | --- |
 | web + edge (Box A) | `SERVER_HOST` | `NEXT_PUBLIC_BASE_URL`, `NEXT_PUBLIC_APP_URL`, `WEB_PORT`, `EDGE_PORT`, **`PLAYGROUND_UPSTREAM`** |
-| be | `BE_SERVER_HOST`, `POSTGRES_PASSWORD`, `CLERK_SECRET_KEY`, `CLERK_JWT_KEY`, `REVALIDATE_SECRET`, `CORE_SIGNER_KEY`, `UNSUBSCRIBE_SECRET` | `POSTGRES_HOST`, `POSTGRES_PORT`, `POSTGRES_USER`, `POSTGRES_DB`, `BE_PORT`, `LOG_LEVEL`, `CORS_ORIGINS`, `EMAIL_SERVICE_URL`, `PLAYGROUND_URL`, `PUBLIC_API_URL`, `APP_URL`, `CORE_URL`, `CLERK_PUBLISHABLE_KEY`, `CLERK_AUTHORIZED_PARTIES`, `TRUST_PROXY_HOPS`, `SHUTDOWN_*`, `RATE_LIMIT_*` |
+| be | `BE_SERVER_HOST`, `POSTGRES_PASSWORD`, `CLERK_SECRET_KEY`, `CLERK_JWT_KEY`, `REVALIDATE_SECRET`, `CORE_SIGNER_KEY`, `UNSUBSCRIBE_SECRET`, `SANDBOX_CORE_SIGNER_KEY` (optional), `NGROK_API_KEY` (optional) | `POSTGRES_HOST`, `POSTGRES_PORT`, `POSTGRES_USER`, `POSTGRES_DB`, `BE_PORT`, `LOG_LEVEL`, `CORS_ORIGINS`, `EMAIL_SERVICE_URL`, `PLAYGROUND_URL`, `PUBLIC_API_URL`, `APP_URL`, `CORE_URL`, `SANDBOX_CORE_URL` (optional), `CLERK_PUBLISHABLE_KEY`, `CLERK_AUTHORIZED_PARTIES`, `TRUST_PROXY_HOPS`, `SHUTDOWN_*`, `RATE_LIMIT_*`, `TUNNEL_*` |
 | email | `EMAIL_SERVER_HOST`, `RESEND_API_KEY` | `EMAIL_DRY_RUN`, `EMAIL_FROM_NAME`, `EMAIL_FROM_ADDRESS`, `EMAIL_REPLY_TO`, `NEXT_PUBLIC_BASE_URL`, `NEXT_PUBLIC_APP_URL` |
 | dashboard | `DASHBOARD_SERVER_HOST` | `DASHBOARD_PORT`, `VITE_CLERK_PUBLISHABLE_KEY`, `VITE_API_URL`, `VITE_BASE_URL`, `VITE_APP_URL`, `DASHBOARD_SENTRY_DSN` (optional) |
 | playground (Box B) | `BE_SERVER_HOST` (same host as be), `POSTGRES_PASSWORD`, `CLERK_SECRET_KEY`, `REVALIDATE_SECRET` | `POSTGRES_HOST`, `POSTGRES_PORT`, `POSTGRES_USER`, `POSTGRES_DB`, `PLAYGROUND_PORT`, **`PLAYGROUND_BIND`**, `NEXT_PUBLIC_BASE_URL`, `NEXT_PUBLIC_APP_URL`, `NEXT_PUBLIC_ASSET_PREFIX` (`/p`), `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` |
@@ -506,3 +506,13 @@ locally, run `apps/be` with `pnpm dev` and point `EMAIL_SERVICE_URL` at a
 (`4mica-be-prod`). Without it the prod stack would share the `be` project with
 the dev compose file, and the `--remove-orphans` the deploy action passes would
 delete a locally running `4mica-be-postgres`.
+
+## Sandbox, production and tunnels
+
+Sandbox and production are customer environments, not deployments: both live in the same `be` and Postgres, and every environment-owned row carries an `environment` column.
+
+- **Rollout of `20261204120000_add_environments` and `20261204130000_require_environment`.** The first adds the column with a `PRODUCTION` default, so every existing row stays production. The second drops that default, so a write that names no environment fails. Between `migrate` finishing and the new `be` replacing the old one, the old `be` cannot create agents, listings, wallets, keys, webhooks, payments or customers. To avoid that window, deploy the first migration with this release and the second with the next one.
+- **Sandbox core.** Sandbox verifies guarantees and reads balances through `SANDBOX_CORE_URL`/`SANDBOX_CORE_SIGNER_KEY`. Unset, it reuses `CORE_URL` only when that core runs on a test network, and otherwise has no core. Settlement itself happens in the facilitator and core, which know networks, not environments: sandbox is kept away from real money because it accepts test networks only.
+- **Tunnels** are off until `NGROK_API_KEY` is set (an ngrok API key, not an authtoken). Each tunnel reserves `<random>.${TUNNEL_DOMAIN_SUFFIX}` and an authtoken whose ACL is `bind:` that domain alone. The account must be able to reserve domains under the suffix; the ngrok.app default needs a paid plan, and a custom suffix needs its wildcard set up in ngrok. `be` sweeps every `TUNNEL_SWEEP_MS` to expire leases and retry provider cleanup; rows are claimed with a conditional update, so several `be` instances can sweep together and a restart loses nothing.
+- **Closing a tunnel** stops its ngrok tunnel sessions (`POST /tunnel_sessions/:id/stop`), deletes the credential, then releases the domain. The ngrok docs say `stop` asks the agent to exit and do not say whether deleting a credential ends a session already connected. Check this against a real account before relying on it. Either way, the sandbox endpoint is restored first, so nothing on 4mica points at a tunnel that lingers.
+

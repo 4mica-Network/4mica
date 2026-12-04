@@ -54,6 +54,9 @@ The CLI uses the Base Sepolia testnet unless told otherwise, even though the SDK
 | `dev` | Run the current project's `dev` script with the package manager the project uses. |
 | `auth login`, `auth status`, `auth logout` | Sign the CLI in to your 4Mica account through the browser, check the session, and sign out. |
 | `account` | Show the account and the wallets linked to it. |
+| `env list`, `env current`, `env use <sandbox\|production>` | See and choose the environment commands act in. |
+| `agent list` | The agents on your account, in the environment in use. |
+| `tunnel --agent <slug> --port <port>` | Expose a server on this machine through a sandbox tunnel. Sandbox only. |
 | `dashboard` | Open the 4Mica dashboard and print its address. `--no-open` only prints it. |
 | `wallets`, `wallets create`, `wallets import`, `wallets use`, `wallets remove` | List, create, import, switch and delete wallets. |
 | `wallets link`, `wallets unlink` | Link the wallet in use to your account by signing a one-time message, or remove it. |
@@ -83,9 +86,34 @@ A wallet key is enough to deposit, pay and withdraw. Signing in is separate: it 
 
 `auth login` never asks for a password in the terminal. You approve the code at `app.4mica.io/cli/authorize` while signed in, and the CLI receives a token of its own, kept in the system keychain where there is one. Over SSH, `--no-open` prints the address to open on another device. Every signed-in terminal is listed under Settings → Developer, where it can be revoked.
 
-A token cannot move funds. It reads the account and links wallets; removing wallets has to be asked for with `--scopes`. Payments are still signed by the wallet key, which never leaves your machine. `auth logout` revokes a browser session, and leaves a dashboard token valid unless you pass `--revoke`.
+A token cannot move funds. It reads the account and its agents, links wallets and opens sandbox tunnels; removing wallets has to be asked for with `--scopes`. Payments are still signed by the wallet key, which never leaves your machine. `auth logout` revokes a browser session, and leaves a dashboard token valid unless you pass `--revoke`.
 
 In CI, create a token under Settings → Developer → CLI sessions and set it as `FOURMICA_TOKEN`.
+
+## Sandbox and production
+
+Your account has two environments with separate agents, APIs, wallets, keys and payments. Sandbox runs on test networks only and is never public; production is where live APIs, agents and real payments run.
+
+```bash
+4mica env use sandbox             # saved; commands act in sandbox from now on
+4mica agent list --env production # --env wins for one command
+4mica env current                 # which one is in use, and why
+```
+
+A command uses `--env`, then the environment chosen with `env use`, then production. The environment selects what you act on; the platform still checks your account and session on every request.
+
+## Tunnels
+
+`4mica tunnel` exposes a server running on your machine through a public https URL and points a sandbox agent or API at it while it runs. Nothing is deployed, and production is never touched.
+
+```bash
+4mica env use sandbox
+4mica tunnel --agent my-agent --port 3000
+```
+
+The endpoint is swapped only once the tunnel is reachable, and Ctrl-C restores the previous one. If the CLI is killed, the tunnel ends within about a minute and the endpoint is restored then. A change you make to the endpoint while the tunnel runs is kept. Requests pass through unchanged and streamed, including 402s, payment headers, server-sent events, MCP streamable HTTP and binary bodies. `--field x402` swaps the x402 endpoint, and `--api <slug>` tunnels an API instead of an agent.
+
+<Warning>Tunnels are sandbox only. `4mica tunnel --env production` is refused with `TUNNEL_ENVIRONMENT_NOT_SUPPORTED`, by the CLI and by the platform.</Warning>
 
 ## The wallet key
 
