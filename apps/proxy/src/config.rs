@@ -4,7 +4,7 @@ use envconfig::Envconfig;
 pub struct Config {
     #[envconfig(from = "HOST", default = "0.0.0.0")]
     pub host: String,
-    #[envconfig(from = "PORT", default = "8080")]
+    #[envconfig(from = "PORT", default = "8090")]
     pub port: u16,
     #[envconfig(from = "DATABASE_URL")]
     pub database_url: String,

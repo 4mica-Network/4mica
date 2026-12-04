@@ -83,11 +83,14 @@ limit an account leaves out is not enforced.
 | --- | --- | --- |
 | `DATABASE_URL` | | Postgres; migrations run at startup. |
 | `VALKEY_URL` | | |
-| `HOST`, `PORT` | `0.0.0.0`, `8080` | |
+| `HOST`, `PORT` | `0.0.0.0`, `8090` | |
 | `PAYER_RATE_PER_MINUTE` | 60 | Calls per buyer per provider. |
 | each credential's `key_env` | | The provider key itself. |
 
+A `.env` in the directory it runs from is read at startup; `.env.example` has local values.
+
 ```bash
+cp .env.example .env
 cargo run -p proxy-4mica
 cargo run -p proxy-migration -- status   # or up, down, fresh
 ```
