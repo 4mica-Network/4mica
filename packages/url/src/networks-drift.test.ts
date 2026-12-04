@@ -16,6 +16,7 @@ const networks: Record<string, NetworkEntry> = JSON.parse(
 
 const shorthandFor = {
   base: "base",
+  ethereum: "ethereum",
   baseSepolia: "base-sepolia",
   ethereumSepolia: "ethereum-sepolia",
 } as const;

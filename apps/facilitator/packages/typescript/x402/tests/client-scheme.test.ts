@@ -114,13 +114,14 @@ describe('FourMicaEvmScheme', () => {
     })
   })
 
-  it('connects to Base Sepolia and Base mainnet up front by default', async () => {
+  it('connects to every supported network up front by default', async () => {
     const connect = spyOnConnect().mockResolvedValue(payer({}))
 
     await FourMicaEvmScheme.create(privateKeyToAccount(`0x${'11'.repeat(32)}`))
 
     expect(connect.mock.calls.map(([, rpcUrl]) => rpcUrl)).toEqual([
       'https://base.sepolia.api.4mica.io/',
+      'https://ethereum.sepolia.api.4mica.io/',
       'https://base.api.4mica.io/',
     ])
   })
@@ -290,8 +291,8 @@ describe('FourMicaEvmScheme always signs through core', () => {
     })
 
     await expect(
-      scheme.createPaymentPayload(2, { ...BASE, network: 'eip155:1' } as never)
-    ).rejects.toThrow('No core API URL known for network eip155:1')
+      scheme.createPaymentPayload(2, { ...BASE, network: 'eip155:137' } as never)
+    ).rejects.toThrow('No core API URL known for network eip155:137')
     expect(connect).not.toHaveBeenCalled()
   })
 })

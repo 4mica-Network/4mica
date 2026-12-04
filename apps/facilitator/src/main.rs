@@ -7,26 +7,21 @@ mod error_code;
 mod exact;
 mod issuer;
 mod limits;
+mod networks;
 mod relayer;
 mod server;
 mod telemetry;
+mod tokens;
 mod verifier;
 mod withdraw;
 
-use std::sync::Arc;
-
 use anyhow::Context;
 
-use crate::auth::AuthSession;
-use crate::clearing::ClearingActions;
-use crate::config::{ServiceConfig, load_public_params};
-use crate::exact::ExactService;
+use crate::config::ServiceConfig;
 use crate::exact::try_from_env as build_exact_service;
-use crate::issuer::{GuaranteeIssuer, LiveGuaranteeIssuer};
 use crate::limits::SponsorGuard;
-use crate::relayer::Relayer;
-use crate::server::state::{AppState, FourMicaHandler, SponsorGuards};
-use crate::verifier::{ReceiptValidator, ReceiptVerifier};
+use crate::networks::{Network, keep_fresh, refresh_all, snapshot};
+use crate::server::state::{LiveState, SponsorGuards};
 use tracing::{info, warn};
 
 #[tokio::main]
@@ -38,135 +33,36 @@ async fn main() -> anyhow::Result<()> {
 
     let service_cfg =
         ServiceConfig::from_env().context("failed to load facilitator configuration")?;
-    let mut four_mica_handlers = Vec::new();
-    let mut relayers: Vec<Relayer> = Vec::new();
-    let mut clearing_actions: Vec<(String, Arc<ClearingActions>)> = Vec::new();
+    let mut networks = Vec::with_capacity(service_cfg.networks.len());
     for network in service_cfg.networks.iter() {
-        let auth_cfg = &network.auth;
-        let auth_session = Some(Arc::new(
-            AuthSession::try_new(
-                auth_cfg.auth_url.clone(),
-                &auth_cfg.wallet_private_key,
-                auth_cfg.refresh_margin_secs,
-            )
-            .with_context(|| {
-                format!(
-                    "failed to initialize auth session for network {}",
-                    network.id
-                )
-            })?,
-        ));
-        let public_params = load_public_params(&network.core_api_base_url)
-            .await
-            .with_context(|| {
-                format!(
-                    "failed to load 4mica public parameters for network {}",
-                    network.id
-                )
-            })?;
-
-        let verifier = Arc::new(ReceiptVerifier::new(
-            public_params.guarantee_domain.clone(),
-            public_params.guarantee_signer,
-        )) as Arc<dyn ReceiptValidator>;
-        let issuer = Arc::new(
-            LiveGuaranteeIssuer::try_new(network.core_api_base_url.clone(), auth_session.clone())
-                .with_context(|| {
-                format!(
-                    "failed to initialize 4mica guarantee issuer for network {}",
-                    network.id
-                )
-            })?,
-        ) as Arc<dyn GuaranteeIssuer>;
-
-        if let Some(relayer) = connect_relayer(network, &public_params).await? {
-            relayers.push(relayer);
-        }
-
-        clearing_actions.push((
-            network.id.clone(),
-            Arc::new(ClearingActions::new(
-                network.core_api_base_url.clone(),
-                auth_session.clone(),
-            )),
-        ));
-
-        four_mica_handlers.push(FourMicaHandler::new(
-            service_cfg.scheme.clone(),
-            network.id.clone(),
-            verifier,
-            issuer,
-            public_params.payment_domain.clone(),
-            public_params.validators.clone(),
-        ));
+        networks.push(Network::try_new(&service_cfg.scheme, network)?);
+    }
+    refresh_all(&mut networks).await;
+    if !networks.iter().any(Network::is_loaded) {
+        anyhow::bail!("none of the configured networks could be reached");
     }
 
-    let deposit_guard = SponsorGuard::new(service_cfg.deposit_limits.clone());
-    let withdraw_guard = SponsorGuard::new(service_cfg.withdraw_limits.clone());
-    let claim_guard = SponsorGuard::new(service_cfg.claim_limits.clone());
-    let pay_guard = SponsorGuard::new(service_cfg.pay_limits.clone());
-    log_sponsor_limits("deposit", &deposit_guard, relayers.is_empty());
-    log_sponsor_limits("withdraw", &withdraw_guard, relayers.is_empty());
-    log_sponsor_limits("claim", &claim_guard, relayers.is_empty());
-    log_sponsor_limits("pay", &pay_guard, relayers.is_empty());
-
-    let exact_service: Option<Arc<dyn ExactService>> = build_exact_service().await?;
-
-    let state = AppState::new(
-        four_mica_handlers,
-        exact_service,
-        relayers,
-        clearing_actions,
-        SponsorGuards {
-            deposit: deposit_guard,
-            withdraw: withdraw_guard,
-            claim: claim_guard,
-            pay: pay_guard,
-        },
-    );
-
-    server::run(service_cfg, state).await
-}
-
-/// Connects this network's relayer, or `None` when it did not configure one.
-///
-/// A relayer that cannot reach its chain, or sits on the wrong one, aborts startup — those are
-/// misconfigurations that would otherwise surface as failed deposits. A balance that cannot be
-/// *read* is only a warning: `/health` already models that as degraded-but-running, and a transient
-/// RPC hiccup should not stop the process from serving `/verify` and `/settle`.
-async fn connect_relayer(
-    network: &config::NetworkConfig,
-    public_params: &config::PublicParameters,
-) -> anyhow::Result<Option<Relayer>> {
-    let Some(relayer) = Relayer::try_new(network, public_params).await? else {
-        info!(
-            network = %network.id,
-            "no relayer configured; gas sponsorship disabled for this network"
-        );
-        return Ok(None);
+    let guards = SponsorGuards {
+        deposit: SponsorGuard::new(service_cfg.deposit_limits.clone()),
+        withdraw: SponsorGuard::new(service_cfg.withdraw_limits.clone()),
+        claim: SponsorGuard::new(service_cfg.claim_limits.clone()),
+        pay: SponsorGuard::new(service_cfg.pay_limits.clone()),
     };
+    let no_relayers = service_cfg
+        .networks
+        .iter()
+        .all(|network| network.relayer.is_none());
+    log_sponsor_limits("deposit", &guards.deposit, no_relayers);
+    log_sponsor_limits("withdraw", &guards.withdraw, no_relayers);
+    log_sponsor_limits("claim", &guards.claim, no_relayers);
+    log_sponsor_limits("pay", &guards.pay, no_relayers);
 
-    match relayer.balance().await {
-        Ok(balance) if balance.is_zero() => warn!(
-            network = %relayer.network(),
-            relayer = %relayer.address(),
-            "relayer account has no native balance; sponsored transactions will fail until it is funded"
-        ),
-        Ok(balance) => info!(
-            network = %relayer.network(),
-            relayer = %relayer.address(),
-            balance_wei = %balance,
-            "relayer ready to sponsor transactions"
-        ),
-        Err(err) => warn!(
-            network = %relayer.network(),
-            relayer = %relayer.address(),
-            error = ?err,
-            "could not read relayer balance at startup; /health will report degraded"
-        ),
-    }
+    let exact_service = build_exact_service().await?;
 
-    Ok(Some(relayer))
+    let live = LiveState::new(snapshot(&networks, exact_service.clone(), &guards));
+    keep_fresh(live.clone(), networks, exact_service, guards);
+
+    server::run(service_cfg, live).await
 }
 
 fn log_sponsor_limits(action: &str, guard: &SponsorGuard, no_relayers: bool) {

@@ -5,7 +5,7 @@ description: "Check whether the 4Mica facilitator is running and able to sponsor
 
 `GET /health`
 
-The endpoint always answers `200`. Read `status`: it is `degraded` when a gas relayer is at or below its balance floor, when a relayer's balance cannot be read, or when a configured network did not load.
+The endpoint always answers `200`. Read `status`: it is `degraded` when a gas relayer is at or below its balance floor, when a relayer's balance cannot be read or its chain cannot be reached, or when a configured network did not load.
 
 ## Responses
 
@@ -13,7 +13,7 @@ The endpoint always answers `200`. Read `status`: it is `degraded` when a gas re
   `ok` or `degraded`.
 </ResponseField>
 <ResponseField name="relayers" type="array">
-  One entry per network the facilitator sponsors gas on. Omitted when there are none.
+  One entry per loaded network configured to sponsor gas, including one whose relayer could not connect. Omitted when there are none.
 </ResponseField>
 <ResponseField name="relayers[].network" type="string">
   CAIP-2 network ID.

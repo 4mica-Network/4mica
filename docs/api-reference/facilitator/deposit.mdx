@@ -137,12 +137,12 @@ print(requests.post("https://testnet.payment.4mica.io/deposit", json=body).json(
 | `insufficient_funds` | The signer does not hold the amount. |
 | `permit2_allowance_required` | The signer has not approved Permit2 for the token. |
 | `simulation_reverted` | The deposit would revert. `errorMessage` carries the contract's reason. |
-| `sponsorship_unavailable` | The facilitator does not sponsor gas on this network. |
+| `sponsorship_unavailable` | The facilitator is not set up to sponsor gas on this network. |
 | `relayer_underfunded` | The relayer cannot pay for gas right now. |
 | `gas_ceiling_exceeded` | The deposit needs more gas than the facilitator sponsors. |
 | `rate_limited` | Too many requests. Retry shortly. |
 | `duplicate_in_flight` | The same authorization is already being submitted. |
-| `chain_unavailable` | The chain could not be reached. |
+| `chain_unavailable` | The chain, or this network's core or gas relayer, could not be reached. Retry shortly. |
 | `broadcast_failed` | The transaction could not be broadcast. |
 | `settlement_pending` | The transaction was broadcast but its receipt could not be read. `transaction` carries the hash: check it before you sign again. |
 | `invalid_transaction_state` | The transaction was mined and reverted. |

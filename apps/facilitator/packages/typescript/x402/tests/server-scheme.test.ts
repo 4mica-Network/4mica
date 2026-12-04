@@ -91,8 +91,8 @@ describe('FourMicaEvmScheme default assets', () => {
   it('rejects a network with no known core without calling out', async () => {
     const load = spyOnLoadSupportedTokens()
 
-    await expect(new FourMicaEvmScheme().parsePrice('$1.00', 'eip155:1')).rejects.toThrow(
-      /No core API URL known for network eip155:1/
+    await expect(new FourMicaEvmScheme().parsePrice('$1.00', 'eip155:137')).rejects.toThrow(
+      /No core API URL known for network eip155:137/
     )
     expect(load).not.toHaveBeenCalled()
   })

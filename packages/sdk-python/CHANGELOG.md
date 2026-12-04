@@ -4,6 +4,9 @@
 
 ### Added
 
+- An `ethereum` preset: Ethereum mainnet (`eip155:1`), core at
+  `https://ethereum.api.4mica.io/`. It has no hosted facilitator yet, so
+  everything on it is self-funded.
 - The package ships `py.typed`, so type checkers read its annotations; it
   passes `mypy --strict`.
 - **`FourMica`**: a short way in, matching `FourMica` in the TypeScript SDK.
@@ -89,6 +92,14 @@
 
 ### Changed
 
+- **The default network is Base mainnet.** `FourMica.connect()` and
+  `ConfigBuilder` with no network named now connect to `base`
+  (`https://base.api.4mica.io/`) and its facilitator,
+  `https://payment.4mica.io/`, so funds are real. Name `base-sepolia` or
+  `ethereum-sepolia` to stay on a testnet.
+- The `base` preset now brings the hosted mainnet facilitator,
+  `https://payment.4mica.io/`.
+
 - The SDK no longer sets `SSL_CERT_FILE` and `REQUESTS_CA_BUNDLE` in the
   process environment. The chain provider gets certifi's bundle directly.
 - `FacilitatorRejectedError(code, message, *, retryable=, transaction=,
@@ -116,6 +127,46 @@
 
 ### Fixed
 
+- Every request to the facilitator now names the client's network
+  (`network: "eip155:<chain_id>"`). A facilitator that serves several networks
+  routes on it; before, it fell back to its first configured network, so a
+  gasless deposit, withdrawal, payment or claim on any other network was sent
+  to the wrong chain and failed with `chain_unavailable`.
+- The `ethereum-sepolia` preset now brings the hosted testnet facilitator,
+  `https://testnet.payment.4mica.io/`, as `base-sepolia` does.
+- Self-funded transactions hold up behind an RPC endpoint whose nodes do not
+  all see the same block, as a load-balanced public one does:
+  - A transaction's nonce is the higher of the node's pending count and one
+    past the last nonce this client saw mined. Before, a deposit sent right
+    after its approval could be refused with `nonce too low`. A send whose
+    outcome is unknown does not move the nonce on.
+  - For 30 seconds after one of the wallet's own transactions is mined, the
+    next one is simulated, and its gas estimated, at the block that mined it.
+    Before, a deposit could be refused with `transfer amount exceeds
+    allowance` by a node that had not caught up with the approval. A node that
+    does not have that block yet is asked three times, then read at its latest.
+    A revert at that block is checked once more at the latest block, so a
+    change someone else made since, such as collateral credited by the
+    facilitator, does not refuse the send.
+- A revert that carries a reason is a `ContractError` that says it:
+  `reverted: ERC20: transfer amount exceeds allowance`, where it was the
+  exception's raw tuple. Aave's numeric reasons are spelled out, e.g.
+  `reverted: 51 (Aave: supply cap exceeded)`.
+- Self-funded transactions on a chain with a base fee are priced as EIP-1559
+  transactions that offer up to twice the current base fee plus the node's
+  suggested tip; the chain still charges only the base fee and the tip.
+  Before, they offered exactly the node's current gas price, so a base fee
+  that rose before the transaction was mined left it pending, the call raised
+  `TransactionOutcomeUnknownError` after 60 seconds, and every later
+  transaction from the wallet queued behind it. A chain without a base fee is
+  priced as before.
+- The facilitator is given 120 seconds to answer, up from 30, and 10 seconds
+  to accept the connection. A wallet's first gasless deposit makes the
+  facilitator send two transactions and wait for both; on Ethereum's 12-second
+  blocks that could pass 30 seconds and raise `OutcomeUnknownError` for a
+  deposit that went through. An error from `httpx` that carries no text, as a
+  read timeout does, now names its type: `facilitator request failed:
+  ReadTimeout`.
 - Integers above `2**256 - 1`, negative ones and `True`/`False` are refused
   wherever a u256 is read, including deposit and withdrawal amounts, where
   a negative amount is now an `InvalidParamsError` rather than

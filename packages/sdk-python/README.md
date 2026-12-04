@@ -40,7 +40,7 @@ TypeScript SDK.
 
 | Call | What it does |
 |---|---|
-| `await FourMica.connect(...)` | `private_key=` or `signer=`; `network=` defaults to `base-sepolia`, and `rpc_url=` names a self-hosted core. With no key or signer, the whole configuration is read from `FOURMICA_*`. |
+| `await FourMica.connect(...)` | `private_key=` or `signer=`; `network=` defaults to `base` (Base mainnet, real funds), and `rpc_url=` names a self-hosted core. With no key or signer, the whole configuration is read from `FOURMICA_*`. |
 | `await client.deposit("5 USDC")` | Deposits collateral and waits until core counts it. `gas="self"` sends the wallet's own transaction; `wait="mined"` returns without waiting. |
 | `await client.balance("USDC")` | `total`, `locked` and `available` as decimal strings, with base units under `raw`. Without an asset: every asset held, keyed by symbol. |
 | `await client.fetch(url, method="GET", **kwargs)` | An `httpx` request that pays a 4Mica 402 within the spend limits and retries once. `client.payment_for(response)` says what was paid. |
@@ -335,8 +335,10 @@ With a facilitator configured (`.network(...)` on a network that hosts one,
 `.facilitator_url(...)` or `FOURMICA_FACILITATOR_URL`), token-moving
 operations can run without the signer
 paying gas: the payer signs an authorization and the facilitator submits it.
-Unpinned `send()` prefers gasless and falls back to self-funding when nothing
-will sponsor it; a pin makes the route explicit:
+Unpinned `send()` prefers gasless. A deposit falls back to self-funding only
+when no facilitator is configured, the asset is native, or Permit2 still needs
+an approval; withdrawals and settlement also fall back when the facilitator
+declines to sponsor. A pin makes the route explicit:
 
 ```python
 await (
@@ -418,7 +420,9 @@ exceptions (`InsufficientAvailableError`, `GracePeriodNotElapsedError`, …);
 missing allowances surface as `Erc20AllowanceRequiredError` *before* gas is
 spent; facilitator rejections carry their reason (such as
 `simulation_reverted`) verbatim as `FacilitatorRejectedError.code`, so callers
-can branch on codes this SDK predates.
+can branch on codes this SDK predates, except `sponsorship_unavailable`
+(`FacilitatorNotConfiguredError`) and `permit2_allowance_required`
+(`Permit2AllowanceRequiredError`).
 Core's own coded refusals carry `code` and `details` on `RpcError`, and the
 payment ones arrive typed (see [Refusals](#refusals)).
 

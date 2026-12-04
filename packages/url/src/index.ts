@@ -575,6 +575,7 @@ const buildLinks = ({ base, appBase, root }: Bases) => {
     facilitatorMainnet: "https://payment.4mica.io",
     api: {
       base: "https://base.api.4mica.io/",
+      ethereum: "https://ethereum.api.4mica.io/",
       baseSepolia: "https://base.sepolia.api.4mica.io/",
       ethereumSepolia: "https://ethereum.sepolia.api.4mica.io/",
     },

@@ -155,7 +155,8 @@ while page.next_cursor:
 With a facilitator configured, deposits, withdrawals, and settlement can run without the signer paying gas: the signer produces an authorization and the facilitator submits it at its own expense. `ConfigBuilder.network(...)` configures the network's hosted facilitator, and `facilitator_url(...)` or `FOURMICA_FACILITATOR_URL` names another. Every route credits the authorization's signer. The choice only changes who pays, and the receipt's `route` field reports which one ran.
 
 ```python
-# Auto route: EIP-3009, then Permit2 with the approval sponsored, then self-funded.
+# Auto route: EIP-3009, then Permit2 with the approval sponsored, then self-funded
+# only if Permit2 still needs an approval. Other facilitator refusals are raised.
 await client.deposit.of(usdc, 1_000_000).send()
 
 # Pin a scheme; a pinned route fails rather than trying another one.
@@ -179,7 +180,8 @@ await client.settlement.claim(cycle_id).gasless().send()
   `client.deposit.is_gasless_available()` reports whether a facilitator is
   configured at all. A rejection surfaces as `FacilitatorRejectedError`
   carrying the facilitator's snake_case reason (such as `simulation_reverted`) as
-  `code`. An `OutcomeUnknownError` means the facilitator may already have
+  `code`, except `sponsorship_unavailable` (`FacilitatorNotConfiguredError`)
+  and `permit2_allowance_required` (`Permit2AllowanceRequiredError`). An `OutcomeUnknownError` means the facilitator may already have
   submitted: do not blindly retry it.
 </Note>
 

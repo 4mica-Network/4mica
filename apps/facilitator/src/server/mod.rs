@@ -4,19 +4,16 @@ pub(crate) mod state;
 #[cfg(test)]
 mod tests;
 
-use std::sync::Arc;
-
 use anyhow::Context;
 use tokio::net::TcpListener;
 use tracing::{error, info};
 
 use crate::config::ServiceConfig;
 
-use self::{handlers::build_router, state::AppState};
+use self::{handlers::build_live_router, state::LiveState};
 
-pub async fn run(cfg: ServiceConfig, state: AppState) -> anyhow::Result<()> {
-    let state = Arc::new(state);
-    let router = build_router(state.clone());
+pub async fn run(cfg: ServiceConfig, state: LiveState) -> anyhow::Result<()> {
+    let router = build_live_router(state);
 
     let listener = TcpListener::bind(cfg.bind_addr)
         .await

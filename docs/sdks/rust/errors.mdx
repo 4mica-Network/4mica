@@ -75,7 +75,7 @@ A refusal is not an unknown outcome. `Transport` from a facilitator call means t
 A facilitator refusal carries a machine-readable `code`, a `message`, and `retryable`, which says whether the identical request may succeed later.
 
 - Withdrawals and settlement return `SponsorshipError::Rejected { code, message, retryable }` inside `Sponsorship(..)`.
-- Deposits return `DepositError::Facilitator { code, message, retryable }`.
+- Deposits return `DepositError::Facilitator { code, message, retryable }`, except that `sponsorship_unavailable` is `DepositError::FacilitatorNotConfigured`, the same variant as when no facilitator URL is set.
 
 `code` is passed through verbatim, for example `rate_limited` or `simulation_reverted`, so you can branch on a code the SDK does not know.
 

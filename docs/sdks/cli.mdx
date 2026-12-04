@@ -106,6 +106,7 @@ Commands that sign (`deposit`, the `withdrawals` actions, `cycles pay`, `cycles 
 
 - **`--dry-run`** (`-n`) checks that the command would work and sends nothing. It exits 1 when something blocks it, and the real command then refuses with `NOT_READY` without asking.
 - **`--yes`** skips the question. Without a terminal and without `--yes`, the command exits instead of waiting.
+- **`--gas`** on `deposit`, `cycles pay` and `cycles claim` picks who pays gas. `auto`, the default, uses a sponsored transaction when the network's facilitator offers one; `self` always sends the wallet's own transaction, which needs the network's native token for gas.
 - **On mainnet**, or a core given by URL that is not on this machine, the question asks you to type the network's name (or the core's host), not `y`.
 - **Once something is sent**, its transaction hash is printed straight away. A failure or Ctrl-C after that point is reported as `OUTCOME_UNKNOWN`, with where to check: the transaction may still land, so do not run the command again until `balance`, `withdrawals` or `cycles` shows what happened.
 

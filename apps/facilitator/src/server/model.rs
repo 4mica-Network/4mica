@@ -121,6 +121,8 @@ pub struct HealthResponse {
     pub status: &'static str,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub relayers: Vec<RelayerHealth>,
+    #[serde(rename = "unavailableNetworks", skip_serializing_if = "Vec::is_empty")]
+    pub unavailable_networks: Vec<String>,
 }
 
 #[derive(Serialize)]
@@ -254,7 +256,7 @@ impl VerifyResponse {
 #[derive(Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DepositRequest {
-    /// CAIP-2 network. Omitted uses the facilitator's default (first configured) network.
+    /// CAIP-2 network. Omitted picks the first configured network whose core accepts the asset.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub network: Option<String>,
     pub asset: String,
@@ -386,7 +388,7 @@ pub enum WithdrawAction {
 #[derive(Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct WithdrawRequest {
-    /// CAIP-2 network. Omitted uses the facilitator's default (first configured) network.
+    /// CAIP-2 network. Omitted picks the first configured network whose core accepts the asset.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub network: Option<String>,
     #[serde(flatten)]
@@ -468,7 +470,7 @@ impl WithdrawResponse {
 #[derive(Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ClaimRequest {
-    /// CAIP-2 network. Omitted uses the facilitator's default (first configured) network.
+    /// CAIP-2 network. Omitted picks the first configured network whose core knows the cycle.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub network: Option<String>,
     /// The cycle as core names it — either the text id or the 0x-prefixed on-chain hash.
@@ -556,7 +558,7 @@ impl CycleClaim {
 #[derive(Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PayRequest {
-    /// CAIP-2 network. Omitted uses the facilitator's default (first configured) network.
+    /// CAIP-2 network. Omitted picks the first configured network whose core knows the cycle.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub network: Option<String>,
     /// The cycle as core names it — either the text id or the 0x-prefixed on-chain hash.

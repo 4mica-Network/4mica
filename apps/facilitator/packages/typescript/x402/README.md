@@ -164,12 +164,13 @@ const extra = {
 
 #### Supported Networks
 
-| Network        | CAIP-2         | Hosted facilitator                 |
-| -------------- | -------------- | ---------------------------------- |
-| Base mainnet   | `eip155:8453`  | `https://payment.4mica.io`         |
-| Base Sepolia   | `eip155:84532` | `https://testnet.payment.4mica.io` |
+| Network          | CAIP-2            | Hosted facilitator                 |
+| ---------------- | ----------------- | ---------------------------------- |
+| Base mainnet     | `eip155:8453`     | `https://payment.4mica.io`         |
+| Base Sepolia     | `eip155:84532`    | `https://testnet.payment.4mica.io` |
+| Ethereum Sepolia | `eip155:11155111` | `https://testnet.payment.4mica.io` |
 
-The middleware registers the 4mica scheme for both and routes each network to its own hosted
+The middleware registers the 4mica scheme for each of them and routes each network to its own hosted
 facilitator (`FACILITATOR_URLS`), so a single app can sell on mainnet and testnet at once. An app
 whose routes are all on one network doesn't depend on the other network's facilitator: x402 only
 fails startup when a route's own network has no facilitator it can reach. Passing your own
@@ -195,7 +196,8 @@ import {
 import { ExactEvmScheme } from "@x402/evm/exact/server";
 import { HTTPFacilitatorClient } from "@x402/core/server";
 
-// Create 4mica facilitator
+// Create 4mica facilitator. With no `url` it is the hosted testnet facilitator
+// (Base Sepolia and Ethereum Sepolia); pass { url: "https://payment.4mica.io" } for Base.
 const fourMicaFacilitator = new FourMicaFacilitatorClient();
 
 // Optionally add other facilitators/schemes for additional payment methods
@@ -224,7 +226,7 @@ import {
   FourMicaFacilitatorClient,
 } from "@4mica/x402/server";
 
-// Create 4mica facilitator
+// Create 4mica facilitator (the hosted testnet one, as above)
 const fourMicaFacilitator = new FourMicaFacilitatorClient();
 
 // The middleware will auto-register FourMicaEvmScheme
@@ -265,7 +267,7 @@ const fetchWithPayment = wrapFetchWithPaymentFromConfig(fetch, {
 
 ### Paying on a self-hosted core
 
-`FourMicaEvmScheme.create` connects to Base Sepolia and Base mainnet up front. A default
+`FourMicaEvmScheme.create` connects to every network above up front. A default
 network whose core can't be reached is skipped with a warning, so a mainnet outage doesn't stop
 testnet payments; a network you name in `networks` or `coreUrls` must connect. A payer always signs
 through a core, since every payment carries the asset's active settlement cycle, which only core

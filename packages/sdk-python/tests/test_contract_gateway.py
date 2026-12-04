@@ -16,6 +16,7 @@ from stubs import (
 )
 from web3.exceptions import (
     ContractCustomError,
+    ContractLogicError,
     RequestTimedOut,
     Web3Exception,
     Web3RPCError,
@@ -72,13 +73,18 @@ class FakeEth:
         balance=0,
         send=None,
         receipt=None,
+        base_fee=None,
+        tip=1,
     ) -> None:
         self._chain_id = chain_id
         self._gas_price = gas_price
+        self._base_fee = base_fee
+        self._tip = tip
         self.nonce = nonce
         self.balance = balance
         self.sent: list = []
         self.receipt_calls: list = []
+        self.count_blocks: list = []
         self.send = send
         self.receipt = receipt if receipt is not None else {"status": 1}
 
@@ -100,7 +106,24 @@ class FakeEth:
 
         return read()
 
-    async def get_transaction_count(self, address):
+    @property
+    def max_priority_fee(self):
+        async def read():
+            if isinstance(self._tip, Exception):
+                raise self._tip
+            return self._tip
+
+        return read()
+
+    async def get_block(self, block):
+        if isinstance(self._base_fee, Exception):
+            raise self._base_fee
+        if self._base_fee is None:
+            return {"number": 1}
+        return {"number": 1, "baseFeePerGas": self._base_fee}
+
+    async def get_transaction_count(self, address, block=None):
+        self.count_blocks.append(block)
         await asyncio.sleep(0)
         return self.nonce
 
@@ -134,23 +157,37 @@ def wire(gateway: ContractGateway, eth: FakeEth) -> FakeEth:
 
 class FakeFunc:
     def __init__(
-        self, call_error=None, estimate=21_000, built=None, awaitable_build=False
+        self,
+        call_error=None,
+        estimate=21_000,
+        built=None,
+        awaitable_build=False,
+        pinned_error=None,
     ):
         self.call_error = call_error
         self.estimate = estimate
         self.built = built
         self.awaitable_build = awaitable_build
+        self.pinned_error = pinned_error
         self.call_params: list = []
+        self.call_blocks: list = []
         self.estimate_params: list = []
+        self.estimate_blocks: list = []
         self.build_params: list = []
 
-    async def call(self, params):
+    async def call(self, params, block_identifier=None):
         self.call_params.append(params)
+        self.call_blocks.append(block_identifier)
+        if block_identifier is not None and self.pinned_error is not None:
+            raise self.pinned_error
         if self.call_error is not None:
             raise self.call_error
 
-    async def estimate_gas(self, params):
+    async def estimate_gas(self, params, block_identifier=None):
         self.estimate_params.append(dict(params))
+        self.estimate_blocks.append(block_identifier)
+        if block_identifier is not None and self.pinned_error is not None:
+            raise self.pinned_error
         if isinstance(self.estimate, BaseException):
             raise self.estimate
         return self.estimate
@@ -395,6 +432,31 @@ def test_a_plain_exception_is_wrapped_with_its_message():
 
 
 @pytest.mark.parametrize(
+    ("message", "expected"),
+    [
+        (
+            "execution reverted: ERC20: transfer amount exceeds allowance",
+            "reverted: ERC20: transfer amount exceeds allowance",
+        ),
+        ("execution reverted: 51", "reverted: 51 (Aave: supply cap exceeded)"),
+        ("execution reverted: 29", "reverted: 29 (Aave: reserve is paused)"),
+        ("execution reverted", "execution reverted"),
+    ],
+)
+def test_a_revert_with_a_reason_is_reported_with_that_reason(message, expected):
+    error = ContractLogicError(message, data="0x08c379a0")
+    decoded = make_gateway()._decode_contract_error(error)
+    assert type(decoded) is ContractError
+    assert str(decoded) == expected
+
+
+def test_a_revert_without_a_message_keeps_what_the_node_said():
+    decoded = make_gateway()._decode_contract_error(ContractLogicError(None, "0x"))
+    assert type(decoded) is ContractError
+    assert str(decoded) == "(None, '0x')"
+
+
+@pytest.mark.parametrize(
     ("error", "lost"),
     [
         (response_error(500), True),
@@ -626,7 +688,7 @@ async def test_a_missing_receipt_reports_the_hash_that_may_still_be_mined():
 
 async def test_a_preflight_without_value_simulates_from_the_signer_only():
     gateway = make_gateway()
-    wire(gateway, FakeEth(nonce=4, gas_price=9))
+    eth = wire(gateway, FakeEth(nonce=4, gas_price=9))
     func = FakeFunc(estimate=100_000)
     tx = await gateway._prepare_tx(func)
     assert func.call_params == [{"from": TEST_ADDRESS}]
@@ -641,6 +703,9 @@ async def test_a_preflight_without_value_simulates_from_the_signer_only():
     assert func.estimate_params == [
         {"from": TEST_ADDRESS, "nonce": 4, "chainId": 84532, "value": 0}
     ]
+    assert eth.count_blocks == ["pending"]
+    assert func.call_blocks == [None]
+    assert func.estimate_blocks == [None]
 
 
 async def test_a_preflight_with_value_simulates_and_sends_that_value():
@@ -697,6 +762,30 @@ async def test_an_unreadable_gas_price_leaves_pricing_to_the_node(error):
     wire(gateway, FakeEth(gas_price=error))
     tx = await gateway._prepare_tx(FakeFunc())
     assert "gasPrice" not in tx
+    assert tx["gas"] == 25_200
+
+
+async def test_a_chain_with_a_base_fee_is_offered_twice_that_fee_plus_the_tip():
+    gateway = make_gateway()
+    wire(gateway, FakeEth(base_fee=788, tip=2, gas_price=790))
+    tx = await gateway._prepare_tx(FakeFunc())
+    assert "gasPrice" not in tx
+    assert tx["maxPriorityFeePerGas"] == 2
+    assert tx["maxFeePerGas"] == 1_578
+
+
+@pytest.mark.parametrize(
+    "node",
+    [
+        {"base_fee": ValueError("no block")},
+        {"base_fee": 788, "tip": aiohttp.ClientConnectionError("down")},
+    ],
+)
+async def test_unreadable_fees_leave_pricing_to_the_node(node):
+    gateway = make_gateway()
+    wire(gateway, FakeEth(**node))
+    tx = await gateway._prepare_tx(FakeFunc())
+    assert not {"gasPrice", "maxFeePerGas", "maxPriorityFeePerGas"} & tx.keys()
     assert tx["gas"] == 25_200
 
 
@@ -760,6 +849,124 @@ async def test_a_failed_send_releases_the_lock_for_the_next_one():
     assert not gateway._send_lock.locked()
     receipt = await gateway._send(FakeFunc())
     assert receipt["transactionHash"] == TX_HASH_HEX
+
+
+def stale_node(nonce=5, receipt=None) -> FakeEth:
+    async def accept(raw):
+        return TX_HASH
+
+    return FakeEth(nonce=nonce, send=accept, receipt=receipt)
+
+
+def record_nonces(gateway: ContractGateway) -> list:
+    signed: list = []
+    gateway.account.sign_transaction = lambda txn: (
+        signed.append(txn["nonce"]) or SimpleNamespace(raw_transaction=b"raw")
+    )
+    return signed
+
+
+async def test_a_node_still_reporting_the_old_count_does_not_get_a_mined_nonce_again():
+    gateway = make_gateway()
+    wire(gateway, stale_node(nonce=5))
+    signed = record_nonces(gateway)
+    await gateway._send(FakeFunc())
+    await gateway._send(FakeFunc())
+    await gateway._send(FakeFunc())
+    assert signed == [5, 6, 7]
+
+
+async def test_a_node_count_ahead_of_our_own_sends_wins():
+    gateway = make_gateway()
+    eth = wire(gateway, stale_node(nonce=5))
+    signed = record_nonces(gateway)
+    await gateway._send(FakeFunc())
+    eth.nonce = 9
+    await gateway._send(FakeFunc())
+    assert signed == [5, 9]
+
+
+async def test_a_send_with_an_unknown_outcome_does_not_advance_the_nonce():
+    gateway = make_gateway()
+    eth = wire(gateway, stale_node(nonce=5, receipt=TimeoutError("slow")))
+    signed = record_nonces(gateway)
+    with pytest.raises(TransactionOutcomeUnknownError):
+        await gateway._send(FakeFunc())
+    eth.receipt = {"status": 1}
+    await gateway._send(FakeFunc())
+    assert signed == [5, 5]
+
+
+async def test_a_transaction_that_reverted_on_chain_still_used_its_nonce():
+    gateway = make_gateway()
+    eth = wire(gateway, stale_node(nonce=5, receipt={"status": 0}))
+    signed = record_nonces(gateway)
+    with pytest.raises(RevertedOnChainError):
+        await gateway._send(FakeFunc())
+    eth.receipt = {"status": 1}
+    await gateway._send(FakeFunc())
+    assert signed == [5, 6]
+
+
+async def test_the_send_after_a_mined_one_simulates_at_the_block_that_mined_it():
+    gateway = make_gateway()
+    wire(gateway, FakeEth(receipt={"status": 1, "blockNumber": 90}))
+    first = FakeFunc()
+    await gateway._send(first)
+    assert first.call_blocks == [None]
+    second = FakeFunc(estimate=1_000)
+    tx = await gateway._prepare_tx(second)
+    assert second.call_blocks == [90]
+    assert second.estimate_blocks == [90]
+    assert tx["gas"] == 1_200
+
+
+async def test_a_revert_at_the_block_that_mined_our_transaction_is_checked_at_latest():
+    gateway = make_gateway()
+    wire(gateway, FakeEth(receipt={"status": 1, "blockNumber": 90}))
+    await gateway._send(FakeFunc())
+    func = FakeFunc(estimate=1_000, pinned_error=custom_error("AmountZero", [], []))
+    tx = await gateway._prepare_tx(func)
+    assert func.call_blocks == [90, None]
+    assert func.estimate_blocks == [90, None]
+    assert tx["gas"] == 1_200
+
+
+async def test_a_revert_at_both_the_mined_block_and_latest_is_reported():
+    gateway = make_gateway()
+    wire(gateway, FakeEth(receipt={"status": 1, "blockNumber": 90}))
+    await gateway._send(FakeFunc())
+    func = FakeFunc(call_error=custom_error("AmountZero", [], []))
+    with pytest.raises(AmountZeroError):
+        await gateway._prepare_tx(func)
+    assert func.call_blocks == [90, None]
+
+
+async def test_a_node_without_that_block_is_retried_then_read_at_its_latest(
+    monkeypatch,
+):
+    monkeypatch.setattr(contract_module, "_PINNED_READ_RETRY_SECS", 0)
+    gateway = make_gateway()
+    wire(gateway, FakeEth(receipt={"status": 1, "blockNumber": 90}))
+    await gateway._send(FakeFunc())
+    func = FakeFunc(estimate=1_000, pinned_error=Web3Exception("header not found"))
+    tx = await gateway._prepare_tx(func)
+    assert func.call_blocks == [90, 90, 90, None]
+    assert func.estimate_blocks == [90, 90, 90, None]
+    assert tx["gas"] == 1_200
+
+
+async def test_a_mined_block_from_long_ago_no_longer_pins_the_simulation(
+    monkeypatch,
+):
+    gateway = make_gateway()
+    wire(gateway, FakeEth(receipt={"status": 1, "blockNumber": 90}))
+    await gateway._send(FakeFunc())
+    monkeypatch.setattr(contract_module, "_PINNED_READ_WINDOW_SECS", -1)
+    func = FakeFunc()
+    await gateway._prepare_tx(func)
+    assert func.call_blocks == [None]
+    assert func.estimate_blocks == [None]
 
 
 def test_token_contracts_are_cached_by_checksum_address():

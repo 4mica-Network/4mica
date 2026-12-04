@@ -21,12 +21,14 @@ use crate::issuer::{GuaranteeIssuer, IssueError};
 use crate::limits::{SponsorGuard, SponsorLimits};
 use crate::verifier::ReceiptValidator;
 
-use super::handlers::build_router;
+use super::handlers::{build_live_router, build_router, first_accepted};
 use super::model::{
     PayResponse, PaymentRequirements, SettleRequest, SettleResponse, SupportedKind, VerifyRequest,
     VerifyResponse, X402PaymentPayload,
 };
-use super::state::{AppState, FourMicaHandler, SharedState, SponsorGuards, ValidationError};
+use super::state::{
+    AppState, FourMicaHandler, LiveState, SharedState, SponsorGuards, ValidationError,
+};
 
 #[tokio::test]
 async fn verify_endpoint_accepts_valid_payload() {
@@ -1289,6 +1291,73 @@ async fn health_reports_status_only_without_relayers() {
     assert_eq!(payload, json!({ "status": "ok" }));
 }
 
+fn state_serving(networks: &[&str]) -> AppState {
+    let handlers = networks
+        .iter()
+        .map(|network| {
+            FourMicaHandler::new(
+                "4mica-credit".into(),
+                (*network).into(),
+                Arc::new(MockVerifier::success()) as Arc<dyn ReceiptValidator>,
+                Arc::new(MockIssuer::success()) as Arc<dyn GuaranteeIssuer>,
+                payment_domain(),
+                Vec::new(),
+            )
+        })
+        .collect();
+    AppState::new(handlers, None, Vec::new(), Vec::new(), default_guards())
+}
+
+async fn get_json(router: axum::Router, uri: &str) -> Value {
+    let response = router
+        .oneshot(
+            Request::builder()
+                .method("GET")
+                .uri(uri)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    serde_json::from_slice(&to_bytes(response.into_body(), usize::MAX).await.unwrap()).unwrap()
+}
+
+fn listed_networks(supported: &Value) -> Vec<&str> {
+    let mut networks: Vec<&str> = supported["kinds"]
+        .as_array()
+        .expect("kinds array")
+        .iter()
+        .filter_map(|kind| kind["network"].as_str())
+        .collect();
+    networks.dedup();
+    networks
+}
+
+#[tokio::test]
+async fn a_replaced_state_is_what_the_next_request_sees() {
+    let live = LiveState::new(
+        state_serving(&["eip155:84532"]).with_unavailable_networks(vec!["eip155:11155111".into()]),
+    );
+    let router = build_live_router(live.clone());
+
+    let before = get_json(router.clone(), "/supported").await;
+    assert_eq!(listed_networks(&before), vec!["eip155:84532"]);
+    assert_eq!(
+        get_json(router.clone(), "/health").await,
+        json!({ "status": "degraded", "unavailableNetworks": ["eip155:11155111"] })
+    );
+
+    live.replace(state_serving(&["eip155:11155111", "eip155:84532"]));
+
+    let after = get_json(router.clone(), "/supported").await;
+    assert_eq!(
+        listed_networks(&after),
+        vec!["eip155:11155111", "eip155:84532"]
+    );
+    assert_eq!(get_json(router, "/health").await, json!({ "status": "ok" }));
+}
+
 /// The relayer's entry carries the alerting flag and nothing that identifies or sizes the wallet.
 #[test]
 fn relayer_health_exposes_neither_address_nor_balance() {
@@ -2372,4 +2441,79 @@ impl GuaranteeIssuer for MockIssuer {
             }),
         }
     }
+}
+
+fn answering(
+    outcomes: &'static [Result<u32, &'static str>],
+) -> impl Fn(usize) -> std::pin::Pin<Box<dyn Future<Output = Result<u32, &'static str>> + Send>> {
+    move |index| Box::pin(async move { outcomes[index] })
+}
+
+#[tokio::test]
+async fn the_first_network_whose_core_answers_is_used() {
+    let chosen = first_accepted(
+        &[0, 1, 2],
+        answering(&[Err("no such cycle"), Ok(7), Ok(9)]),
+        Result::is_ok,
+    )
+    .await;
+    assert_eq!(chosen, Some((1, Ok(7))));
+}
+
+#[tokio::test]
+async fn a_request_no_network_resolves_keeps_the_first_networks_refusal() {
+    let chosen = first_accepted(
+        &[0, 1],
+        answering(&[Err("no such cycle"), Err("core down")]),
+        Result::is_ok,
+    )
+    .await;
+    assert_eq!(chosen, Some((0, Err("no such cycle"))));
+}
+
+#[tokio::test]
+async fn an_answer_beats_an_earlier_failure_when_no_network_is_accepted() {
+    let chosen = first_accepted(
+        &[0, 1],
+        answering(&[Err("core down"), Ok(0)]),
+        |outcome| matches!(outcome, Ok(n) if *n > 0),
+    )
+    .await;
+    assert_eq!(chosen, Some((1, Ok(0))));
+}
+
+#[tokio::test]
+async fn later_networks_are_not_asked_once_one_is_accepted() {
+    let asked = AtomicUsize::new(0);
+    let chosen = first_accepted(
+        &[0, 1, 2],
+        |index: usize| {
+            asked.fetch_add(1, Ordering::SeqCst);
+            Box::pin(async move { Ok::<usize, &str>(index) })
+        },
+        Result::is_ok,
+    )
+    .await;
+    assert_eq!(chosen, Some((0, Ok(0))));
+    assert_eq!(asked.load(Ordering::SeqCst), 1);
+}
+
+#[tokio::test]
+async fn a_sweep_prefers_the_first_network_with_open_credits() {
+    let chosen = first_accepted(
+        &[0, 1],
+        |index: usize| {
+            Box::pin(async move { Ok::<Vec<u32>, &str>(if index == 0 { vec![] } else { vec![4] }) })
+        },
+        |outcome| matches!(outcome, Ok(credits) if !credits.is_empty()),
+    )
+    .await;
+    assert_eq!(chosen, Some((1, Ok(vec![4]))));
+}
+
+#[tokio::test]
+async fn no_networks_means_nothing_is_chosen() {
+    let none: [usize; 0] = [];
+    let chosen = first_accepted(&none, answering(&[]), Result::is_ok).await;
+    assert_eq!(chosen, None);
 }
