@@ -54,6 +54,23 @@ export const PAYMENT_NETWORK_IDS = Object.keys(
   PAYMENT_NETWORKS,
 ) as PaymentNetwork[];
 
+export type Environment = "SANDBOX" | "PRODUCTION";
+
+export const ENVIRONMENTS: readonly Environment[] = ["SANDBOX", "PRODUCTION"];
+
+export const environmentAllowsNetwork = (
+  environment: Environment,
+  network: PaymentNetwork,
+): boolean =>
+  environment === "PRODUCTION" || PAYMENT_NETWORKS[network].isTestnet;
+
+export const networksForEnvironment = (
+  environment: Environment,
+): PaymentNetwork[] =>
+  PAYMENT_NETWORK_IDS.filter((network) =>
+    environmentAllowsNetwork(environment, network),
+  );
+
 export const networkForChainId = (
   chainId: number | null,
 ): PaymentNetwork | null =>

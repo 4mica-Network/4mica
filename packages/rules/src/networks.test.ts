@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
+  environmentAllowsNetwork,
   explorerAddressUrl,
   networkForChainId,
+  networksForEnvironment,
   PAYMENT_NETWORKS,
   shortenAddress,
 } from "./networks";
@@ -35,5 +37,18 @@ describe("networks", () => {
   it("shortens long addresses only", () => {
     expect(shortenAddress("0x1234567890abcdef1234")).toBe("0x1234…1234");
     expect(shortenAddress("0x1234")).toBe("0x1234");
+  });
+
+  it("keeps sandbox on testnets and lets production use every network", () => {
+    expect(networksForEnvironment("SANDBOX")).toEqual([
+      "BASE_SEPOLIA",
+      "ETHEREUM_SEPOLIA",
+    ]);
+    expect(networksForEnvironment("PRODUCTION")).toEqual([
+      "BASE",
+      "BASE_SEPOLIA",
+      "ETHEREUM_SEPOLIA",
+    ]);
+    expect(environmentAllowsNetwork("SANDBOX", "BASE")).toBe(false);
   });
 });
