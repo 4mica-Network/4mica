@@ -51,7 +51,7 @@
   "security.sso.description": "SAML sign-in for a verified domain.",
   "security.sso.ownerOnly": "Only owners can view and manage single sign-on connections.",
   "security.sso.needsDomain": "Verify a domain first",
-  "security.sso.needsDomainDescription": "Verify a domain first.",
+  "security.sso.needsDomainDescription": "Add and verify one under Domains, then connect your SAML provider.",
   "security.sso.new": "New connection",
   "security.sso.empty": "No connections yet",
   "security.sso.emptyDescription": "Okta, Entra ID or any SAML provider.",

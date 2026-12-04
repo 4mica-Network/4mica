@@ -51,7 +51,7 @@
   "security.sso.description": "Connexion SAML pour un domaine vérifié.",
   "security.sso.ownerOnly": "Seuls les propriétaires peuvent voir et gérer les connexions d'authentification unique.",
   "security.sso.needsDomain": "Vérifiez d'abord un domaine",
-  "security.sso.needsDomainDescription": "Vérifiez d’abord un domaine.",
+  "security.sso.needsDomainDescription": "Ajoutez-en un dans « Domaines », vérifiez-le, puis connectez votre fournisseur SAML.",
   "security.sso.new": "Nouvelle connexion",
   "security.sso.empty": "Aucune connexion",
   "security.sso.emptyDescription": "Okta, Entra ID ou tout fournisseur SAML.",

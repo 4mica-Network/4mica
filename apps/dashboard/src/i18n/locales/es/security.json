@@ -51,7 +51,7 @@
   "security.sso.description": "Inicio de sesión SAML para un dominio verificado.",
   "security.sso.ownerOnly": "Solo los propietarios pueden ver y gestionar las conexiones de inicio de sesión único.",
   "security.sso.needsDomain": "Verifica primero un dominio",
-  "security.sso.needsDomainDescription": "Verifica primero un dominio.",
+  "security.sso.needsDomainDescription": "Añade uno en «Dominios», verifícalo y luego conecta tu proveedor SAML.",
   "security.sso.new": "Nueva conexión",
   "security.sso.empty": "Aún no hay conexiones",
   "security.sso.emptyDescription": "Okta, Entra ID o cualquier proveedor SAML.",
