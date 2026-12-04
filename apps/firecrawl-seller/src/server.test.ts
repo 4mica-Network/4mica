@@ -5,9 +5,9 @@ import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import type { FacilitatorClient } from "@x402/core/server";
 import { createx402MCPClient } from "@x402/mcp";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { amountOf, type Payments, refundFor } from "./payments.js";
+import { amountOf, type Billing, RefundRefused, refundFor } from "./billing.js";
 import type { ProxyCall, ProxyResult } from "./proxy.js";
-import { createServer } from "./server.js";
+import { FirecrawlSeller } from "./server.js";
 
 const NETWORK: Network = "eip155:84532";
 const USDC = "0x2222222222222222222222222222222222222222";
@@ -59,17 +59,18 @@ async function connect(proxy: (call: ProxyCall) => ProxyResult) {
     const amount = refundFor(cap, used);
     return amount ? amount.toString() : undefined;
   });
-  const payments: Payments = {
+  const billing: Billing = {
     server,
     amount: (micros) => amountOf(perDollar, micros),
     cap: (micros) => ({ ...perDollar, amount: amountOf(perDollar, micros) }),
     refund,
   };
   const calls: ProxyCall[] = [];
-  const mcp = createServer(payments, async (call) => {
+  const seller = new FirecrawlSeller(billing, async (call) => {
     calls.push(call);
     return proxy(call);
-  })();
+  });
+  const mcp = seller.mcpServer();
 
   const client = createx402MCPClient({
     name: "buyer",
@@ -92,7 +93,13 @@ async function connect(proxy: (call: ProxyCall) => ProxyResult) {
   const [serverSide, clientSide] = InMemoryTransport.createLinkedPair();
   await mcp.connect(serverSide);
   await client.connect(clientSide);
-  return { client, settle, refund, calls };
+  return {
+    client,
+    settle,
+    refund,
+    calls,
+    retryRefunds: () => seller.retryRefunds(),
+  };
 }
 
 const texts = (result: { content: unknown[] }) =>
@@ -165,6 +172,70 @@ describe("firecrawl seller", () => {
     expect(result.isError).toBe(true);
     expect(settle).not.toHaveBeenCalled();
     expect(refund).not.toHaveBeenCalled();
+  });
+
+  it("keeps a refused refund and pays it on the next retry", async () => {
+    const { client, refund, retryRefunds } = await connect(() => ({
+      ok: true,
+      status: 200,
+      text: '{"success":true}',
+      cost: 2000,
+    }));
+    refund.mockRejectedValueOnce(new RefundRefused("no credit yet"));
+
+    const result = await client.callTool("scrape", {
+      url: "https://example.com",
+    });
+    expect(texts(result)[1]).toBe(
+      "Cost 2000 of a 10000 cap; the refund was refused for now and will be retried.",
+    );
+
+    await retryRefunds();
+    await retryRefunds();
+    expect(refund).toHaveBeenCalledTimes(2);
+    expect(refund).toHaveBeenLastCalledWith(
+      expect.objectContaining({ amount: "10000" }),
+      BUYER,
+      "2000",
+    );
+  });
+
+  it("gives up on a refund still refused after a day", async () => {
+    const { client, refund, retryRefunds } = await connect(() => ({
+      ok: true,
+      status: 200,
+      text: '{"success":true}',
+      cost: 2000,
+    }));
+    refund.mockRejectedValue(new RefundRefused("no credit"));
+    vi.spyOn(console, "error").mockImplementation(() => {});
+
+    await client.callTool("scrape", { url: "https://example.com" });
+    await retryRefunds();
+    expect(refund).toHaveBeenCalledTimes(2);
+
+    const dayLater = Date.now() + 24 * 60 * 60 * 1000 + 1;
+    vi.spyOn(Date, "now").mockReturnValue(dayLater);
+    await retryRefunds();
+    await retryRefunds();
+    expect(refund).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not charge a crawl Firecrawl gave no id for", async () => {
+    const { client, settle } = await connect(() => ({
+      ok: true,
+      status: 200,
+      text: "<html>oops</html>",
+      cost: 20_000,
+    }));
+
+    const result = await client.callTool("crawl", {
+      url: "https://example.com",
+    });
+
+    expect(result.isError).toBe(true);
+    expect(texts(result)[0]).toContain("Firecrawl started no crawl");
+    expect(settle).not.toHaveBeenCalled();
   });
 
   it("holds a crawl's cap until it finishes, then refunds once", async () => {

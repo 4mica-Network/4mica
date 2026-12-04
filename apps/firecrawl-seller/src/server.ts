@@ -3,237 +3,200 @@ import {
   McpServer,
   type ToolCallback,
 } from "@modelcontextprotocol/sdk/server/mcp.js";
-import type {
-  ShapeOutput,
-  ZodRawShapeCompat,
-} from "@modelcontextprotocol/sdk/server/zod-compat.js";
+import type { ZodRawShapeCompat } from "@modelcontextprotocol/sdk/server/zod-compat.js";
 import type { SettleResponse } from "@x402/core/types";
 import {
   createPaymentWrapper,
   createToolResourceUrl,
   MCP_PAYMENT_RESPONSE_META_KEY,
 } from "@x402/mcp";
-import { z } from "zod";
-import { type Payments, payerOf } from "./payments.js";
-import type { CallProxy, ProxyCall } from "./proxy.js";
+import { type Billing, payerOf } from "./billing.js";
+import { Crawls } from "./crawls.js";
+import type { CallProxy } from "./proxy.js";
+import { Refunds } from "./refunds.js";
+import { type CrawlStatusTool, type PaidTool, TOOLS } from "./tools.js";
 
-interface PaidTool<S extends ZodRawShapeCompat> {
-  description: string;
-  input: S;
-  /** The cap, in micro-USD. The buyer pays it up front and gets back what goes unused. */
-  cap: number;
-  /** Starts a crawl, whose cost is only known once it finishes. */
-  startsCrawl?: boolean;
-  request: (args: ShapeOutput<S>) => Omit<ProxyCall, "payer" | "maxCost">;
-}
-
-interface Crawl {
-  buyer: string;
-  cap: PaymentRequirements;
-  refunded: boolean;
-}
-
-type TextResult = {
+interface TextResult {
   [key: string]: unknown;
   content: { type: "text"; text: string }[];
   isError?: boolean;
   _meta?: Record<string, unknown>;
-};
+}
 
+/** Carry a call's cost and crawl id from before settlement to after it. */
 const COST_META = "proxy/cost";
-const pages = z.number().int().min(1).max(10);
+const CRAWL_META = "proxy/crawl";
+
+/**
+ * Sells Firecrawl through the proxy as MCP tools. A paid tool:
+ * 1. charges its cap up front (`@x402/mcp` verifies the payment);
+ * 2. calls Firecrawl, and the cap is settled only if that succeeded;
+ * 3. refunds what the call did not use; a crawl's refund waits for `crawl_status` to see it finish.
+ */
+export class FirecrawlSeller {
+  private readonly refunds: Refunds;
+  private readonly crawls = new Crawls();
+
+  constructor(
+    private readonly billing: Billing,
+    private readonly proxy: CallProxy,
+  ) {
+    this.refunds = new Refunds(billing);
+  }
+
+  /** A server with every tool on it; stateless, so make one per request. */
+  mcpServer(): McpServer {
+    const mcp = new McpServer({ name: "firecrawl", version: "0.0.0" });
+    for (const tool of TOOLS) {
+      if (tool.kind === "paid") this.registerPaidTool(mcp, tool);
+      else this.registerCrawlStatus(mcp, tool);
+    }
+    return mcp;
+  }
+
+  retryRefunds(): Promise<void> {
+    return this.refunds.retry();
+  }
+
+  private registerPaidTool(mcp: McpServer, tool: PaidTool) {
+    const cap = this.billing.cap(tool.cap);
+    const charged = createPaymentWrapper(this.billing.server, {
+      accepts: [cap],
+      resource: {
+        url: createToolResourceUrl(tool.name),
+        description: tool.description,
+        mimeType: "application/json",
+      },
+    })((args, { meta }) => this.callFirecrawl(tool, args, meta));
+
+    const callback = async (
+      args: Record<string, unknown>,
+      extra: { _meta?: Record<string, unknown> },
+    ) => {
+      const result = (await charged(args, extra)) as TextResult;
+      const buyer = payerOf(extra._meta);
+      if (!buyer || !isSettled(result)) return result;
+      return tool.startsCrawl
+        ? this.holdCrawl(cap, buyer, result)
+        : this.refund(tool, cap, buyer, result);
+    };
+    mcp.registerTool(
+      tool.name,
+      { description: tool.description, inputSchema: tool.input },
+      // The SDK's callback type cannot be resolved for a shape known only at runtime.
+      callback as unknown as ToolCallback<ZodRawShapeCompat>,
+    );
+  }
+
+  /** Runs once the payment is verified, before the cap is settled. */
+  private async callFirecrawl(
+    tool: PaidTool,
+    args: Record<string, unknown>,
+    meta: Record<string, unknown> | undefined,
+  ): Promise<TextResult> {
+    const payer = payerOf(meta);
+    if (!payer) return failure("The payment names no payer.");
+    const response = await this.proxy({
+      ...tool.request(args),
+      payer,
+      maxCost: tool.cap,
+    });
+    if (!response.ok) {
+      return failure(`Firecrawl failed (${response.status}): ${response.text}`);
+    }
+    // Read here, not after settling: a crawl without an id could never be refunded.
+    const crawl = tool.startsCrawl ? crawlId(response.text) : undefined;
+    if (tool.startsCrawl && !crawl) {
+      return failure(`Firecrawl started no crawl: ${response.text}`);
+    }
+    return {
+      content: [text(response.text)],
+      _meta: { [COST_META]: response.cost, [CRAWL_META]: crawl },
+    };
+  }
+
+  /** Pays back what the call did not use of its cap. */
+  private async refund(
+    tool: PaidTool,
+    cap: PaymentRequirements,
+    buyer: string,
+    result: TextResult,
+  ): Promise<TextResult> {
+    const cost = Number(result._meta?.[COST_META] ?? tool.cap);
+    const used = this.billing.amount(cost);
+    result.content.push(text(await this.refunds.pay({ cap, buyer, used })));
+    return result;
+  }
+
+  /** Keeps a crawl's cap until `crawl_status` sees it finish. */
+  private holdCrawl(
+    cap: PaymentRequirements,
+    buyer: string,
+    result: TextResult,
+  ): TextResult {
+    this.crawls.start(String(result._meta?.[CRAWL_META]), buyer, cap);
+    result.content.push(
+      text(
+        `Charged the ${cap.amount} cap; crawl_status refunds what the crawl leaves unused.`,
+      ),
+    );
+    return result;
+  }
+
+  private registerCrawlStatus(mcp: McpServer, tool: CrawlStatusTool) {
+    mcp.registerTool(
+      tool.name,
+      { description: tool.description, inputSchema: tool.input },
+      (args) => this.crawlStatus(tool, args),
+    );
+  }
+
+  /** A crawl's progress; refunds its unused cap the first time it shows the crawl finished. */
+  private async crawlStatus(
+    tool: CrawlStatusTool,
+    args: { id: string },
+  ): Promise<TextResult> {
+    const crawl = this.crawls.find(args.id);
+    if (!crawl) return failure("Unknown crawl id.");
+    const response = await this.proxy({
+      ...tool.request(args),
+      payer: crawl.buyer,
+      maxCost: 0,
+    });
+    if (!response.ok) {
+      return failure(`Firecrawl failed (${response.status}): ${response.text}`);
+    }
+    const result: TextResult = { content: [text(response.text)] };
+    if (response.jobCost !== undefined && this.crawls.claimRefund(crawl)) {
+      const used = this.billing.amount(response.jobCost);
+      const { cap, buyer } = crawl;
+      result.content.push(text(await this.refunds.pay({ cap, buyer, used })));
+    }
+    return result;
+  }
+}
 
 const text = (value: string) => ({ type: "text" as const, text: value });
+
 const failure = (message: string): TextResult => ({
   isError: true,
   content: [text(message)],
 });
 
-export function createServer(payments: Payments, callProxy: CallProxy) {
-  // shortcut: in memory, so a restart forgets unrefunded crawls; persist them before running more than one instance.
-  const crawls = new Map<string, Crawl>();
+/** Whether the call succeeded and its cap was settled. */
+function isSettled(result: TextResult): boolean {
+  const settlement = result._meta?.[MCP_PAYMENT_RESPONSE_META_KEY] as
+    | SettleResponse
+    | undefined;
+  return !result.isError && settlement?.success === true;
+}
 
-  async function refundNote(
-    cap: PaymentRequirements,
-    buyer: string,
-    used: string,
-    onFailure?: () => void,
-  ) {
-    try {
-      const refunded = await payments.refund(cap, buyer, used);
-      return `Cost ${used} of a ${cap.amount} cap; refunded ${refunded ?? 0}.`;
-    } catch (error) {
-      console.error("refund failed:", error);
-      onFailure?.();
-      return `Cost ${used} of a ${cap.amount} cap; the refund failed.`;
-    }
+/** The id in Firecrawl's answer to a crawl it started. */
+function crawlId(body: string): string | undefined {
+  try {
+    const { id } = JSON.parse(body) as { id?: unknown };
+    return typeof id === "string" && id ? id : undefined;
+  } catch {
+    return undefined;
   }
-
-  /**
-   * `@x402/mcp` verifies the payment, runs the call through the proxy, and settles the cap only
-   * when the call succeeded. The unused part of the cap then goes back to the buyer as a
-   * guarantee, right away or, for a crawl, once it finishes.
-   */
-  function paidTool<S extends ZodRawShapeCompat>(
-    mcp: McpServer,
-    name: string,
-    tool: PaidTool<S>,
-  ) {
-    const cap = payments.cap(tool.cap);
-    const withPayment = createPaymentWrapper(payments.server, {
-      accepts: [cap],
-      resource: {
-        url: createToolResourceUrl(name),
-        description: tool.description,
-        mimeType: "application/json",
-      },
-    })(async (args: ShapeOutput<S>, { meta }): Promise<TextResult> => {
-      const payer = payerOf(meta);
-      if (!payer) return failure("The payment names no payer.");
-      const response = await callProxy({
-        ...tool.request(args),
-        payer,
-        maxCost: tool.cap,
-      });
-      if (!response.ok)
-        return failure(
-          `Firecrawl failed (${response.status}): ${response.text}`,
-        );
-      return {
-        content: [text(response.text)],
-        _meta: { [COST_META]: response.cost },
-      };
-    });
-
-    // TypeScript cannot resolve the SDK's conditional callback type for a generic shape.
-    const callback = (async (
-      args: ShapeOutput<S>,
-      extra: { _meta?: Record<string, unknown> },
-    ) => {
-      const result = (await withPayment(args, extra)) as TextResult;
-      const settled = result._meta?.[MCP_PAYMENT_RESPONSE_META_KEY] as
-        | SettleResponse
-        | undefined;
-      const buyer = payerOf(extra._meta);
-      if (result.isError || !settled?.success || !buyer) return result;
-
-      if (tool.startsCrawl) {
-        const { id } = JSON.parse(result.content[0]?.text ?? "{}") as {
-          id?: string;
-        };
-        if (id) crawls.set(id, { buyer, cap, refunded: false });
-        result.content.push(
-          text(
-            `Charged the ${cap.amount} cap; crawl_status refunds what the crawl leaves unused.`,
-          ),
-        );
-        return result;
-      }
-      const cost = Number(result._meta?.[COST_META] ?? tool.cap);
-      result.content.push(
-        text(await refundNote(cap, buyer, payments.amount(cost))),
-      );
-      return result;
-    }) as unknown as ToolCallback<S>;
-
-    mcp.registerTool(
-      name,
-      { description: tool.description, inputSchema: tool.input },
-      callback,
-    );
-  }
-
-  return function server() {
-    const mcp = new McpServer({ name: "firecrawl", version: "0.0.0" });
-
-    paidTool(mcp, "scrape", {
-      description: "Scrape one page as markdown.",
-      input: { url: z.string().url() },
-      // shortcut: a PDF costs a credit per page, so a long one can cost more than this cap; pass Firecrawl's PDF page limit once confirmed.
-      cap: 10_000,
-      request: ({ url }) => ({
-        method: "POST",
-        path: "/v2/scrape",
-        body: { url, formats: ["markdown"], onlyMainContent: true },
-      }),
-    });
-    paidTool(mcp, "search", {
-      description: "Search the web; returns titles, URLs and descriptions.",
-      input: { query: z.string().min(1), limit: pages.default(5) },
-      cap: 4_000,
-      request: ({ query, limit }) => ({
-        method: "POST",
-        path: "/v2/search",
-        body: { query, limit },
-      }),
-    });
-    paidTool(mcp, "map", {
-      description: "List a site's URLs.",
-      input: { url: z.string().url() },
-      cap: 2_000,
-      request: ({ url }) => ({
-        method: "POST",
-        path: "/v2/map",
-        body: { url },
-      }),
-    });
-    paidTool(mcp, "crawl", {
-      description:
-        "Start crawling a site as markdown, up to 10 pages. Returns an id for crawl_status.",
-      input: { url: z.string().url(), limit: pages.default(10) },
-      cap: 20_000,
-      startsCrawl: true,
-      request: ({ url, limit }) => ({
-        method: "POST",
-        path: "/v2/crawl",
-        body: {
-          url,
-          limit,
-          scrapeOptions: { formats: ["markdown"], onlyMainContent: true },
-        },
-      }),
-    });
-
-    mcp.registerTool(
-      "crawl_status",
-      {
-        description:
-          "A crawl's progress and pages. Free; refunds the unused cap once the crawl finishes.",
-        inputSchema: { id: z.string().uuid() },
-      },
-      async ({ id }) => {
-        const crawl = crawls.get(id);
-        if (!crawl) return failure("Unknown crawl id.");
-        const response = await callProxy({
-          method: "GET",
-          path: `/v2/crawl/${id}`,
-          payer: crawl.buyer,
-          maxCost: 0,
-        });
-        if (!response.ok)
-          return failure(
-            `Firecrawl failed (${response.status}): ${response.text}`,
-          );
-        const result = { content: [text(response.text)] };
-        if (response.jobCost !== undefined && !crawl.refunded) {
-          crawl.refunded = true;
-          result.content.push(
-            text(
-              // Netting credit is per cycle, so a refund refused now can succeed once the seller is paid again.
-              await refundNote(
-                crawl.cap,
-                crawl.buyer,
-                payments.amount(response.jobCost),
-                () => {
-                  crawl.refunded = false;
-                },
-              ),
-            ),
-          );
-        }
-        return result;
-      },
-    );
-    return mcp;
-  };
 }

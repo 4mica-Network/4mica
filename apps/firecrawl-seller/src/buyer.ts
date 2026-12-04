@@ -40,15 +40,20 @@ show("scrape", await client.callTool("scrape", { url: target }));
 
 const crawl = await client.callTool("crawl", { url: target, limit: 2 });
 show("crawl", crawl);
+if (crawl.isError) throw new Error("the crawl did not start");
 const { id } = JSON.parse(texts(crawl)[0] ?? "{}") as { id?: string };
-if (crawl.isError || !id) throw new Error("the crawl did not start");
+if (!id) throw new Error("the crawl did not start");
 
 for (let attempt = 0; attempt < 40; attempt++) {
   await new Promise((resolve) => setTimeout(resolve, 3000));
   const status = await client.callTool("crawl_status", { id });
+  if (status.isError) {
+    show("crawl_status", status);
+    break;
+  }
   const { status: state } = JSON.parse(texts(status)[0] ?? "{}");
   console.log(`crawl_status: ${state}`);
-  if (status.content.length > 1 || status.isError) {
+  if (status.content.length > 1) {
     show("crawl_status", status);
     break;
   }

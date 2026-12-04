@@ -16,7 +16,7 @@ const Env = z.object({
   SELLER_PRIVATE_KEY: z
     .string()
     .regex(/^0x[0-9a-fA-F]{64}$/, "a 0x-prefixed 32-byte hex key"),
-  PROXY_URL: z.string().url().default("http://localhost:8080"),
+  PROXY_URL: z.string().url().default("http://localhost:8090"),
   PROXY_TOKEN: z.string().min(1),
   FACILITATOR_URL: optional,
   CORE_URL: optional,

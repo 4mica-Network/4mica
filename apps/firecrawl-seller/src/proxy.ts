@@ -53,6 +53,8 @@ export function proxyClient(baseUrl: string, token: string) {
 
 export type CallProxy = ReturnType<typeof proxyClient>;
 
+/** A whole number of micro-USD; `undefined` when the header is missing or malformed. */
 function numberHeader(value: string | null): number | undefined {
-  return value === null ? undefined : Number(value);
+  const micros = Number(value?.trim() || Number.NaN);
+  return Number.isSafeInteger(micros) && micros >= 0 ? micros : undefined;
 }
