@@ -34,6 +34,11 @@ enum PaymentNetwork {
   ETHEREUM_SEPOLIA
 }
 
+enum Environment {
+  SANDBOX
+  PRODUCTION
+}
+
 enum HttpMethod {
   GET
   POST
@@ -45,6 +50,7 @@ enum HttpMethod {
 model Agent {
   id          String           @id @default(uuid(7))
   ownerId     String?          @map("owner_id")
+  environment Environment      @default(PRODUCTION)
   slug        String?          @db.VarChar(64)
   name        String
   headline    String?          @db.VarChar(160)
@@ -84,10 +90,11 @@ model Agent {
   faqs        FaqItem[]
   apiKeys     ApiKey[]
 
-  @@unique([walletAddress, network])
-  @@unique([ownerId, slug])
+  @@unique([environment, walletAddress, network])
+  @@unique([ownerId, environment, slug])
   @@index([status])
-  @@index([ownerId, visibility])
+  @@index([ownerId, environment, visibility])
+  @@index([environment, visibility])
   @@map("agents")
 }
 
@@ -307,25 +314,26 @@ model OnboardingEmailSend {
 }
 
 model ApiKey {
-  id         String    @id @default(uuid(7))
-  ownerId    String    @map("owner_id")
-  listingId  String?   @map("listing_id")
-  agentId    String?   @map("agent_id")
-  name       String    @db.VarChar(120)
-  prefix     String    @db.VarChar(32)
-  last4      String    @db.VarChar(4)
-  hashedKey  String    @unique @map("hashed_key")
-  lastUsedAt DateTime? @map("last_used_at")
-  expiresAt  DateTime? @map("expires_at")
-  revokedAt  DateTime? @map("revoked_at")
-  createdAt  DateTime  @default(now()) @map("created_at")
-  updatedAt  DateTime  @updatedAt @map("updated_at")
+  id          String      @id @default(uuid(7))
+  ownerId     String      @map("owner_id")
+  environment Environment @default(PRODUCTION)
+  listingId   String?     @map("listing_id")
+  agentId     String?     @map("agent_id")
+  name        String      @db.VarChar(120)
+  prefix      String      @db.VarChar(32)
+  last4       String      @db.VarChar(4)
+  hashedKey   String      @unique @map("hashed_key")
+  lastUsedAt  DateTime?   @map("last_used_at")
+  expiresAt   DateTime?   @map("expires_at")
+  revokedAt   DateTime?   @map("revoked_at")
+  createdAt   DateTime    @default(now()) @map("created_at")
+  updatedAt   DateTime    @updatedAt @map("updated_at")
 
   owner   User        @relation(fields: [ownerId], references: [id], onDelete: Cascade)
   listing ApiListing? @relation(fields: [listingId], references: [id], onDelete: Cascade)
   agent   Agent?      @relation(fields: [agentId], references: [id], onDelete: Cascade)
 
-  @@index([ownerId])
+  @@index([ownerId, environment])
   @@index([listingId])
   @@index([agentId])
   @@map("api_keys")
@@ -334,6 +342,7 @@ model ApiKey {
 model ApiListing {
   id          String           @id @default(uuid(7))
   ownerId     String           @map("owner_id")
+  environment Environment      @default(PRODUCTION)
   slug        String           @db.VarChar(64)
   name        String           @db.VarChar(120)
   summary     String?          @db.VarChar(280)
@@ -377,8 +386,9 @@ model ApiListing {
   faqs     FaqItem[]
   apiKeys  ApiKey[]
 
-  @@unique([ownerId, slug])
-  @@index([ownerId, visibility])
+  @@unique([ownerId, environment, slug])
+  @@index([ownerId, environment, visibility])
+  @@index([environment, visibility])
   @@map("api_listings")
 }
 
@@ -405,8 +415,9 @@ enum PaymentStatus {
  * row serves the buyer and the seller without being stored twice.
  */
 model Payment {
-  id      String @id @default(uuid(7))
-  ownerId String @map("owner_id")
+  id          String      @id @default(uuid(7))
+  ownerId     String      @map("owner_id")
+  environment Environment @default(PRODUCTION)
 
   listingId String? @map("listing_id")
   agentId   String? @map("agent_id")
@@ -445,7 +456,7 @@ model Payment {
   agent   Agent?      @relation(fields: [agentId], references: [id], onDelete: SetNull)
 
   @@unique([ownerId, reqId])
-  @@index([ownerId, createdAt(sort: Desc)])
+  @@index([ownerId, environment, createdAt(sort: Desc)])
   @@index([payerAddress, createdAt(sort: Desc)])
   @@index([recipientAddress, createdAt(sort: Desc)])
   @@map("payments")
@@ -503,6 +514,7 @@ enum CustomerIdentitySource {
 model Customer {
   id            String         @id @default(uuid(7))
   ownerId       String         @map("owner_id")
+  environment   Environment    @default(PRODUCTION)
   name          String         @db.VarChar(120)
   email         String?        @db.VarChar(320)
   type          CustomerType   @default(ORGANIZATION)
@@ -534,15 +546,16 @@ model Customer {
   coupons       CustomerCoupon[]
   creditEntries CustomerCreditEntry[]
 
-  @@index([ownerId, createdAt(sort: Desc)])
-  @@index([ownerId, status])
+  @@index([ownerId, environment, createdAt(sort: Desc)])
+  @@index([ownerId, environment, status])
   @@map("customers")
 }
 
 model CustomerCoupon {
-  id         String @id @default(uuid(7))
-  ownerId    String @map("owner_id")
-  customerId String @map("customer_id")
+  id          String      @id @default(uuid(7))
+  ownerId     String      @map("owner_id")
+  environment Environment @default(PRODUCTION)
+  customerId  String      @map("customer_id")
 
   code  String             @db.VarChar(64)
   kind  CustomerCouponKind
@@ -559,7 +572,7 @@ model CustomerCoupon {
   owner    User     @relation(fields: [ownerId], references: [id], onDelete: Cascade)
   customer Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
 
-  @@unique([ownerId, code])
+  @@unique([ownerId, environment, code])
   @@index([customerId, createdAt(sort: Desc)])
   @@map("customer_coupons")
 }
@@ -583,9 +596,10 @@ model CustomerCreditEntry {
 }
 
 model CustomerPaymentIdentity {
-  id         String @id @default(uuid(7))
-  customerId String @map("customer_id")
-  ownerId    String @map("owner_id")
+  id          String      @id @default(uuid(7))
+  customerId  String      @map("customer_id")
+  ownerId     String      @map("owner_id")
+  environment Environment @default(PRODUCTION)
 
   type    CustomerIdentityType
   network PaymentNetwork?
@@ -604,8 +618,8 @@ model CustomerPaymentIdentity {
   customer Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
   owner    User     @relation(fields: [ownerId], references: [id], onDelete: Cascade)
 
-  @@unique([ownerId, network, address])
-  @@unique([ownerId, type, value])
+  @@unique([ownerId, environment, network, address])
+  @@unique([ownerId, environment, type, value])
   @@index([customerId])
   @@index([address, network])
   @@map("customer_payment_identities")
@@ -614,6 +628,7 @@ model CustomerPaymentIdentity {
 model Webhook {
   id                 String        @id @default(uuid(7))
   ownerId            String        @map("owner_id")
+  environment        Environment   @default(PRODUCTION)
   url                String        @db.VarChar(2048)
   description        String?       @db.VarChar(255)
   events             String[]
@@ -627,7 +642,7 @@ model Webhook {
   updatedAt          DateTime      @updatedAt @map("updated_at")
   owner              User          @relation(fields: [ownerId], references: [id], onDelete: Cascade)
 
-  @@index([ownerId])
+  @@index([ownerId, environment])
   @@map("webhooks")
 }
 
@@ -766,6 +781,7 @@ model BannerInteraction {
 model Wallet {
   id          String         @id @default(uuid(7))
   ownerId     String         @map("owner_id")
+  environment Environment    @default(PRODUCTION)
   label       String         @db.VarChar(120)
   description String?        @db.VarChar(280)
   address     String         @db.VarChar(42)
@@ -787,8 +803,8 @@ model Wallet {
   agentsAsRecipient Agent[]      @relation("AgentRecipientWallet")
   agentsAsPayer     Agent[]      @relation("AgentPayerWallet")
 
-  @@unique([ownerId, address, network])
-  @@index([ownerId, createdAt(sort: Desc)])
+  @@unique([ownerId, environment, address, network])
+  @@index([ownerId, environment, createdAt(sort: Desc)])
   @@index([address, network])
   @@map("wallets")
 }

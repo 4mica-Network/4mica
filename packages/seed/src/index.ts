@@ -458,8 +458,9 @@ const seed = async (): Promise<void> => {
 
     const row = await prisma.wallet.upsert({
       where: {
-        ownerId_address_network: {
+        ownerId_environment_address_network: {
           ownerId: owner.id,
+          environment: "PRODUCTION",
           address: wallet.address,
           network: wallet.network,
         },
@@ -523,7 +524,8 @@ const seed = async (): Promise<void> => {
 
     await prisma.agent.upsert({
       where: {
-        walletAddress_network: {
+        environment_walletAddress_network: {
+          environment: "PRODUCTION",
           walletAddress: agent.walletAddress,
           network: agent.network,
         },
@@ -560,7 +562,13 @@ const seed = async (): Promise<void> => {
     };
 
     await prisma.apiListing.upsert({
-      where: { ownerId_slug: { ownerId: owner.id, slug: listing.slug } },
+      where: {
+        ownerId_environment_slug: {
+          ownerId: owner.id,
+          environment: "PRODUCTION",
+          slug: listing.slug,
+        },
+      },
       update: fields,
       create: { ownerId: owner.id, slug: listing.slug, ...fields },
       select: { id: true },
