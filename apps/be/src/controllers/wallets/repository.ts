@@ -1,5 +1,5 @@
 import { type PaymentNetwork, type Prisma, prisma } from "@4mica/db";
-import type { ValidationIssue } from "@controllers/shared";
+import type { OwnerScope, ValidationIssue } from "@controllers/shared";
 import { generateWalletNonce } from "@utils/secrets";
 import {
   buildWalletLinkMessage,
@@ -52,10 +52,10 @@ const orderFor = (
 };
 
 const whereFor = (
-  ownerId: string,
+  scope: OwnerScope,
   query: ListWalletsQuery,
 ): Prisma.WalletWhereInput => {
-  const where: Prisma.WalletWhereInput = { ownerId };
+  const where: Prisma.WalletWhereInput = { ...scope };
 
   if (query.status) {
     where.status = query.status;
@@ -80,7 +80,7 @@ const whereFor = (
 };
 
 export const listWallets = async (
-  ownerId: string,
+  scope: OwnerScope,
   query: ListWalletsQuery,
 ): Promise<{
   items: WalletRow[];
@@ -88,7 +88,7 @@ export const listWallets = async (
   page: number;
   limit: number;
 }> => {
-  const where = whereFor(ownerId, query);
+  const where = whereFor(scope, query);
   const skip = (query.page - 1) * query.limit;
 
   const [items, total] = await prisma.$transaction([
@@ -105,9 +105,9 @@ export const listWallets = async (
   return { items, total, page: query.page, limit: query.limit };
 };
 
-export const getWallet = (ownerId: string, id: string) =>
+export const getWallet = (scope: OwnerScope, id: string) =>
   prisma.wallet.findFirst({
-    where: { id, ownerId },
+    where: { id, ...scope },
     select: WALLET_SELECT,
   });
 
@@ -171,7 +171,7 @@ export const recordNonceAttempt = (id: string) =>
   });
 
 export const consumeNonceAndCreateWallet = async (
-  ownerId: string,
+  scope: OwnerScope,
   nonceId: string,
   data: CreateWalletInput,
   chainId: number,
@@ -188,7 +188,7 @@ export const consumeNonceAndCreateWallet = async (
 
     return tx.wallet.create({
       data: {
-        ownerId,
+        ...scope,
         label: data.label,
         description: data.description ?? null,
         address: data.address,
@@ -203,7 +203,7 @@ export const consumeNonceAndCreateWallet = async (
   });
 
 export const updateWallet = async (
-  ownerId: string,
+  scope: OwnerScope,
   id: string,
   data: UpdateWalletInput,
 ): Promise<WalletRow | null> => {
@@ -211,7 +211,7 @@ export const updateWallet = async (
 
   return prisma.$transaction(async (tx) => {
     const current = await tx.wallet.findFirst({
-      where: { id, ownerId },
+      where: { id, ...scope },
       select: { id: true, network: true, role: true, status: true },
     });
 
@@ -221,7 +221,7 @@ export const updateWallet = async (
 
     if (isDefault === true) {
       await tx.wallet.updateMany({
-        where: { ownerId, network: current.network, isDefault: true },
+        where: { ...scope, network: current.network, isDefault: true },
         data: { isDefault: false },
       });
     }
@@ -237,7 +237,7 @@ export const updateWallet = async (
 
     if (!canReceive) {
       const receiving = {
-        ownerId,
+        ...scope,
         walletId: current.id,
         visibility: "PUBLIC" as const,
       };
@@ -262,10 +262,10 @@ type Tx = Parameters<Parameters<typeof prisma.$transaction>[0]>[0];
 
 const removeWallets = async (
   tx: Tx,
-  ownerId: string,
+  scope: OwnerScope,
   ids: string[],
 ): Promise<number> => {
-  const receiving = { ownerId, walletId: { in: ids } };
+  const receiving = { ...scope, walletId: { in: ids } };
 
   await tx.apiListing.updateMany({
     where: receiving,
@@ -276,19 +276,19 @@ const removeWallets = async (
     data: { payToAddress: null, visibility: "PRIVATE" },
   });
   await tx.agent.updateMany({
-    where: { ownerId, payerWalletId: { in: ids } },
+    where: { ...scope, payerWalletId: { in: ids } },
     data: { walletAddress: null },
   });
 
   const { count } = await tx.wallet.deleteMany({
-    where: { id: { in: ids }, ownerId },
+    where: { id: { in: ids }, ...scope },
   });
   return count;
 };
 
-export const deleteWallet = async (ownerId: string, id: string) => {
+export const deleteWallet = async (scope: OwnerScope, id: string) => {
   const owned = await prisma.wallet.findFirst({
-    where: { id, ownerId },
+    where: { id, ...scope },
     select: { id: true },
   });
   if (!owned) {
@@ -296,24 +296,24 @@ export const deleteWallet = async (ownerId: string, id: string) => {
   }
 
   const count = await prisma.$transaction((tx) =>
-    removeWallets(tx, ownerId, [owned.id]),
+    removeWallets(tx, scope, [owned.id]),
   );
   return count > 0;
 };
 
 export const batchDeleteWallets = async (
-  ownerId: string,
+  scope: OwnerScope,
   ids: string[],
 ): Promise<{ deleted: string[]; notFound: string[] }> => {
   const owned = await prisma.wallet.findMany({
-    where: { id: { in: ids }, ownerId },
+    where: { id: { in: ids }, ...scope },
     select: { id: true },
   });
 
   const deleted = owned.map((wallet) => wallet.id);
 
   if (deleted.length > 0) {
-    await prisma.$transaction((tx) => removeWallets(tx, ownerId, deleted));
+    await prisma.$transaction((tx) => removeWallets(tx, scope, deleted));
   }
 
   const deletedSet = new Set(deleted);
@@ -357,13 +357,13 @@ const fail = (
 });
 
 export const resolveSellerWallet = async (
-  ownerId: string,
+  scope: OwnerScope,
   walletId: string,
   requiredNetwork?: PaymentNetwork,
   field = "walletId",
 ): Promise<SellerWalletResult> => {
   const wallet = await prisma.wallet.findFirst({
-    where: { id: walletId, ownerId },
+    where: { id: walletId, ...scope },
     select: {
       id: true,
       address: true,
@@ -416,13 +416,13 @@ export const resolveSellerWallet = async (
 };
 
 export const resolvePayerWallet = async (
-  ownerId: string,
+  scope: OwnerScope,
   walletId: string,
   requiredNetwork?: PaymentNetwork,
   field = "payerWalletId",
 ): Promise<SellerWalletResult> => {
   const wallet = await prisma.wallet.findFirst({
-    where: { id: walletId, ownerId },
+    where: { id: walletId, ...scope },
     select: {
       id: true,
       address: true,

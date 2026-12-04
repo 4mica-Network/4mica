@@ -1,8 +1,10 @@
+import { environmentAllowsNetwork } from "@4mica/rules";
 import {
   invalidBody,
   notFound,
   parseBody,
-  requireUserId,
+  requireScope,
+  sandboxNetworkOnly,
 } from "@controllers/shared";
 import { appLogger } from "@logger/index";
 import { isUniqueViolation } from "@utils/prisma-errors";
@@ -48,8 +50,8 @@ const invalidChallenge = (reply: FastifyReply) =>
   });
 
 export const listWalletsHandler: RouteHandler = async (request, reply) => {
-  const userId = requireUserId(request, reply);
-  if (!userId) {
+  const scope = requireScope(request, reply);
+  if (!scope) {
     return reply;
   }
 
@@ -64,17 +66,17 @@ export const listWalletsHandler: RouteHandler = async (request, reply) => {
     ]);
   }
 
-  return reply.send(await listWallets(userId, parsed.data));
+  return reply.send(await listWallets(scope, parsed.data));
 };
 
 export const getWalletHandler: RouteHandler = async (request, reply) => {
-  const userId = requireUserId(request, reply);
-  if (!userId) {
+  const scope = requireScope(request, reply);
+  if (!scope) {
     return reply;
   }
 
   const { id } = request.params as { id: string };
-  const wallet = await getWallet(userId, id);
+  const wallet = await getWallet(scope, id);
 
   return wallet ? reply.send(wallet) : notFound(reply, "wallet");
 };
@@ -83,8 +85,8 @@ export const createWalletNonceHandler: RouteHandler = async (
   request,
   reply,
 ) => {
-  const userId = requireUserId(request, reply);
-  if (!userId) {
+  const scope = requireScope(request, reply);
+  if (!scope) {
     return reply;
   }
 
@@ -93,7 +95,15 @@ export const createWalletNonceHandler: RouteHandler = async (
     return invalidBody(reply, parsed.issues);
   }
 
-  const challenge = await createWalletNonce(userId, parsed.data, siweOrigin());
+  if (!environmentAllowsNetwork(scope.environment, parsed.data.network)) {
+    return sandboxNetworkOnly(reply);
+  }
+
+  const challenge = await createWalletNonce(
+    scope.ownerId,
+    parsed.data,
+    siweOrigin(),
+  );
 
   return reply.code(201).send({
     nonce: challenge.nonce,
@@ -103,8 +113,8 @@ export const createWalletNonceHandler: RouteHandler = async (
 };
 
 export const createWalletHandler: RouteHandler = async (request, reply) => {
-  const userId = requireUserId(request, reply);
-  if (!userId) {
+  const scope = requireScope(request, reply);
+  if (!scope) {
     return reply;
   }
 
@@ -113,8 +123,12 @@ export const createWalletHandler: RouteHandler = async (request, reply) => {
     return invalidBody(reply, parsed.issues);
   }
 
+  if (!environmentAllowsNetwork(scope.environment, parsed.data.network)) {
+    return sandboxNetworkOnly(reply);
+  }
+
   const data = parsed.data;
-  const challenge = await findWalletNonce(userId, data.nonce);
+  const challenge = await findWalletNonce(scope.ownerId, data.nonce);
 
   if (
     !challenge ||
@@ -138,7 +152,7 @@ export const createWalletHandler: RouteHandler = async (request, reply) => {
     nonce: challenge.nonce,
     issuedAt: challenge.issuedAt,
     expiresAt: challenge.expiresAt,
-    userId,
+    userId: scope.ownerId,
   });
 
   let verified = false;
@@ -164,7 +178,7 @@ export const createWalletHandler: RouteHandler = async (request, reply) => {
 
   try {
     const wallet = await consumeNonceAndCreateWallet(
-      userId,
+      scope,
       challenge.id,
       data,
       challenge.chainId,
@@ -175,7 +189,7 @@ export const createWalletHandler: RouteHandler = async (request, reply) => {
     }
 
     appLogger.info("Wallet linked", {
-      userId,
+      userId: scope.ownerId,
       walletId: wallet.id,
       address: wallet.address,
       network: wallet.network,
@@ -192,7 +206,7 @@ export const createWalletHandler: RouteHandler = async (request, reply) => {
         issues: [{ path: "address", message }],
       });
     }
-    appLogger.error("Wallet create failed", { error, userId });
+    appLogger.error("Wallet create failed", { error, userId: scope.ownerId });
     throw error;
   }
 };
@@ -209,8 +223,8 @@ const ALLOWED_TRANSITIONS: Record<
 };
 
 export const updateWalletHandler: RouteHandler = async (request, reply) => {
-  const userId = requireUserId(request, reply);
-  if (!userId) {
+  const scope = requireScope(request, reply);
+  if (!scope) {
     return reply;
   }
 
@@ -220,7 +234,7 @@ export const updateWalletHandler: RouteHandler = async (request, reply) => {
   }
 
   const { id } = request.params as { id: string };
-  const current = await getWallet(userId, id);
+  const current = await getWallet(scope, id);
   if (!current) {
     return notFound(reply, "wallet");
   }
@@ -243,21 +257,21 @@ export const updateWalletHandler: RouteHandler = async (request, reply) => {
     });
   }
 
-  const updated = await updateWallet(userId, id, next);
+  const updated = await updateWallet(scope, id, next);
   return updated ? reply.send(updated) : notFound(reply, "wallet");
 };
 
 export const deleteWalletHandler: RouteHandler = async (request, reply) => {
-  const userId = requireUserId(request, reply);
-  if (!userId) {
+  const scope = requireScope(request, reply);
+  if (!scope) {
     return reply;
   }
 
   const { id } = request.params as { id: string };
-  const deleted = await deleteWallet(userId, id);
+  const deleted = await deleteWallet(scope, id);
 
   if (deleted) {
-    appLogger.info("Wallet removed", { userId, walletId: id });
+    appLogger.info("Wallet removed", { userId: scope.ownerId, walletId: id });
     return reply.code(204).send();
   }
 
@@ -268,8 +282,8 @@ export const batchDeleteWalletsHandler: RouteHandler = async (
   request,
   reply,
 ) => {
-  const userId = requireUserId(request, reply);
-  if (!userId) {
+  const scope = requireScope(request, reply);
+  if (!scope) {
     return reply;
   }
 
@@ -278,9 +292,9 @@ export const batchDeleteWalletsHandler: RouteHandler = async (
     return invalidBody(reply, parsed.issues);
   }
 
-  const result = await batchDeleteWallets(userId, parsed.data.ids);
+  const result = await batchDeleteWallets(scope, parsed.data.ids);
   appLogger.info("Wallets removed", {
-    userId,
+    scope,
     count: result.deleted.length,
   });
 

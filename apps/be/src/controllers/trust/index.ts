@@ -3,7 +3,7 @@ import {
   invalidBody,
   notFound,
   parseBody,
-  requireUserId,
+  requireScope,
 } from "@controllers/shared";
 import type { RouteHandler } from "fastify";
 import {
@@ -48,14 +48,14 @@ const withOwnedResource =
     ) => Promise<unknown>,
   ): RouteHandler =>
   async (request, reply) => {
-    const userId = requireUserId(request, reply);
-    if (!userId) {
+    const scope = requireScope(request, reply);
+    if (!scope) {
       return reply;
     }
 
     const { id } = request.params as { id: string };
 
-    if (!(await ownsResource(kind, userId, id))) {
+    if (!(await ownsResource(kind, scope, id))) {
       return notFound(reply, what(kind));
     }
 

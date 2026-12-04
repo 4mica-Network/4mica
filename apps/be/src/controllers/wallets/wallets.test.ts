@@ -228,6 +228,7 @@ describe("wallet routes", () => {
     await app.inject({ method: "GET", url: "/me/wallets", headers: AUTH });
     expect(wallet.findMany.mock.calls[0][0].where).toMatchObject({
       ownerId: USER_ID,
+      environment: "PRODUCTION",
     });
 
     await app.inject({
@@ -238,6 +239,7 @@ describe("wallet routes", () => {
     expect(wallet.findFirst.mock.calls[0][0].where).toEqual({
       id: WALLET_ID,
       ownerId: USER_ID,
+      environment: "PRODUCTION",
     });
 
     await app.inject({
@@ -248,10 +250,12 @@ describe("wallet routes", () => {
     expect(wallet.findFirst.mock.calls[1][0].where).toEqual({
       id: WALLET_ID,
       ownerId: USER_ID,
+      environment: "PRODUCTION",
     });
     expect(wallet.deleteMany.mock.calls[0][0].where).toEqual({
       id: { in: [WALLET_ID] },
       ownerId: USER_ID,
+      environment: "PRODUCTION",
     });
 
     await app.close();
@@ -281,6 +285,30 @@ describe("wallet routes", () => {
   });
 
   describe("the SIWE challenge", () => {
+    it("only links test-network wallets in sandbox", async () => {
+      const app = await initApp([{ plugin: walletRoutes }]);
+      const headers = { ...AUTH, "x-environment": "sandbox" };
+
+      const mainnet = await app.inject({
+        method: "POST",
+        url: "/me/wallets/siwe-nonce",
+        headers,
+        payload: { address: signer.address, network: "BASE" },
+      });
+      const testnet = await app.inject({
+        method: "POST",
+        url: "/me/wallets/siwe-nonce",
+        headers,
+        payload: { address: signer.address, network: "BASE_SEPOLIA" },
+      });
+
+      expect(mainnet.statusCode).toBe(400);
+      expect(mainnet.json().error).toBe("network_not_in_environment");
+      expect(testnet.statusCode).toBe(201);
+      expect(walletNonce.create).toHaveBeenCalledTimes(1);
+      await app.close();
+    });
+
     it("issues one for any valid address, revealing nothing about who holds it", async () => {
       const app = await initApp([{ plugin: walletRoutes }]);
       const res = await app.inject({
@@ -343,6 +371,7 @@ describe("wallet routes", () => {
       expect(res.statusCode).toBe(201);
       expect(wallet.create.mock.calls[0][0].data).toMatchObject({
         ownerId: USER_ID,
+        environment: "PRODUCTION",
         address: ADDRESS,
         verificationMethod: "EOA_SIGNATURE",
         verifiedChainId: 84532,
@@ -623,6 +652,7 @@ describe("wallet routes", () => {
         const hidden = {
           where: {
             ownerId: USER_ID,
+            environment: "PRODUCTION",
             walletId: WALLET_ID,
             visibility: "PUBLIC",
           },
@@ -657,7 +687,12 @@ describe("wallet routes", () => {
       });
 
       expect(wallet.updateMany.mock.calls[0][0]).toMatchObject({
-        where: { ownerId: USER_ID, network: "BASE_SEPOLIA", isDefault: true },
+        where: {
+          ownerId: USER_ID,
+          environment: "PRODUCTION",
+          network: "BASE_SEPOLIA",
+          isDefault: true,
+        },
         data: { isDefault: false },
       });
       await app.close();
@@ -715,6 +750,7 @@ describe("wallet routes", () => {
       expect(res.statusCode).toBe(204);
       expect(apiListing.updateMany.mock.calls[0][0].where).toEqual({
         ownerId: USER_ID,
+        environment: "PRODUCTION",
         walletId: { in: [WALLET_ID] },
       });
       expect(agent.updateMany).toHaveBeenCalledTimes(2);
@@ -759,6 +795,7 @@ describe("wallet routes", () => {
       expect(wallet.deleteMany.mock.calls[0][0].where).toEqual({
         id: { in: [WALLET_ID] },
         ownerId: USER_ID,
+        environment: "PRODUCTION",
       });
       await app.close();
     });
@@ -774,7 +811,11 @@ describe("wallet routes", () => {
         payload: { ids: [WALLET_ID, OTHER_ID] },
       });
 
-      const receiving = { ownerId: USER_ID, walletId: { in: [WALLET_ID] } };
+      const receiving = {
+        ownerId: USER_ID,
+        environment: "PRODUCTION",
+        walletId: { in: [WALLET_ID] },
+      };
       expect(apiListing.updateMany).toHaveBeenCalledWith({
         where: receiving,
         data: { payToAddress: null, visibility: "PRIVATE" },
@@ -784,7 +825,11 @@ describe("wallet routes", () => {
         data: { payToAddress: null, visibility: "PRIVATE" },
       });
       expect(agent.updateMany).toHaveBeenCalledWith({
-        where: { ownerId: USER_ID, payerWalletId: { in: [WALLET_ID] } },
+        where: {
+          ownerId: USER_ID,
+          environment: "PRODUCTION",
+          payerWalletId: { in: [WALLET_ID] },
+        },
         data: { walletAddress: null },
       });
       await app.close();

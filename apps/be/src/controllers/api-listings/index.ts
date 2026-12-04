@@ -5,7 +5,9 @@ import {
   invalidBody,
   notFound,
   parseBody,
-  requireUserId,
+  publishesInSandbox,
+  requireScope,
+  sandboxNotPublishable,
   sellerWalletError,
 } from "@controllers/shared";
 import { resolveSellerWallet } from "@controllers/wallets/repository";
@@ -46,8 +48,8 @@ const notPayable = (reply: FastifyReply) =>
   });
 
 export const listApiListingsHandler: RouteHandler = async (request, reply) => {
-  const userId = requireUserId(request, reply);
-  if (!userId) {
+  const scope = requireScope(request, reply);
+  if (!scope) {
     return reply;
   }
 
@@ -62,30 +64,34 @@ export const listApiListingsHandler: RouteHandler = async (request, reply) => {
     ]);
   }
 
-  return reply.send(await listApiListings(userId, parsed.data));
+  return reply.send(await listApiListings(scope, parsed.data));
 };
 
 export const getApiListingHandler: RouteHandler = async (request, reply) => {
-  const userId = requireUserId(request, reply);
-  if (!userId) {
+  const scope = requireScope(request, reply);
+  if (!scope) {
     return reply;
   }
 
   const { id } = request.params as { id: string };
-  const listing = await getApiListing(userId, id);
+  const listing = await getApiListing(scope, id);
 
   return listing ? reply.send(listing) : notFound(reply, "listing");
 };
 
 export const createApiListingHandler: RouteHandler = async (request, reply) => {
-  const userId = requireUserId(request, reply);
-  if (!userId) {
+  const scope = requireScope(request, reply);
+  if (!scope) {
     return reply;
   }
 
   const parsed = parseBody(CreateApiListingSchema, request.body);
   if (!parsed.success) {
     return invalidBody(reply, parsed.issues);
+  }
+
+  if (publishesInSandbox(scope, parsed.data.visibility)) {
+    return sandboxNotPublishable(reply);
   }
 
   const data = parsed.data;
@@ -95,7 +101,7 @@ export const createApiListingHandler: RouteHandler = async (request, reply) => {
   let payToAddress: string | null = null;
 
   if (data.walletId) {
-    const resolved = await resolveSellerWallet(userId, data.walletId);
+    const resolved = await resolveSellerWallet(scope, data.walletId);
     if (!resolved.ok) {
       return sellerWalletError(reply, resolved);
     }
@@ -113,7 +119,7 @@ export const createApiListingHandler: RouteHandler = async (request, reply) => {
     return notPayable(reply);
   }
 
-  const taken = await takenSlugs(userId);
+  const taken = await takenSlugs(scope);
   const requestedSlug = data.slug ?? slugify(data.name);
 
   if (data.slug && taken.has(data.slug)) {
@@ -123,7 +129,7 @@ export const createApiListingHandler: RouteHandler = async (request, reply) => {
   const slug = data.slug ?? nextFreeSlug(requestedSlug, taken);
 
   try {
-    const listing = await createApiListing(userId, {
+    const listing = await createApiListing(scope, {
       slug,
       name: data.name,
       summary: data.summary ?? null,
@@ -146,7 +152,7 @@ export const createApiListingHandler: RouteHandler = async (request, reply) => {
     });
 
     appLogger.info("Listing created", {
-      userId,
+      scope,
       listingId: listing.id,
       slug: listing.slug,
     });
@@ -156,14 +162,14 @@ export const createApiListingHandler: RouteHandler = async (request, reply) => {
     if (isUniqueViolation(error)) {
       return slugTaken(reply);
     }
-    appLogger.error("Listing create failed", { error, userId });
+    appLogger.error("Listing create failed", { error, userId: scope.ownerId });
     throw error;
   }
 };
 
 export const updateApiListingHandler: RouteHandler = async (request, reply) => {
-  const userId = requireUserId(request, reply);
-  if (!userId) {
+  const scope = requireScope(request, reply);
+  if (!scope) {
     return reply;
   }
 
@@ -172,8 +178,12 @@ export const updateApiListingHandler: RouteHandler = async (request, reply) => {
     return invalidBody(reply, parsed.issues);
   }
 
+  if (publishesInSandbox(scope, parsed.data.visibility)) {
+    return sandboxNotPublishable(reply);
+  }
+
   const { id } = request.params as { id: string };
-  const current = await getApiListing(userId, id);
+  const current = await getApiListing(scope, id);
   if (!current) {
     return notFound(reply, "listing");
   }
@@ -188,7 +198,7 @@ export const updateApiListingHandler: RouteHandler = async (request, reply) => {
       data.network = null;
       data.payToAddress = null;
     } else {
-      const resolved = await resolveSellerWallet(userId, walletId);
+      const resolved = await resolveSellerWallet(scope, walletId);
       if (!resolved.ok) {
         return sellerWalletError(reply, resolved);
       }
@@ -224,7 +234,7 @@ export const updateApiListingHandler: RouteHandler = async (request, reply) => {
       return notPayable(reply);
     }
     if (walletId === undefined && current.walletId) {
-      const resolved = await resolveSellerWallet(userId, current.walletId);
+      const resolved = await resolveSellerWallet(scope, current.walletId);
       if (!resolved.ok) {
         return sellerWalletError(reply, resolved);
       }
@@ -239,14 +249,14 @@ export const updateApiListingHandler: RouteHandler = async (request, reply) => {
   }
 
   if (next.slug && next.slug !== current.slug) {
-    const taken = await takenSlugs(userId);
+    const taken = await takenSlugs(scope);
     if (taken.has(next.slug)) {
       return slugTaken(reply);
     }
   }
 
   try {
-    const updated = await updateApiListing(userId, id, data);
+    const updated = await updateApiListing(scope, id, data);
     return updated ? reply.send(updated) : notFound(reply, "listing");
   } catch (error) {
     if (isUniqueViolation(error)) {
@@ -260,13 +270,17 @@ export const publishApiListingHandler: RouteHandler = async (
   request,
   reply,
 ) => {
-  const userId = requireUserId(request, reply);
-  if (!userId) {
+  const scope = requireScope(request, reply);
+  if (!scope) {
     return reply;
   }
 
+  if (scope.environment === "SANDBOX") {
+    return sandboxNotPublishable(reply);
+  }
+
   const { id } = request.params as { id: string };
-  const current = await getApiListing(userId, id);
+  const current = await getApiListing(scope, id);
   if (!current) {
     return notFound(reply, "listing");
   }
@@ -276,19 +290,19 @@ export const publishApiListingHandler: RouteHandler = async (
   }
 
   if (current.walletId) {
-    const resolved = await resolveSellerWallet(userId, current.walletId);
+    const resolved = await resolveSellerWallet(scope, current.walletId);
     if (!resolved.ok) {
       return sellerWalletError(reply, resolved);
     }
   }
 
-  const updated = await updateApiListing(userId, id, {
+  const updated = await updateApiListing(scope, id, {
     visibility: "PUBLIC",
     publishedAt: current.publishedAt ?? new Date(),
   });
 
   appLogger.info("Listing published", {
-    userId,
+    scope,
     listingId: id,
     slug: current.slug,
   });
@@ -300,13 +314,13 @@ export const unpublishApiListingHandler: RouteHandler = async (
   request,
   reply,
 ) => {
-  const userId = requireUserId(request, reply);
-  if (!userId) {
+  const scope = requireScope(request, reply);
+  if (!scope) {
     return reply;
   }
 
   const { id } = request.params as { id: string };
-  const updated = await updateApiListing(userId, id, {
+  const updated = await updateApiListing(scope, id, {
     visibility: "PRIVATE",
   });
 
@@ -314,21 +328,24 @@ export const unpublishApiListingHandler: RouteHandler = async (
     return notFound(reply, "listing");
   }
 
-  appLogger.info("Listing unpublished", { userId, listingId: id });
+  appLogger.info("Listing unpublished", {
+    userId: scope.ownerId,
+    listingId: id,
+  });
   return reply.send(updated);
 };
 
 export const deleteApiListingHandler: RouteHandler = async (request, reply) => {
-  const userId = requireUserId(request, reply);
-  if (!userId) {
+  const scope = requireScope(request, reply);
+  if (!scope) {
     return reply;
   }
 
   const { id } = request.params as { id: string };
-  const deleted = await softDeleteApiListing(userId, id);
+  const deleted = await softDeleteApiListing(scope, id);
 
   if (deleted) {
-    appLogger.info("Listing removed", { userId, listingId: id });
+    appLogger.info("Listing removed", { userId: scope.ownerId, listingId: id });
     return reply.code(204).send();
   }
 
@@ -339,8 +356,8 @@ export const batchDeleteApiListingsHandler: RouteHandler = async (
   request,
   reply,
 ) => {
-  const userId = requireUserId(request, reply);
-  if (!userId) {
+  const scope = requireScope(request, reply);
+  if (!scope) {
     return reply;
   }
 
@@ -349,9 +366,9 @@ export const batchDeleteApiListingsHandler: RouteHandler = async (
     return invalidBody(reply, parsed.issues);
   }
 
-  const result = await batchSoftDeleteApiListings(userId, parsed.data.ids);
+  const result = await batchSoftDeleteApiListings(scope, parsed.data.ids);
   appLogger.info("Listings removed", {
-    userId,
+    scope,
     count: result.deleted.length,
   });
 

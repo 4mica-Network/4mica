@@ -44,6 +44,29 @@ export const requireScope = (
   return ownerId ? { ownerId, environment: request.environment } : null;
 };
 
+export const sandboxNetworkOnly = (reply: FastifyReply, path = "network") =>
+  reply.code(400).send({
+    error: "network_not_in_environment",
+    message: "Sandbox only runs on test networks.",
+    issues: [{ path, message: "must be a test network in sandbox" }],
+  });
+
+export const sandboxNotPublishable = (reply: FastifyReply) =>
+  reply.code(409).send({
+    error: "sandbox_not_publishable",
+    message:
+      "Sandbox resources stay private. Create it in production to publish it.",
+    issues: [{ path: "visibility", message: "must stay private in sandbox" }],
+  });
+
+export const publishesInSandbox = (
+  scope: OwnerScope,
+  visibility: string | undefined,
+): boolean =>
+  scope.environment === "SANDBOX" &&
+  visibility !== undefined &&
+  visibility !== "PRIVATE";
+
 export const notFound = (reply: FastifyReply, what: string) =>
   reply.code(404).send({
     error: "not_found",
