@@ -1,4 +1,5 @@
 import { Prisma, prisma } from "@4mica/db";
+import type { OwnerScope } from "@controllers/shared";
 import { amountText } from "@utils/amount";
 import { sameAmount } from "@utils/guarantee";
 import type { ListPaymentsQuery, ReportPaymentInput } from "./schema";
@@ -79,10 +80,10 @@ const toRow = (row: RawPayment, myAddresses: Set<string>): PaymentRow => {
 };
 
 export const walletAddressesFor = async (
-  ownerId: string,
+  scope: OwnerScope,
 ): Promise<string[]> => {
   const rows = await prisma.wallet.findMany({
-    where: { ownerId },
+    where: { ...scope },
     select: { address: true },
   });
 
@@ -91,12 +92,12 @@ export const walletAddressesFor = async (
 
 /** A seller may only report payments into a wallet it has proved it controls. */
 export const ownsRecipientWallet = async (
-  ownerId: string,
+  scope: OwnerScope,
   address: string,
   network: ReportPaymentInput["network"],
 ): Promise<boolean> =>
   (await prisma.wallet.findFirst({
-    where: { ownerId, address, network },
+    where: { ...scope, address, network },
     select: { id: true },
   })) !== null;
 
@@ -119,6 +120,7 @@ const orderFor = (
 };
 
 const whereFor = (
+  environment: OwnerScope["environment"],
   addresses: string[],
   query: ListPaymentsQuery,
 ): Prisma.PaymentWhereInput => {
@@ -135,6 +137,8 @@ const whereFor = (
       : query.direction === "received"
         ? received
         : { OR: [sent, received] };
+
+  where.environment = environment;
 
   if (query.status) {
     where.status = query.status;
@@ -163,7 +167,7 @@ const whereFor = (
 };
 
 export const listPayments = async (
-  ownerId: string,
+  scope: OwnerScope,
   query: ListPaymentsQuery,
 ): Promise<{
   items: PaymentRow[];
@@ -171,16 +175,16 @@ export const listPayments = async (
   page: number;
   limit: number;
 }> => {
-  const addresses = await walletAddressesFor(ownerId);
-  const scope = query.wallet
+  const addresses = await walletAddressesFor(scope);
+  const selected = query.wallet
     ? addresses.filter((address) => address === query.wallet)
     : addresses;
 
-  if (scope.length === 0) {
+  if (selected.length === 0) {
     return { items: [], total: 0, page: query.page, limit: query.limit };
   }
 
-  const where = whereFor(scope, query);
+  const where = whereFor(scope.environment, selected, query);
   const skip = (query.page - 1) * query.limit;
   const mine = new Set(addresses);
 
@@ -255,27 +259,28 @@ const totalsFor = async (
 };
 
 export const paymentSummary = async (
-  ownerId: string,
+  scope: OwnerScope,
 ): Promise<PaymentSummary> => {
-  const addresses = await walletAddressesFor(ownerId);
+  const addresses = await walletAddressesFor(scope);
+  const { environment } = scope;
 
   if (addresses.length === 0) {
     return { sent: emptyTotals(), received: emptyTotals() };
   }
 
   const [sent, received] = await Promise.all([
-    totalsFor({ payerAddress: { in: addresses } }),
-    totalsFor({ recipientAddress: { in: addresses } }),
+    totalsFor({ environment, payerAddress: { in: addresses } }),
+    totalsFor({ environment, recipientAddress: { in: addresses } }),
   ]);
 
   return { sent, received };
 };
 
 export const getPayment = async (
-  ownerId: string,
+  scope: OwnerScope,
   id: string,
 ): Promise<PaymentRow | null> => {
-  const addresses = await walletAddressesFor(ownerId);
+  const addresses = await walletAddressesFor(scope);
 
   if (addresses.length === 0) {
     return null;
@@ -284,6 +289,7 @@ export const getPayment = async (
   const row = await prisma.payment.findFirst({
     where: {
       id,
+      environment: scope.environment,
       OR: [
         { payerAddress: { in: addresses } },
         { recipientAddress: { in: addresses } },
@@ -301,19 +307,19 @@ export interface ReportResolution {
 }
 
 export const resolveReportTargets = async (
-  ownerId: string,
+  scope: OwnerScope,
   data: ReportPaymentInput,
 ): Promise<ReportResolution> => {
   const [listing, agent] = await Promise.all([
     data.listingSlug
       ? prisma.apiListing.findFirst({
-          where: { ownerId, slug: data.listingSlug, deletedAt: null },
+          where: { ...scope, slug: data.listingSlug, deletedAt: null },
           select: { id: true },
         })
       : Promise.resolve(null),
     data.agentSlug
       ? prisma.agent.findFirst({
-          where: { ownerId, slug: data.agentSlug, deletedAt: null },
+          where: { ...scope, slug: data.agentSlug, deletedAt: null },
           select: { id: true },
         })
       : Promise.resolve(null),
@@ -350,6 +356,7 @@ const canMove = (from: PaymentStatus, to: PaymentStatus): boolean =>
 
 const EXISTING_SELECT = {
   id: true,
+  environment: true,
   status: true,
   settledAt: true,
   payerAddress: true,
@@ -415,7 +422,7 @@ export interface ReportAmount {
 }
 
 export const reportPayment = async (
-  ownerId: string,
+  scope: OwnerScope,
   data: ReportPaymentInput,
   targets: ReportResolution,
   { decimals, verified }: ReportAmount = { decimals: null, verified: false },
@@ -442,7 +449,9 @@ export const reportPayment = async (
   };
 
   const reportedSettledAt = data.settledAt ? new Date(data.settledAt) : null;
-  const where = { ownerId_reqId: { ownerId, reqId: data.reqId } };
+  const where = {
+    ownerId_reqId: { ownerId: scope.ownerId, reqId: data.reqId },
+  };
 
   for (let attempt = 0; attempt < 2; attempt += 1) {
     const existing = await prisma.payment.findUnique({
@@ -454,7 +463,7 @@ export const reportPayment = async (
       try {
         const row = await prisma.payment.create({
           data: {
-            ownerId,
+            ...scope,
             reqId: data.reqId,
             ...identity,
             ...detail,
@@ -477,6 +486,14 @@ export const reportPayment = async (
         }
         throw error;
       }
+    }
+
+    if (existing.environment !== scope.environment) {
+      return {
+        kind: "conflict",
+        field: "environment",
+        message: `This reqId was already reported in ${existing.environment.toLowerCase()}.`,
+      };
     }
 
     const field = identityConflict(existing, identity, decimals);
@@ -621,11 +638,12 @@ const monthKeys = (months: number): string[] => {
 };
 
 export const paymentStats = async (
-  ownerId: string,
+  scope: OwnerScope,
   months: number,
 ): Promise<PaymentStats> => {
   const keys = monthKeys(months);
-  const addresses = await walletAddressesFor(ownerId);
+  const addresses = await walletAddressesFor(scope);
+  const environment = Prisma.sql`CAST(${scope.environment} AS "Environment")`;
 
   const empty = (): MonthlyBucket[] =>
     keys.map((month) => ({
@@ -656,6 +674,7 @@ export const paymentStats = async (
              COUNT(*) AS count
         FROM payments
        WHERE created_at >= ${since}
+         AND environment = ${environment}
          AND (payer_address IN (${owned}) OR recipient_address IN (${owned}))
        GROUP BY 1, 2, 3
     `,
@@ -667,6 +686,7 @@ export const paymentStats = async (
              SUM(amount) AS amount
         FROM payments
        WHERE created_at >= ${since}
+         AND environment = ${environment}
          AND status = 'SETTLED'
          AND (payer_address IN (${owned}) OR recipient_address IN (${owned}))
        GROUP BY 1, 2, 3, 4
@@ -676,6 +696,7 @@ export const paymentStats = async (
         FROM payments p
         JOIN api_listings l ON l.id = p.listing_id
        WHERE p.created_at >= ${since}
+         AND p.environment = ${environment}
          AND p.status = 'SETTLED'
          AND p.recipient_address IN (${owned})
        GROUP BY 1, 2, 3
@@ -687,6 +708,7 @@ export const paymentStats = async (
         FROM payments p
         JOIN agents a ON a.id = p.agent_id
        WHERE p.created_at >= ${since}
+         AND p.environment = ${environment}
          AND p.status = 'SETTLED'
          AND p.payer_address IN (${owned})
        GROUP BY 1, 2, 3

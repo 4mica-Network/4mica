@@ -167,6 +167,7 @@ const KEY_AUTH = { authorization: `Bearer ${API_KEY}` };
 
 const storedKey = (over: Record<string, unknown> = {}) => ({
   id: "key_1",
+  environment: "PRODUCTION",
   ownerId: USER_ID,
   revokedAt: null,
   expiresAt: null,
@@ -1782,6 +1783,7 @@ describe("customer routes", () => {
         id: COUPON_ID,
         customerId: CUSTOMER_ID,
         ownerId: USER_ID,
+        environment: "PRODUCTION",
       });
 
       await instance.close();

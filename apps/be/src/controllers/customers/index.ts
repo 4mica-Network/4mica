@@ -1,10 +1,10 @@
-import { requireApiKeyOwner } from "@auth/api-key";
+import { requireApiKeyScope } from "@auth/api-key";
 import { MAX_OFFSET } from "@controllers/schema-primitives";
 import {
   invalidBody,
   notFound,
   parseBody,
-  requireUserId,
+  requireScope,
 } from "@controllers/shared";
 import { appLogger } from "@logger/index";
 import { optionalAmountText } from "@utils/amount";
@@ -77,8 +77,8 @@ const identityTaken = (reply: FastifyReply, error: unknown) => {
 };
 
 export const listCustomersHandler: RouteHandler = async (request, reply) => {
-  const userId = requireUserId(request, reply);
-  if (!userId) {
+  const scope = requireScope(request, reply);
+  if (!scope) {
     return reply;
   }
 
@@ -93,24 +93,24 @@ export const listCustomersHandler: RouteHandler = async (request, reply) => {
     ]);
   }
 
-  return reply.send(await listCustomers(userId, parsed.data));
+  return reply.send(await listCustomers(scope, parsed.data));
 };
 
 export const getCustomerHandler: RouteHandler = async (request, reply) => {
-  const userId = requireUserId(request, reply);
-  if (!userId) {
+  const scope = requireScope(request, reply);
+  if (!scope) {
     return reply;
   }
 
   const { id } = request.params as { id: string };
-  const customer = await getCustomer(userId, id);
+  const customer = await getCustomer(scope, id);
 
   return customer ? reply.send(customer) : notFound(reply, "customer");
 };
 
 export const createCustomerHandler: RouteHandler = async (request, reply) => {
-  const userId = requireUserId(request, reply);
-  if (!userId) {
+  const scope = requireScope(request, reply);
+  if (!scope) {
     return reply;
   }
 
@@ -120,10 +120,10 @@ export const createCustomerHandler: RouteHandler = async (request, reply) => {
   }
 
   try {
-    const customer = await createCustomer(userId, parsed.data);
+    const customer = await createCustomer(scope, parsed.data);
 
     appLogger.info("Customer created", {
-      userId,
+      scope,
       customerId: customer.id,
       identities: customer.identities.length,
     });
@@ -133,14 +133,14 @@ export const createCustomerHandler: RouteHandler = async (request, reply) => {
     if (isUniqueViolation(error)) {
       return identityTaken(reply, error);
     }
-    appLogger.error("Customer create failed", { error, userId });
+    appLogger.error("Customer create failed", { error, userId: scope.ownerId });
     throw error;
   }
 };
 
 export const updateCustomerHandler: RouteHandler = async (request, reply) => {
-  const userId = requireUserId(request, reply);
-  if (!userId) {
+  const scope = requireScope(request, reply);
+  if (!scope) {
     return reply;
   }
 
@@ -150,7 +150,7 @@ export const updateCustomerHandler: RouteHandler = async (request, reply) => {
   }
 
   const { id } = request.params as { id: string };
-  const updated = await updateCustomer(userId, id, parsed.data);
+  const updated = await updateCustomer(scope, id, parsed.data);
 
   return updated ? reply.send(updated) : notFound(reply, "customer");
 };
@@ -159,8 +159,8 @@ export const setCustomerStatusHandler: RouteHandler = async (
   request,
   reply,
 ) => {
-  const userId = requireUserId(request, reply);
-  if (!userId) {
+  const scope = requireScope(request, reply);
+  if (!scope) {
     return reply;
   }
 
@@ -170,14 +170,14 @@ export const setCustomerStatusHandler: RouteHandler = async (
   }
 
   const { id } = request.params as { id: string };
-  const updated = await setCustomerStatus(userId, id, parsed.data);
+  const updated = await setCustomerStatus(scope, id, parsed.data);
 
   if (!updated) {
     return notFound(reply, "customer");
   }
 
   appLogger.info("Customer status changed", {
-    userId,
+    scope,
     customerId: id,
     status: parsed.data.status,
   });
@@ -189,8 +189,8 @@ export const setCustomerPolicyHandler: RouteHandler = async (
   request,
   reply,
 ) => {
-  const userId = requireUserId(request, reply);
-  if (!userId) {
+  const scope = requireScope(request, reply);
+  if (!scope) {
     return reply;
   }
 
@@ -200,13 +200,16 @@ export const setCustomerPolicyHandler: RouteHandler = async (
   }
 
   const { id } = request.params as { id: string };
-  const updated = await setCustomerPolicy(userId, id, parsed.data);
+  const updated = await setCustomerPolicy(scope, id, parsed.data);
 
   if (!updated) {
     return notFound(reply, "customer");
   }
 
-  appLogger.info("Customer policy changed", { userId, customerId: id });
+  appLogger.info("Customer policy changed", {
+    userId: scope.ownerId,
+    customerId: id,
+  });
 
   return reply.send(updated);
 };
@@ -215,34 +218,40 @@ export const resetCustomerUsageHandler: RouteHandler = async (
   request,
   reply,
 ) => {
-  const userId = requireUserId(request, reply);
-  if (!userId) {
+  const scope = requireScope(request, reply);
+  if (!scope) {
     return reply;
   }
 
   const { id } = request.params as { id: string };
-  const updated = await resetCustomerUsage(userId, id);
+  const updated = await resetCustomerUsage(scope, id);
 
   if (!updated) {
     return notFound(reply, "customer");
   }
 
-  appLogger.info("Customer usage reset", { userId, customerId: id });
+  appLogger.info("Customer usage reset", {
+    userId: scope.ownerId,
+    customerId: id,
+  });
 
   return reply.send(updated);
 };
 
 export const deleteCustomerHandler: RouteHandler = async (request, reply) => {
-  const userId = requireUserId(request, reply);
-  if (!userId) {
+  const scope = requireScope(request, reply);
+  if (!scope) {
     return reply;
   }
 
   const { id } = request.params as { id: string };
-  const deleted = await softDeleteCustomer(userId, id);
+  const deleted = await softDeleteCustomer(scope, id);
 
   if (deleted) {
-    appLogger.info("Customer removed", { userId, customerId: id });
+    appLogger.info("Customer removed", {
+      userId: scope.ownerId,
+      customerId: id,
+    });
     return reply.code(204).send();
   }
 
@@ -253,8 +262,8 @@ export const batchDeleteCustomersHandler: RouteHandler = async (
   request,
   reply,
 ) => {
-  const userId = requireUserId(request, reply);
-  if (!userId) {
+  const scope = requireScope(request, reply);
+  if (!scope) {
     return reply;
   }
 
@@ -263,9 +272,9 @@ export const batchDeleteCustomersHandler: RouteHandler = async (
     return invalidBody(reply, parsed.issues);
   }
 
-  const result = await batchSoftDeleteCustomers(userId, parsed.data.ids);
+  const result = await batchSoftDeleteCustomers(scope, parsed.data.ids);
   appLogger.info("Customers removed", {
-    userId,
+    scope,
     count: result.deleted.length,
   });
 
@@ -276,8 +285,8 @@ export const addCustomerIdentityHandler: RouteHandler = async (
   request,
   reply,
 ) => {
-  const userId = requireUserId(request, reply);
-  if (!userId) {
+  const scope = requireScope(request, reply);
+  if (!scope) {
     return reply;
   }
 
@@ -287,18 +296,18 @@ export const addCustomerIdentityHandler: RouteHandler = async (
   }
 
   const { id } = request.params as { id: string };
-  if (!(await ownsCustomer(userId, id))) {
+  if (!(await ownsCustomer(scope, id))) {
     return notFound(reply, "customer");
   }
 
   try {
-    const customer = await addIdentity(userId, id, parsed.data);
+    const customer = await addIdentity(scope, id, parsed.data);
     if (!customer) {
       return notFound(reply, "customer");
     }
 
     appLogger.info("Customer identity added", {
-      userId,
+      scope,
       customerId: id,
       type: parsed.data.type,
     });
@@ -308,7 +317,10 @@ export const addCustomerIdentityHandler: RouteHandler = async (
     if (isUniqueViolation(error)) {
       return identityTaken(reply, error);
     }
-    appLogger.error("Customer identity add failed", { error, userId });
+    appLogger.error("Customer identity add failed", {
+      error,
+      userId: scope.ownerId,
+    });
     throw error;
   }
 };
@@ -317,8 +329,8 @@ export const updateCustomerIdentityHandler: RouteHandler = async (
   request,
   reply,
 ) => {
-  const userId = requireUserId(request, reply);
-  if (!userId) {
+  const scope = requireScope(request, reply);
+  if (!scope) {
     return reply;
   }
 
@@ -330,7 +342,7 @@ export const updateCustomerIdentityHandler: RouteHandler = async (
   const { id } = request.params as { id: string };
   const { identityId } = request.params as { identityId: string };
 
-  const updated = await updateIdentity(userId, id, identityId, parsed.data);
+  const updated = await updateIdentity(scope, id, identityId, parsed.data);
 
   return updated ? reply.send(updated) : notFound(reply, "identity");
 };
@@ -339,19 +351,19 @@ export const removeCustomerIdentityHandler: RouteHandler = async (
   request,
   reply,
 ) => {
-  const userId = requireUserId(request, reply);
-  if (!userId) {
+  const scope = requireScope(request, reply);
+  if (!scope) {
     return reply;
   }
 
   const { id } = request.params as { id: string };
   const { identityId } = request.params as { identityId: string };
 
-  const removed = await removeIdentity(userId, id, identityId);
+  const removed = await removeIdentity(scope, id, identityId);
 
   if (removed) {
     appLogger.info("Customer identity removed", {
-      userId,
+      scope,
       customerId: id,
       identityId,
     });
@@ -365,19 +377,19 @@ export const listCustomerCreditHandler: RouteHandler = async (
   request,
   reply,
 ) => {
-  const userId = requireUserId(request, reply);
-  if (!userId) {
+  const scope = requireScope(request, reply);
+  if (!scope) {
     return reply;
   }
 
   const { id } = request.params as { id: string };
-  if (!(await ownsCustomer(userId, id))) {
+  if (!(await ownsCustomer(scope, id))) {
     return notFound(reply, "customer");
   }
 
   const [balance, entries] = await Promise.all([
-    creditBalance(userId, id),
-    listCreditEntries(userId, id),
+    creditBalance(scope, id),
+    listCreditEntries(scope, id),
   ]);
 
   return reply.send({ balance, items: entries });
@@ -387,8 +399,8 @@ export const grantCustomerCreditHandler: RouteHandler = async (
   request,
   reply,
 ) => {
-  const userId = requireUserId(request, reply);
-  if (!userId) {
+  const scope = requireScope(request, reply);
+  if (!scope) {
     return reply;
   }
 
@@ -398,11 +410,11 @@ export const grantCustomerCreditHandler: RouteHandler = async (
   }
 
   const { id } = request.params as { id: string };
-  if (!(await ownsCustomer(userId, id))) {
+  if (!(await ownsCustomer(scope, id))) {
     return notFound(reply, "customer");
   }
 
-  const entry = await grantCredit(userId, id, parsed.data);
+  const entry = await grantCredit(scope, id, parsed.data);
   if (!entry) {
     const message = "would take the credit balance below zero";
     return reply.code(409).send({
@@ -412,10 +424,10 @@ export const grantCustomerCreditHandler: RouteHandler = async (
     });
   }
 
-  const balance = await creditBalance(userId, id);
+  const balance = await creditBalance(scope, id);
 
   appLogger.info("Customer credit granted", {
-    userId,
+    scope,
     customerId: id,
     kind: entry.kind,
     amount: entry.amount,
@@ -428,20 +440,23 @@ export const zeroCustomerCreditHandler: RouteHandler = async (
   request,
   reply,
 ) => {
-  const userId = requireUserId(request, reply);
-  if (!userId) {
+  const scope = requireScope(request, reply);
+  if (!scope) {
     return reply;
   }
 
   const { id } = request.params as { id: string };
-  if (!(await ownsCustomer(userId, id))) {
+  if (!(await ownsCustomer(scope, id))) {
     return notFound(reply, "customer");
   }
 
-  const balance = await zeroCredit(userId, id, "reset");
-  const entries = await listCreditEntries(userId, id);
+  const balance = await zeroCredit(scope, id, "reset");
+  const entries = await listCreditEntries(scope, id);
 
-  appLogger.info("Customer credit zeroed", { userId, customerId: id });
+  appLogger.info("Customer credit zeroed", {
+    userId: scope.ownerId,
+    customerId: id,
+  });
 
   return reply.send({ balance, items: entries });
 };
@@ -457,25 +472,25 @@ export const listCustomerCouponsHandler: RouteHandler = async (
   request,
   reply,
 ) => {
-  const userId = requireUserId(request, reply);
-  if (!userId) {
+  const scope = requireScope(request, reply);
+  if (!scope) {
     return reply;
   }
 
   const { id } = request.params as { id: string };
-  if (!(await ownsCustomer(userId, id))) {
+  if (!(await ownsCustomer(scope, id))) {
     return notFound(reply, "customer");
   }
 
-  return reply.send({ items: await listCoupons(userId, id) });
+  return reply.send({ items: await listCoupons(scope, id) });
 };
 
 export const createCustomerCouponHandler: RouteHandler = async (
   request,
   reply,
 ) => {
-  const userId = requireUserId(request, reply);
-  if (!userId) {
+  const scope = requireScope(request, reply);
+  if (!scope) {
     return reply;
   }
 
@@ -485,15 +500,15 @@ export const createCustomerCouponHandler: RouteHandler = async (
   }
 
   const { id } = request.params as { id: string };
-  if (!(await ownsCustomer(userId, id))) {
+  if (!(await ownsCustomer(scope, id))) {
     return notFound(reply, "customer");
   }
 
   try {
-    const coupon = await createCoupon(userId, id, parsed.data);
+    const coupon = await createCoupon(scope, id, parsed.data);
 
     appLogger.info("Customer coupon created", {
-      userId,
+      scope,
       customerId: id,
       code: coupon.code,
     });
@@ -503,7 +518,10 @@ export const createCustomerCouponHandler: RouteHandler = async (
     if (isUniqueViolation(error)) {
       return couponTaken(reply);
     }
-    appLogger.error("Customer coupon create failed", { error, userId });
+    appLogger.error("Customer coupon create failed", {
+      error,
+      userId: scope.ownerId,
+    });
     throw error;
   }
 };
@@ -512,8 +530,8 @@ export const updateCustomerCouponHandler: RouteHandler = async (
   request,
   reply,
 ) => {
-  const userId = requireUserId(request, reply);
-  if (!userId) {
+  const scope = requireScope(request, reply);
+  if (!scope) {
     return reply;
   }
 
@@ -525,7 +543,7 @@ export const updateCustomerCouponHandler: RouteHandler = async (
   const { id } = request.params as { id: string };
   const { couponId } = request.params as { couponId: string };
 
-  const coupon = await updateCoupon(userId, id, couponId, parsed.data);
+  const coupon = await updateCoupon(scope, id, couponId, parsed.data);
 
   return coupon ? reply.send(coupon) : notFound(reply, "coupon");
 };
@@ -534,19 +552,19 @@ export const deleteCustomerCouponHandler: RouteHandler = async (
   request,
   reply,
 ) => {
-  const userId = requireUserId(request, reply);
-  if (!userId) {
+  const scope = requireScope(request, reply);
+  if (!scope) {
     return reply;
   }
 
   const { id } = request.params as { id: string };
   const { couponId } = request.params as { couponId: string };
 
-  const removed = await deleteCoupon(userId, id, couponId);
+  const removed = await deleteCoupon(scope, id, couponId);
 
   if (removed) {
     appLogger.info("Customer coupon removed", {
-      userId,
+      scope,
       customerId: id,
       couponId,
     });
@@ -557,8 +575,8 @@ export const deleteCustomerCouponHandler: RouteHandler = async (
 };
 
 export const resolveCustomerHandler: RouteHandler = async (request, reply) => {
-  const ownerId = requireApiKeyOwner(request, reply);
-  if (!ownerId) {
+  const scope = requireApiKeyScope(request, reply);
+  if (!scope) {
     return reply;
   }
 
@@ -568,11 +586,7 @@ export const resolveCustomerHandler: RouteHandler = async (request, reply) => {
   }
 
   const { payerAddress, network, amount, couponCode } = parsed.data;
-  const resolved = await resolveCustomerForPayer(
-    ownerId,
-    network,
-    payerAddress,
-  );
+  const resolved = await resolveCustomerForPayer(scope, network, payerAddress);
 
   if (!resolved) {
     return reply.send({
@@ -593,12 +607,12 @@ export const resolveCustomerHandler: RouteHandler = async (request, reply) => {
   const { customer, identityBlocked } = resolved;
 
   const [quotaRemaining, credit, coupon, spent] = await Promise.all([
-    quotaRemainingFor(ownerId, customer),
-    creditBalance(ownerId, customer.id),
+    quotaRemainingFor(scope, customer),
+    creditBalance(scope, customer.id),
     couponCode
-      ? findCouponByCode(ownerId, customer.id, couponCode)
+      ? findCouponByCode(scope, customer.id, couponCode)
       : Promise.resolve(null),
-    spendLimitUsageFor(ownerId, customer),
+    spendLimitUsageFor(scope, customer),
   ]);
 
   const result = priceFor({
@@ -632,22 +646,22 @@ export const resolveCustomerHandler: RouteHandler = async (request, reply) => {
 };
 
 export const customerOverviewHandler: RouteHandler = async (request, reply) => {
-  const userId = requireUserId(request, reply);
-  if (!userId) {
+  const scope = requireScope(request, reply);
+  if (!scope) {
     return reply;
   }
 
   const { id } = request.params as { id: string };
-  if (!(await ownsCustomer(userId, id))) {
+  if (!(await ownsCustomer(scope, id))) {
     return notFound(reply, "customer");
   }
 
-  return reply.send(await customerOverview(userId, id));
+  return reply.send(await customerOverview(scope, id));
 };
 
 export const customerActivityHandler: RouteHandler = async (request, reply) => {
-  const userId = requireUserId(request, reply);
-  if (!userId) {
+  const scope = requireScope(request, reply);
+  if (!scope) {
     return reply;
   }
 
@@ -663,26 +677,26 @@ export const customerActivityHandler: RouteHandler = async (request, reply) => {
   }
 
   const { id } = request.params as { id: string };
-  if (!(await ownsCustomer(userId, id))) {
+  if (!(await ownsCustomer(scope, id))) {
     return notFound(reply, "customer");
   }
 
-  return reply.send(await customerActivity(userId, id, parsed.data));
+  return reply.send(await customerActivity(scope, id, parsed.data));
 };
 
 export const customerBreakdownHandler: RouteHandler = async (
   request,
   reply,
 ) => {
-  const userId = requireUserId(request, reply);
-  if (!userId) {
+  const scope = requireScope(request, reply);
+  if (!scope) {
     return reply;
   }
 
   const { id } = request.params as { id: string };
-  if (!(await ownsCustomer(userId, id))) {
+  if (!(await ownsCustomer(scope, id))) {
     return notFound(reply, "customer");
   }
 
-  return reply.send({ items: await customerBreakdown(userId, id) });
+  return reply.send({ items: await customerBreakdown(scope, id) });
 };

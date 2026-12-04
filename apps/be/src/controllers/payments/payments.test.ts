@@ -133,6 +133,7 @@ const KEY_AUTH = { authorization: `Bearer ${API_KEY}` };
 
 const storedKey = (over: Record<string, unknown> = {}) => ({
   id: "key_1",
+  environment: "PRODUCTION",
   ownerId: OWNER_ID,
   listingId: null,
   agentId: null,
@@ -172,6 +173,7 @@ const storedPayment = (over: Record<string, unknown> = {}) => ({
 });
 
 const existingPayment = (over: Record<string, unknown> = {}) => ({
+  environment: "PRODUCTION",
   id: PAYMENT_ID,
   status: "SETTLED",
   settledAt: new Date("2026-09-21T00:00:00.000Z"),
@@ -239,6 +241,25 @@ describe("payment routes", () => {
   });
 
   describe("session-authenticated reads", () => {
+    it("reads sandbox payments only from sandbox wallets", async () => {
+      const instance = await app();
+
+      await instance.inject({
+        method: "GET",
+        url: "/me/payments",
+        headers: { ...AUTH, "x-environment": "sandbox" },
+      });
+
+      expect(wallet.findMany.mock.calls[0][0].where).toEqual({
+        ownerId: USER_ID,
+        environment: "SANDBOX",
+      });
+      expect(payment.findMany.mock.calls[0][0].where.environment).toBe(
+        "SANDBOX",
+      );
+      await instance.close();
+    });
+
     it("requires authentication", async () => {
       authenticateRequest.mockResolvedValue(signedOut());
       const instance = await app();
@@ -266,6 +287,7 @@ describe("payment routes", () => {
 
       expect(wallet.findMany.mock.calls[0][0].where).toEqual({
         ownerId: USER_ID,
+        environment: "PRODUCTION",
       });
       const where = payment.findMany.mock.calls[0][0].where;
       expect(where.OR).toEqual([
@@ -677,6 +699,101 @@ describe("payment routes", () => {
       await instance.close();
     });
 
+    describe("from a sandbox key", () => {
+      beforeEach(() => {
+        apiKey.findUnique.mockResolvedValue(
+          storedKey({ environment: "SANDBOX" }),
+        );
+      });
+
+      it("records the payment in sandbox against sandbox wallets", async () => {
+        const instance = await app();
+
+        const res = await instance.inject({
+          method: "POST",
+          url: "/v1/payments",
+          headers: KEY_AUTH,
+          payload: validReport(),
+        });
+
+        expect(res.statusCode).toBe(201);
+        expect(wallet.findFirst.mock.calls[0][0].where).toMatchObject({
+          ownerId: OWNER_ID,
+          environment: "SANDBOX",
+        });
+        expect(payment.create.mock.calls[0][0].data).toMatchObject({
+          ownerId: OWNER_ID,
+          environment: "SANDBOX",
+        });
+        await instance.close();
+      });
+
+      it("refuses a mainnet payment", async () => {
+        const instance = await app();
+
+        const res = await instance.inject({
+          method: "POST",
+          url: "/v1/payments",
+          headers: KEY_AUTH,
+          payload: validReport({ network: "BASE" }),
+        });
+
+        expect(res.statusCode).toBe(400);
+        expect(res.json().error).toBe("network_not_in_environment");
+        expect(payment.create).not.toHaveBeenCalled();
+        await instance.close();
+      });
+
+      it("cannot touch a reqId already reported in production", async () => {
+        payment.findUnique.mockResolvedValueOnce(
+          existingPayment({ status: "PENDING" }),
+        );
+        const instance = await app();
+
+        const res = await instance.inject({
+          method: "POST",
+          url: "/v1/payments",
+          headers: KEY_AUTH,
+          payload: validReport({ status: "SETTLED" }),
+        });
+
+        expect(res.statusCode).toBe(409);
+        expect(res.json().issues[0].path).toBe("environment");
+        expect(payment.updateMany).not.toHaveBeenCalled();
+        expect(payment.create).not.toHaveBeenCalled();
+        await instance.close();
+      });
+
+      it("refuses a header asking for production", async () => {
+        const instance = await app();
+
+        const res = await instance.inject({
+          method: "POST",
+          url: "/v1/payments",
+          headers: { ...KEY_AUTH, "x-environment": "production" },
+          payload: validReport(),
+        });
+
+        expect(res.statusCode).toBe(403);
+        expect(res.json().error).toBe("environment_mismatch");
+        await instance.close();
+      });
+
+      it("verifies the guarantee against the sandbox core", async () => {
+        const instance = await app();
+
+        await instance.inject({
+          method: "POST",
+          url: "/v1/payments",
+          headers: KEY_AUTH,
+          payload: validReport(),
+        });
+
+        expect(getCoreClient).toHaveBeenCalledWith("SANDBOX");
+        await instance.close();
+      });
+    });
+
     it("is idempotent on reqId: 201 the first time, 200 after", async () => {
       const instance = await app();
 
@@ -796,7 +913,10 @@ describe("payment routes", () => {
       });
 
       expect(res.statusCode).toBe(201);
-      expect(redeemPaymentBenefits).toHaveBeenCalledWith(OWNER_ID, PAYMENT_ID);
+      expect(redeemPaymentBenefits).toHaveBeenCalledWith(
+        { ownerId: OWNER_ID, environment: "PRODUCTION" },
+        PAYMENT_ID,
+      );
       expect(res.json()).not.toHaveProperty("couponCode");
 
       await instance.close();
@@ -1081,6 +1201,7 @@ describe("payment routes", () => {
       expect(res.json().issues[0].path).toBe("recipientAddress");
       expect(wallet.findFirst.mock.calls[0][0].where).toEqual({
         ownerId: OWNER_ID,
+        environment: "PRODUCTION",
         address: MY_ADDRESS,
         network: "BASE_SEPOLIA",
       });

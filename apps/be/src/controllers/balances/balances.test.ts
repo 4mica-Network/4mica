@@ -125,6 +125,7 @@ describe("balance routes", () => {
     expect(res.statusCode).toBe(200);
     expect(wallet.findMany.mock.calls[0][0].where).toEqual({
       ownerId: USER_ID,
+      environment: "PRODUCTION",
       network: "BASE_SEPOLIA",
       status: "ACTIVE",
     });

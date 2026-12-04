@@ -1,7 +1,12 @@
-import { findPaymentAsset, PAYMENT_NETWORKS } from "@4mica/rules";
+import type { Environment } from "@4mica/db";
+import {
+  environmentAllowsNetwork,
+  findPaymentAsset,
+  PAYMENT_NETWORKS,
+} from "@4mica/rules";
 import { GuaranteeReceipt } from "@4mica/sdk";
 import { toDisplayAmount } from "@4mica/sdk/app";
-import { requireApiKeyOwner } from "@auth/api-key";
+import { requireApiKeyScope } from "@auth/api-key";
 import { redeemPaymentBenefits } from "@controllers/customers/repository";
 import { MAX_OFFSET } from "@controllers/schema-primitives";
 import {
@@ -9,7 +14,8 @@ import {
   invalidBody,
   notFound,
   parseBody,
-  requireUserId,
+  requireScope,
+  sandboxNetworkOnly,
 } from "@controllers/shared";
 import { appLogger } from "@logger/index";
 import { getCoreClient } from "@services/core";
@@ -32,8 +38,8 @@ import {
 } from "./schema";
 
 export const listPaymentsHandler: RouteHandler = async (request, reply) => {
-  const userId = requireUserId(request, reply);
-  if (!userId) {
+  const scope = requireScope(request, reply);
+  if (!scope) {
     return reply;
   }
 
@@ -48,21 +54,21 @@ export const listPaymentsHandler: RouteHandler = async (request, reply) => {
     ]);
   }
 
-  return reply.send(await listPayments(userId, parsed.data));
+  return reply.send(await listPayments(scope, parsed.data));
 };
 
 export const paymentSummaryHandler: RouteHandler = async (request, reply) => {
-  const userId = requireUserId(request, reply);
-  if (!userId) {
+  const scope = requireScope(request, reply);
+  if (!scope) {
     return reply;
   }
 
-  return reply.send(await paymentSummary(userId));
+  return reply.send(await paymentSummary(scope));
 };
 
 export const paymentStatsHandler: RouteHandler = async (request, reply) => {
-  const userId = requireUserId(request, reply);
-  if (!userId) {
+  const scope = requireScope(request, reply);
+  if (!scope) {
     return reply;
   }
 
@@ -71,28 +77,29 @@ export const paymentStatsHandler: RouteHandler = async (request, reply) => {
     return invalidBody(reply, parsed.issues);
   }
 
-  return reply.send(await paymentStats(userId, parsed.data.months));
+  return reply.send(await paymentStats(scope, parsed.data.months));
 };
 
 export const getPaymentHandler: RouteHandler = async (request, reply) => {
-  const userId = requireUserId(request, reply);
-  if (!userId) {
+  const scope = requireScope(request, reply);
+  if (!scope) {
     return reply;
   }
 
   const { id } = request.params as { id: string };
-  const payment = await getPayment(userId, id);
+  const payment = await getPayment(scope, id);
 
   return payment ? reply.send(payment) : notFound(reply, "payment");
 };
 
 const checkGuarantee = async (
+  environment: Environment,
   data: ReportPaymentInput,
 ): Promise<
   | { kind: "ok"; amount?: string; decimals?: number }
   | { kind: "missing" | "mismatch"; path: keyof ReportPaymentInput }
 > => {
-  const core = await getCoreClient();
+  const core = await getCoreClient(environment);
   if (!core) {
     return { kind: "ok" };
   }
@@ -158,10 +165,11 @@ const failedReportAmount = (
 };
 
 export const reportPaymentHandler: RouteHandler = async (request, reply) => {
-  const ownerId = requireApiKeyOwner(request, reply);
-  if (!ownerId) {
+  const scope = requireApiKeyScope(request, reply);
+  if (!scope) {
     return reply;
   }
+  const { ownerId } = scope;
 
   const parsed = parseBody(ReportPaymentSchema, request.body);
   if (!parsed.success) {
@@ -180,6 +188,10 @@ export const reportPaymentHandler: RouteHandler = async (request, reply) => {
     });
   }
 
+  if (!environmentAllowsNetwork(scope.environment, data.network)) {
+    return sandboxNetworkOnly(reply);
+  }
+
   if (data.status === "FAILED" && !data.failureReason) {
     return invalidBody(reply, [
       { path: "failureReason", message: "is required when status is FAILED" },
@@ -187,7 +199,7 @@ export const reportPaymentHandler: RouteHandler = async (request, reply) => {
   }
 
   if (
-    !(await ownsRecipientWallet(ownerId, data.recipientAddress, data.network))
+    !(await ownsRecipientWallet(scope, data.recipientAddress, data.network))
   ) {
     return invalidBody(reply, [
       {
@@ -206,7 +218,7 @@ export const reportPaymentHandler: RouteHandler = async (request, reply) => {
   } else {
     let check: Awaited<ReturnType<typeof checkGuarantee>>;
     try {
-      check = await checkGuarantee(data);
+      check = await checkGuarantee(scope.environment, data);
     } catch (error) {
       appLogger.error("Could not reach 4mica core", { error });
       return coreUnavailable(reply);
@@ -244,7 +256,7 @@ export const reportPaymentHandler: RouteHandler = async (request, reply) => {
     }
   }
 
-  const targets = await resolveReportTargets(ownerId, data);
+  const targets = await resolveReportTargets(scope, data);
 
   if (data.listingSlug && !targets.listingId) {
     return invalidBody(reply, [
@@ -275,7 +287,7 @@ export const reportPaymentHandler: RouteHandler = async (request, reply) => {
     targets.agentId = key.agentId;
   }
 
-  const outcome = await reportPayment(ownerId, data, targets, {
+  const outcome = await reportPayment(scope, data, targets, {
     decimals,
     verified,
   });
@@ -304,7 +316,7 @@ export const reportPaymentHandler: RouteHandler = async (request, reply) => {
 
   if (redeemable) {
     try {
-      const redemption = await redeemPaymentBenefits(ownerId, row.id);
+      const redemption = await redeemPaymentBenefits(scope, row.id);
       if (redemption) {
         appLogger.info("Payment benefits redeemed", { ownerId, ...redemption });
       }

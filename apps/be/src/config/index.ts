@@ -82,6 +82,23 @@ const EnvSchema = v.object({
       ),
     ),
   ]),
+  SANDBOX_CORE_URL: v.union([
+    v.literal(""),
+    v.pipe(
+      v.string(),
+      v.startsWith("http", "SANDBOX_CORE_URL must be an http(s) URL"),
+    ),
+  ]),
+  SANDBOX_CORE_SIGNER_KEY: v.union([
+    v.literal(""),
+    v.pipe(
+      v.string(),
+      v.regex(
+        /^0x[0-9a-fA-F]{64}$/,
+        "SANDBOX_CORE_SIGNER_KEY must be a 0x-prefixed 32-byte hex private key",
+      ),
+    ),
+  ]),
   ONBOARDING_TICK_MS: numeric("ONBOARDING_TICK_MS", 10_000, 3_600_000),
   ONBOARDING_BATCH_SIZE: numeric("ONBOARDING_BATCH_SIZE", 1, 500),
   ONBOARDING_STEP_GAP_MS: numeric(
@@ -130,6 +147,8 @@ export const parseEnv = (source: NodeJS.ProcessEnv): Env => {
     REVALIDATE_SECRET: source.REVALIDATE_SECRET ?? "",
     CORE_URL: source.CORE_URL ?? "",
     CORE_SIGNER_KEY: source.CORE_SIGNER_KEY ?? "",
+    SANDBOX_CORE_URL: source.SANDBOX_CORE_URL ?? "",
+    SANDBOX_CORE_SIGNER_KEY: source.SANDBOX_CORE_SIGNER_KEY ?? "",
     ONBOARDING_TICK_MS: source.ONBOARDING_TICK_MS ?? "300000",
     ONBOARDING_BATCH_SIZE: source.ONBOARDING_BATCH_SIZE ?? "25",
     ONBOARDING_STEP_GAP_MS: source.ONBOARDING_STEP_GAP_MS ?? "259200000",
@@ -275,6 +294,12 @@ export const config = {
   core: {
     url: env.CORE_URL || undefined,
     signerKey: (env.CORE_SIGNER_KEY || undefined) as `0x${string}` | undefined,
+  },
+  sandboxCore: {
+    url: env.SANDBOX_CORE_URL || undefined,
+    signerKey: (env.SANDBOX_CORE_SIGNER_KEY || undefined) as
+      | `0x${string}`
+      | undefined,
   },
   onboarding: {
     valkeyUrl: env.VALKEY_URL || undefined,

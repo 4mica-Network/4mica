@@ -1,4 +1,5 @@
 import type { Environment } from "@4mica/db";
+import type { OwnerScope } from "@controllers/shared";
 import { appLogger } from "@logger/index";
 import { hashSecret } from "@utils/secrets";
 import type { FastifyReply, FastifyRequest } from "fastify";
@@ -121,16 +122,19 @@ export const authenticateApiKey = async (
   void touchApiKey(record.id).catch(() => {});
 };
 
-export const requireApiKeyOwner = (
+export const requireApiKeyScope = (
   request: FastifyRequest,
   reply: FastifyReply,
-): string | null => {
+): OwnerScope | null => {
   if (!request.apiKey) {
     unauthorized(reply);
     return null;
   }
 
-  return request.apiKey.ownerId;
+  return {
+    ownerId: request.apiKey.ownerId,
+    environment: request.apiKey.environment,
+  };
 };
 
 export const requireResourceKey = (
