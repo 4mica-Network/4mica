@@ -8,6 +8,7 @@ const { dispatch, state } = vi.hoisted(() => ({
     issues: {} as Record<string, string>,
     pending: {} as Record<string, boolean>,
     items: [] as unknown[],
+    environment: "production" as "sandbox" | "production",
   },
 }));
 
@@ -21,6 +22,7 @@ vi.mock("@stores/hooks", () => ({
         pending: state.pending,
         items: state.items,
       },
+      environment: { environment: state.environment },
     }),
 }));
 
@@ -67,6 +69,7 @@ describe("CreateWalletModal", () => {
     state.issues = {};
     state.pending = {};
     state.items = [];
+    state.environment = "production";
     currentAccount.mockResolvedValue(null);
     currentChainId.mockResolvedValue(84532);
     connectWallet.mockReset();
@@ -182,6 +185,21 @@ describe("CreateWalletModal", () => {
         expect.objectContaining({ chainId: 8453 }),
       );
     });
+  });
+
+  it("offers only test networks in sandbox", async () => {
+    state.environment = "sandbox";
+    currentAccount.mockResolvedValue(
+      "0x7A9f3C4B2e8d5a1f6C0b4e9d2a8C3F5B7e1d6A04",
+    );
+
+    render(<CreateWalletModal isOpen onClose={() => {}} />);
+    await screen.findByTestId("create-wallet-address");
+
+    expect(screen.queryByTestId("create-wallet-network-BASE")).toBeNull();
+    expect(
+      screen.getByTestId("create-wallet-network-BASE_SEPOLIA"),
+    ).toBeInTheDocument();
   });
 
   it("blocks Continue only for the address+network pair already added", async () => {

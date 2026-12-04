@@ -1,5 +1,7 @@
 import { PAYMENT_NETWORKS, shortenAddress } from "@4mica/rules";
 import { Tag } from "@4mica/ui";
+import { selectIsSandbox } from "@stores/environment/selector";
+import { useAppSelector } from "@stores/hooks";
 import type { Wallet } from "@stores/wallet/type";
 import { useWatch } from "react-hook-form";
 import { useTranslation } from "react-i18next";
@@ -10,7 +12,7 @@ import {
   FormTextInput,
 } from "@/components/form";
 import { PriceField } from "@/components/PriceField";
-import { NETWORK_OPTIONS } from "@/lib/networks";
+import { networkOptionsFor } from "@/lib/networks";
 import { STATUS_OPTIONS, VISIBILITY_OPTIONS } from "./constants";
 import {
   type AgentValues,
@@ -40,6 +42,7 @@ export function AgentFormFields({
   networkLocked = false,
 }: AgentFormFieldsProps) {
   const { t } = useTranslation();
+  const sandbox = useAppSelector(selectIsSandbox);
   const show = (index: number) => step === undefined || step === index;
   const [walletId, payerWalletId, network] = useWatch<
     AgentValues,
@@ -105,7 +108,7 @@ export function AgentFormFields({
           >
             <FormSelect
               name="network"
-              options={NETWORK_OPTIONS}
+              options={networkOptionsFor(sandbox)}
               disabled={networkLocked}
             />
           </FieldRow>
@@ -230,18 +233,20 @@ export function AgentFormFields({
             />
           </FieldRow>
 
-          <FieldRow
-            title={t("agent.fields.visibility.title")}
-            htmlFor={`${idPrefix}-visibility`}
-          >
-            <FormSelect
-              name="visibility"
-              options={VISIBILITY_OPTIONS.map((option) => ({
-                value: option.value,
-                title: t(option.labelKey),
-              }))}
-            />
-          </FieldRow>
+          {!sandbox && (
+            <FieldRow
+              title={t("agent.fields.visibility.title")}
+              htmlFor={`${idPrefix}-visibility`}
+            >
+              <FormSelect
+                name="visibility"
+                options={VISIBILITY_OPTIONS.map((option) => ({
+                  value: option.value,
+                  title: t(option.labelKey),
+                }))}
+              />
+            </FieldRow>
+          )}
         </>
       )}
     </div>

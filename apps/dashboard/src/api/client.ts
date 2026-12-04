@@ -1,6 +1,7 @@
 import { HttpClient, type HttpRequestConfig } from "@4mica/http";
 import { CANCEL } from "redux-saga";
 import { LOCAL_API_URL, requireTrustedApiUrl } from "./apiUrl";
+import { ENVIRONMENT_HEADER, requestEnvironment } from "./environment";
 
 export { setAuthTokenProvider, setUnauthorizedHandler } from "@4mica/http";
 
@@ -37,7 +38,14 @@ class SagaAwareHttpClient extends HttpClient {
     }
 
     return withCancel(
-      super.request<TResponse, TData>({ ...config, signal: controller.signal }),
+      super.request<TResponse, TData>({
+        ...config,
+        headers: {
+          ...config.headers,
+          [ENVIRONMENT_HEADER]: requestEnvironment(),
+        },
+        signal: controller.signal,
+      }),
       () => controller.abort(),
     );
   }

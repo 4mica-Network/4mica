@@ -8,6 +8,7 @@ import {
   toggleApiListingSelected,
 } from "@stores/apiListing";
 import type { ApiListing } from "@stores/apiListing/type";
+import { selectIsSandbox } from "@stores/environment/selector";
 import { useAppDispatch, useAppSelector } from "@stores/hooks";
 import { EyeOff, Globe, Pencil, Trash2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
@@ -24,6 +25,7 @@ export function ApiListingRow({
   onDelete: (listing: ApiListing) => void;
 }) {
   const { t } = useTranslation();
+  const sandbox = useAppSelector(selectIsSandbox);
   const dispatch = useAppDispatch();
 
   const isPending = useAppSelector(
@@ -115,7 +117,7 @@ export function ApiListingRow({
             {t("apiListing.row.edit")}
           </RowActionsMenu.RouteItem>
 
-          {listing.visibility === "PUBLIC" ? (
+          {sandbox ? null : listing.visibility === "PUBLIC" ? (
             <RowActionsMenu.Item
               icon={EyeOff}
               onSelect={() =>

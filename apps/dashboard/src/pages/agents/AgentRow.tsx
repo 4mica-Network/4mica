@@ -8,6 +8,7 @@ import {
   toggleAgentSelected,
 } from "@stores/agent";
 import type { Agent } from "@stores/agent/type";
+import { selectIsSandbox } from "@stores/environment/selector";
 import { useAppDispatch, useAppSelector } from "@stores/hooks";
 import { EyeOff, Globe, Pencil, Trash2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
@@ -29,6 +30,7 @@ export function AgentRow({
   onDelete: (agent: Agent) => void;
 }) {
   const { t } = useTranslation();
+  const sandbox = useAppSelector(selectIsSandbox);
   const dispatch = useAppDispatch();
 
   const isPending = useAppSelector(
@@ -117,7 +119,7 @@ export function AgentRow({
             {t("agent.row.edit")}
           </RowActionsMenu.RouteItem>
 
-          {agent.visibility === "PUBLIC" ? (
+          {sandbox ? null : agent.visibility === "PUBLIC" ? (
             <RowActionsMenu.Item
               icon={EyeOff}
               onSelect={() =>
