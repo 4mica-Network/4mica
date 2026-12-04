@@ -349,9 +349,6 @@ SAMPLE = {
     "uint8": (4, 4),
 }
 
-# Every custom error core declares in Treasury.sol and ClearingHouse.sol that a
-# user-facing call (deposit, withdrawal, settlement, and their signed variants)
-# can raise. Operator- and admin-only ones are left out on purpose.
 USER_FACING_CORE_ERRORS = {
     "AlreadyClaimed",
     "AlreadyPaid",

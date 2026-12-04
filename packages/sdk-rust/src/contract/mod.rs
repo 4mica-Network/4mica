@@ -57,8 +57,6 @@ sol! {
         error StringTooLong(string str);
 
         function withdrawalGracePeriod() external view returns (uint256);
-        /// `user`'s pending request for `asset`. `gracePeriod` is the one in force when it was
-        /// made; finalizing waits that long, whatever `withdrawalGracePeriod()` says now.
         function withdrawalRequests(address user, address asset) external view returns (
             uint256 timestamp,
             uint256 amount,

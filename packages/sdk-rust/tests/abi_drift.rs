@@ -1,10 +1,3 @@
-//! The hand-written `sol!` bindings against the contract ABIs vendored from 4mica-core in
-//! `contracts/abi` (refreshed by `scripts/refresh-abis.sh`); skipped when they are absent, as in
-//! a crate built from crates.io.
-//!
-//! Errors must match exactly, so every revert a contract can raise decodes by name. Functions and
-//! events need only exist in the contract: the SDK declares just the ones it uses.
-
 use std::collections::BTreeSet;
 
 use alloy::json_abi::JsonAbi;

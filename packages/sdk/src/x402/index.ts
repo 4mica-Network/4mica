@@ -51,13 +51,7 @@ export interface FlowSigner {
   signPayment(payload: PaymentRequestPayload): Promise<PaymentRequest>;
 }
 
-/** Options for {@link X402Flow.signPayment} and {@link X402Flow.signPaymentV2}. */
 export interface X402SignOptions {
-  /**
-   * The request id of a refused payment, when signing again for the same
-   * request: core issues one guarantee per request id, so the seller can
-   * redeem at most one of the two.
-   */
   reqId?: bigint;
 }
 

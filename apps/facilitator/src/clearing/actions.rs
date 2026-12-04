@@ -5,9 +5,8 @@
 //! whole security argument for the endpoints: a caller cannot aim the relayer's key at another
 //! contract, nor settle an amount the committed leaf does not fix.
 //!
-//! Every read is authenticated, so this carries the same [`AuthSession`] the guarantee issuer
-//! uses. Core serves a claim action to any signed-in wallet, but another participant's debit
-//! action and positions only to the `facilitator` role.
+//! Reading another participant's terms needs the facilitator role on core, which is why this
+//! carries the same [`AuthSession`] the guarantee issuer uses.
 
 use std::str::FromStr;
 use std::sync::Arc;
@@ -162,7 +161,6 @@ impl ClearingActions {
     }
 }
 
-/// Why core gave no answer: `status` is what it answered with, if it answered.
 struct CoreFailure {
     status: Option<StatusCode>,
     message: String,
@@ -412,8 +410,6 @@ mod tests {
         assert_eq!(err.code(), ErrorCode::InvalidPayload);
     }
 
-    /// Clearing actions share the issuer's session, so a token core stopped accepting must not
-    /// leave every claim failing until it expires.
     #[tokio::test]
     async fn a_token_core_no_longer_accepts_is_replaced_and_the_request_sent_again() {
         let core = crate::fake_core::FakeCore::start().await;

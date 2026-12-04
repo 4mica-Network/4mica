@@ -99,9 +99,6 @@ async def test_says_when_an_early_finalize_will_be_possible():
 
 
 async def test_readiness_follows_the_grace_period_each_request_was_made_under():
-    # The Treasury snapshots the grace period per request (Treasury.sol
-    # WithdrawalRequest.gracePeriod); a later change to the global period
-    # moves neither request.
     now = int(time.time())
     client = FakeClient(
         positions=[

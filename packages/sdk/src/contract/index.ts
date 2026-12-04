@@ -100,8 +100,6 @@ function describeReason(reason: string): string {
  * {@link UnknownRevertError}; anything without revert data stays a plain
  * {@link ContractError} carrying the extracted message.
  */
-// A ClearingHouse call can revert inside the Treasury it calls, and the
-// Treasury's error bubbles up unchanged, so a revert is decoded against both.
 const revertAbi = [...treasuryAbi, ...clearingHouseAbi].filter(
   (item) => item.type === "error",
 );
@@ -614,12 +612,6 @@ export class ContractGateway {
     );
   }
 
-  /**
-   * The signer's outstanding withdrawal request for `asset` (the zero
-   * address for the native asset), as the Treasury stores it: `timestamp`
-   * is 0 when there is none, and `gracePeriod` is the one in effect when it
-   * was made, which is what finalizing it waits out.
-   */
   async withdrawalRequest(
     asset: string,
   ): Promise<{ timestamp: bigint; amount: bigint; gracePeriod: bigint }> {
@@ -635,7 +627,7 @@ export class ContractGateway {
     return { timestamp, amount, gracePeriod };
   }
 
-  /** Seconds; what a new withdrawal request waits out. */
+  /** Seconds. */
   async withdrawalGracePeriod(): Promise<bigint> {
     return this.view(
       () => this.contract.read.withdrawalGracePeriod(),

@@ -98,9 +98,6 @@ def _lost_broadcast(exc: BaseException) -> bool:
     return False
 
 
-# Core's custom errors (Treasury.sol, ClearingHouse.sol) that a user-facing call
-# can raise, each typed as ``<Name>Error``. The rest, raised only by operator or
-# admin calls, still decode to a ContractError carrying the name and arguments.
 _TYPED_REVERTS = (
     "AlreadyClaimed",
     "AlreadyPaid",
@@ -580,13 +577,10 @@ class ContractGateway:
             raise self._decode_contract_error(exc) from exc
 
     async def withdrawal_grace_period(self) -> int:
-        """In seconds. Applies to requests made from now on; a pending request
-        keeps the one it was made under, see :meth:`withdrawal_request`."""
+        """In seconds."""
         return int(await self._view(self.contract.functions.withdrawalGracePeriod()))
 
     async def withdrawal_request(self, user: str, asset: str) -> dict[str, int]:
-        """The stored request, with the grace period snapshotted when it was
-        made. A ``timestamp`` of 0 means none is pending."""
         timestamp, amount, grace_period = await self._view(
             self.contract.functions.withdrawalRequests(
                 normalize_address(user), normalize_address(asset)

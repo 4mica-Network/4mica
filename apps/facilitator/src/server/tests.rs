@@ -870,8 +870,6 @@ async fn verify_accepts_a_validation_matching_on_every_optional_field() {
     assert!(response.is_valid, "reason: {:?}", response.invalid_reason);
 }
 
-/// Core refuses a validation deadline that has passed, so `/verify` must not vouch for one and
-/// `/settle` must not send one to core.
 #[tokio::test]
 async fn a_validation_deadline_that_has_passed_is_refused_before_core() {
     let validation =
@@ -1863,7 +1861,6 @@ async fn claim_rejects_a_cycle_id_that_could_escape_its_url() {
     assert_eq!(payload["errorReason"], "invalid_payload");
 }
 
-/// Core looks a cycle up by its text id only, so the on-chain hash is refused before any core call.
 #[tokio::test]
 async fn claim_and_pay_refuse_the_on_chain_cycle_hash() {
     let state = test_state(

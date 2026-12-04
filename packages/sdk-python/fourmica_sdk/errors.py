@@ -223,10 +223,6 @@ class TimestampNotPastCutoffError(CoreRefusalError):
 
 
 class ContractError(FourMicaError):
-    """An on-chain call failed. When it reverted with a custom error the SDK's
-    ABIs declare, ``error_name`` is that error and ``error_args`` its decoded
-    arguments, keyed by the parameter names the contract declares."""
-
     def __init__(
         self,
         message: str = "",
@@ -240,9 +236,6 @@ class ContractError(FourMicaError):
 
 
 class UnknownRevertError(ContractError):
-    """A custom error in none of the SDK's ABIs, such as one raised by a
-    strategy or token the Treasury called."""
-
     def __init__(self, selector: str, data: str | None = None) -> None:
         super().__init__(f"unknown revert (selector 0x{selector})")
         self.selector = selector
@@ -257,17 +250,12 @@ class RevertedOnChainError(ContractError):
         self.tx_hash = tx_hash
 
 
-# Reverts named after the Treasury and ClearingHouse custom errors a user-facing
-# call (deposit, withdrawal, settlement, and their signed variants) can raise.
-# Their arguments are in ``error_args``.
-
-
 class AmountZeroError(ContractError):
     pass
 
 
 class InsufficientAvailableError(ContractError):
-    """More than the collateral not already locked or requested."""
+    pass
 
 
 class NoWithdrawalRequestedError(ContractError):
@@ -275,7 +263,7 @@ class NoWithdrawalRequestedError(ContractError):
 
 
 class GracePeriodNotElapsedError(ContractError):
-    """The request's own grace period, fixed when it was made, has not passed."""
+    pass
 
 
 class TransferFailedError(ContractError):
@@ -306,7 +294,7 @@ class StablecoinDepositsDisabledError(ContractError):
 
 
 class PausedError(ContractError):
-    """OpenZeppelin's ``EnforcedPause``."""
+    pass
 
 
 class ValueMismatchError(ContractError):
@@ -318,7 +306,7 @@ class ZeroCollateralCreditError(ContractError):
 
 
 class InvalidSignatureError(ContractError):
-    """A signed authorization was not signed by the user it names."""
+    pass
 
 
 class UserShareUnderflowError(ContractError):
@@ -326,15 +314,15 @@ class UserShareUnderflowError(ContractError):
 
 
 class EscrowUnderflowError(ContractError):
-    """The ClearingHouse's Treasury escrow holds less than the payout."""
+    pass
 
 
 class ReconciliationLossError(ContractError):
-    """The pool holds fewer assets than the Treasury tracks."""
+    pass
 
 
 class EthReconciliationLossError(ContractError):
-    """The Treasury holds less ETH than it tracks."""
+    pass
 
 
 class AuthorizationExpiredError(ContractError):
@@ -346,7 +334,7 @@ class AuthorizationNotYetValidError(ContractError):
 
 
 class AuthorizationAlreadyUsedError(ContractError):
-    """The authorization's nonce was already spent."""
+    pass
 
 
 class CycleNotFoundError(ContractError):
@@ -354,12 +342,11 @@ class CycleNotFoundError(ContractError):
 
 
 class InvalidCycleStatusError(ContractError):
-    """``status`` is the ClearingHouse ``CycleStatus`` ordinal: 0 Committed,
-    1 PaymentWindowOpen, 2 Finalized, 3 Defaulted, 4 Shortfall."""
+    pass
 
 
 class InvalidProofError(ContractError):
-    """The amount and proof do not match the cycle's committed Merkle root."""
+    pass
 
 
 class ExactPaymentRequiredError(ContractError):
@@ -403,11 +390,11 @@ class ClaimedCreditExceedsCommittedError(ContractError):
 
 
 class NativeAssetUnsupportedError(ContractError):
-    """A signed payment cannot pull native ETH; pay the cycle directly."""
+    pass
 
 
 class AuthorizationCycleMismatchError(ContractError):
-    """The authorization's nonce must be the cycle id it pays."""
+    pass
 
 
 class Erc20AllowanceRequiredError(FourMicaError):

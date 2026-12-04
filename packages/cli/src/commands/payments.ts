@@ -47,7 +47,6 @@ export default class Payments extends NetworkCommand {
   async run() {
     const { flags } = await this.parse(Payments);
     const settings = await this.settings(flags);
-    // Checked before connecting: with no --cycle, the asset picks the cycle.
     const wanted: { cycleId: string } | { asset: string } = flags.cycle
       ? { cycleId: flags.cycle }
       : { asset: requireAsset(settings.asset?.value) };

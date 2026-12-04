@@ -87,8 +87,6 @@ async def finalize_withdrawal(session: NetworkSession, asset: str) -> WithdrawRe
 
 
 async def pending_withdrawals(session: NetworkSession) -> list[PendingWithdrawal]:
-    """Each request is ready by the grace period it was made under, which the
-    Treasury snapshots per request; the current global period may differ."""
     account = session.client.account
     positions = [p for p in await account.assets() if p.withdrawal_request_amount != 0]
     requests = await asyncio.gather(

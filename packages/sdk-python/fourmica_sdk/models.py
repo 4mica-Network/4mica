@@ -895,12 +895,9 @@ class RecipientGuaranteeInfo:
     guarantee_id: str
     payer: str
     req_id: int
-    """Unique per payer within the cycle, not across payers."""
     amount: int
     timestamp: int
-    """Unix seconds."""
     status: str
-    """One of :data:`GUARANTEE_STATUSES`, or a newer one as core sent it."""
 
     @classmethod
     def from_rpc(cls, raw: dict[str, Any]) -> RecipientGuaranteeInfo:
@@ -913,13 +910,11 @@ class RecipientGuaranteeInfo:
 @dataclass
 class RecipientGuaranteesPage:
     cycle_id: str
-    """On-chain bytes32 cycle id."""
     cycle_id_text: str
     asset_address: str
     recipient: str
     guarantees: list[RecipientGuaranteeInfo]
     next_cursor: str | None = None
-    """Pass back as ``after`` for the next page. ``None`` on the last one."""
 
     @classmethod
     def from_rpc(cls, raw: dict[str, Any]) -> RecipientGuaranteesPage:
@@ -938,8 +933,6 @@ class RecipientGuaranteesPage:
 
 @dataclass
 class RecipientPaymentInfo:
-    """A row of the deprecated ``GET /core/recipients/{r}/payments`` list."""
-
     user_address: str
     recipient_address: str
     tx_hash: str

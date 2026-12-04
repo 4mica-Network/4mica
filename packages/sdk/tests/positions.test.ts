@@ -1,6 +1,6 @@
 /**
- * Core's listings for a wallet: the positions it can still settle, and the
- * guarantees it issued, or was paid with, in a cycle. The wire shapes are the ones
+ * Core's listings for a wallet: the positions it can still settle, and
+ * the guarantees it issued in a cycle. The wire shapes are the ones
  * `crates/rpc/src/core.rs` in 4mica-core serializes.
  */
 import { describe, expect, it } from "vitest";

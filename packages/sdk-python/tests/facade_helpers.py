@@ -122,8 +122,6 @@ class FakeClient:
         return self._positions
 
     async def _withdrawal_request(self, asset):
-        """The Treasury's stored request: its grace period is the one in
-        *grace_periods*, else :data:`GRACE`."""
         await self.ctx.gateway()
         for p in self._positions:
             if p.asset.lower() == asset.lower() and p.withdrawal_request_timestamp:

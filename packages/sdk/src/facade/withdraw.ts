@@ -90,8 +90,6 @@ export async function pendingWithdrawals(
     positions
       .filter((position) => position.withdrawalRequestAmount !== 0n)
       .map(async (position): Promise<PendingWithdrawal | undefined> => {
-        // The Treasury finalizes against the grace period stored with the
-        // request, not the current one, which may have changed since.
         const request = await gateway.withdrawalRequest(position.asset);
         if (request.timestamp === 0n) return undefined;
         // A delisted asset is still reported, in base units.

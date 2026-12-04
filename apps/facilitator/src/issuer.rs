@@ -32,9 +32,6 @@ pub struct IssueError {
     pub details: Option<Value>,
     /// True when core turned the request itself down, rather than failing to process it.
     pub refused: bool,
-    /// The payment's recipient, which core may name instead of the payer in `USER_SUSPENDED`.
-    /// `None` when it is also the payer: core checks the payer first, so a suspension then is the
-    /// payer's.
     pub recipient: Option<Address>,
 }
 
@@ -49,7 +46,6 @@ impl IssueError {
         }
     }
 
-    /// Core's answer to issuing `payment`.
     pub fn from_core(err: ApiClientError, payment: &PaymentRequestPayload) -> Self {
         match err {
             ApiClientError::Api {
@@ -94,8 +90,6 @@ impl IssueError {
         }
     }
 
-    /// Core checks the payer and then the recipient, and names whichever is suspended in
-    /// `details.user`.
     fn suspended(&self) -> ErrorCode {
         let named = self
             .details
@@ -124,11 +118,6 @@ fn distinct_recipient(payment: &PaymentRequestPayload) -> Option<Address> {
     (payer != Some(recipient)).then_some(recipient)
 }
 
-/// Whether core's 4xx turns the request down, as opposed to failing to process it. Not a 401,
-/// which rejects this facilitator's own credentials, nor a 429. Not an uncoded 409 either: that is
-/// core losing an optimistic-lock race with a concurrent write, which it answers with "please
-/// retry"; its coded 409s (`CYCLE_MISMATCH`, `CHECKPOINT_REQUIRED`, …) are refusals. A 403 is: core
-/// answers a suspended payer or recipient with it.
 fn refuses_the_request(status: StatusCode, code: Option<&str>) -> bool {
     status.is_client_error()
         && status != StatusCode::UNAUTHORIZED
@@ -267,8 +256,6 @@ mod tests {
         assert!(!outage.refused);
     }
 
-    /// Core's uncoded 409 is an optimistic-lock conflict ("request failed, please retry"): the
-    /// payment is fine and the same request can go through on another attempt.
     #[test]
     fn a_lost_race_inside_core_is_retryable() {
         let err = from_core(
@@ -281,7 +268,6 @@ mod tests {
         assert_eq!(err.code(), ErrorCode::UnexpectedSettleError);
     }
 
-    /// Core checks the payer first and the recipient second, naming the suspended one.
     #[test]
     fn a_suspension_is_reported_against_whoever_core_names() {
         let suspended = |user: &str| {
@@ -298,7 +284,6 @@ mod tests {
         assert!(suspended(RECIPIENT).refused);
     }
 
-    /// Paying oneself, the address core names is the payer it checked first.
     #[test]
     fn a_suspended_self_payment_is_the_payers() {
         let mut payment = payment();
@@ -316,8 +301,6 @@ mod tests {
         assert_eq!(err.code(), ErrorCode::PayerSuspended);
     }
 
-    /// After core rotates the key it signs access tokens with, the cached token is refused; the
-    /// issuer replaces it once and issues, rather than failing every settle until it expires.
     #[tokio::test]
     async fn a_token_core_no_longer_accepts_is_replaced_and_the_request_sent_again() {
         let core = FakeCore::start().await;
@@ -333,7 +316,6 @@ mod tests {
         assert_eq!(core.refreshes(), 1);
     }
 
-    /// A replaced token core refuses too is not this payment's fault, and is not retried again.
     #[tokio::test]
     async fn a_second_rejection_is_reported_as_an_outage() {
         let core = FakeCore::start().await;
@@ -345,5 +327,19 @@ mod tests {
         assert!(!err.refused);
         assert_eq!(err.code(), ErrorCode::UnexpectedSettleError);
         assert_eq!(core.rejected(), 2);
+    }
+
+    #[tokio::test]
+    async fn a_token_rejected_twice_is_not_sent_again() {
+        let core = FakeCore::start().await;
+        core.reject_every_token();
+        let issuer = LiveGuaranteeIssuer::try_new(core.url.clone(), Some(core.session())).unwrap();
+        issuer.issue(payment()).await.expect_err("rejected");
+
+        core.rotate_signing_key();
+        issuer.issue(payment()).await.expect("guarantee");
+
+        assert_eq!(core.rejected(), 2);
+        assert_eq!(core.refreshes(), 2);
     }
 }

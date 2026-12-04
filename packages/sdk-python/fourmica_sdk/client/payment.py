@@ -165,8 +165,6 @@ class PaymentClient:
         limit: int | None = None,
         after: str | None = None,
     ) -> RecipientGuaranteesPage:
-        """Guarantees issued to the signer as a recipient. *cycle_id* is the
-        on-chain bytes32 id. Pass a page's ``next_cursor`` back as *after*."""
         return await self._ctx.rpc.list_recipient_guarantees(
             self._ctx.signer_address, cycle_id, limit=limit, after=after
         )

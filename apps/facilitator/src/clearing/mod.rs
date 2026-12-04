@@ -572,12 +572,8 @@ pub fn parse_pay_cycle_id(value: &str) -> Result<&str, PayError> {
     parse_cycle_id(value).map_err(|err| PayError::InvalidRequest(err.to_string()))
 }
 
-/// The cycle's text id, which is the only form core looks a cycle up by: the asset's lowercase
-/// `0x` address and the period's start in unix seconds, as core's `cycle_id_for` writes it
-/// (`0x833589fcd6edb6e08f4c7c32d4f71b54bda02913:1800000000`). Core answers with it as
-/// `cycle_id_text`. The 0x-prefixed on-chain hash of that id names no cycle in core, so it is
-/// refused here rather than sent off to come back as a 404. Checking the exact shape also keeps
-/// anything that could restructure the URL the id is spliced into out of it.
+/// The cycle id is core's identifier, not ours, so it stays a string — but it travels in a URL
+/// path, so anything that could restructure that URL is rejected rather than encoded.
 pub fn parse_cycle_id(value: &str) -> Result<&str, ClaimError> {
     let cycle_id = value.trim();
     if cycle_id.is_empty() {
@@ -605,10 +601,9 @@ fn is_cycle_text_id(value: &str) -> bool {
         && asset[2..]
             .bytes()
             .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b));
-    // Round-tripped so a sign, leading zeros or whitespace, none of which core writes, fail too.
     let unix_seconds = period_start
-        .parse::<u64>()
-        .is_ok_and(|secs| secs.to_string() == period_start);
+        .parse::<i64>()
+        .is_ok_and(|secs| secs >= 0 && secs.to_string() == period_start);
     lowercase_address && unix_seconds
 }
 
@@ -670,9 +665,10 @@ mod tests {
         );
         let native = format!("{:#x}:0", Address::ZERO);
         assert_eq!(parse_cycle_id(&native).unwrap(), native);
+        let latest = format!("{:#x}:{}", Address::ZERO, i64::MAX);
+        assert_eq!(parse_cycle_id(&latest).unwrap(), latest);
     }
 
-    /// Core keys cycles by text id only; the hash would come back from core as an unknown cycle.
     #[test]
     fn the_on_chain_hash_is_refused_with_a_pointer_to_the_text_id() {
         let hash = format!("{:#x}", B256::repeat_byte(0xaa));
@@ -681,8 +677,6 @@ mod tests {
         assert!(err.to_string().contains("cycle_id_text"), "{err}");
     }
 
-    /// Core writes the address lowercase and the start as plain decimal; any other spelling names
-    /// no cycle in core.
     #[test]
     fn a_text_id_spelled_differently_from_cores_is_refused() {
         for other in [
@@ -693,6 +687,7 @@ mod tests {
             "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913:01800000000",
             "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913:+1800000000",
             "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913:-1",
+            "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913:9223372036854775808",
             "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913:",
             "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
         ] {

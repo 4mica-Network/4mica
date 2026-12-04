@@ -356,18 +356,15 @@ describe('FourMicaEvmScheme recovers refused payments', () => {
     vi.restoreAllMocks()
   })
 
-  /**
-   * A scheme connected to one core whose flow signs `req_id` 1, or the id it
-   * is asked to sign under. `reqIds` records what each payment was asked for.
-   */
-  async function connectedScheme(payment: object) {
+  async function connectedScheme(payment: object, failSigning = () => false) {
     const reqIds: (bigint | undefined)[] = []
+    let fresh = 0n
     const sign = async (...args: unknown[]) => {
       const { reqId } = args.at(-1) as { reqId?: bigint }
       reqIds.push(reqId)
-      return {
-        payload: { payload: { req_id: `0x${(reqId ?? 1n).toString(16)}` }, signature: '0x' },
-      }
+      if (failSigning()) throw new Error('wallet unavailable')
+      const id = reqId ?? ++fresh
+      return { payload: { payload: { req_id: `0x${id.toString(16)}` }, signature: '0x' } }
     }
     const flow = { signPayment: sign, signPaymentV2: sign }
     spyOnConnect().mockResolvedValue({ flow, payment })
@@ -377,13 +374,16 @@ describe('FourMicaEvmScheme recovers refused payments', () => {
     return { scheme, reqIds }
   }
 
-  /** Pays `requirements` once and answers with `settleResponse`, as x402 does. */
-  async function payAndRespond(
+  async function pay(scheme: FourMicaEvmScheme, requirements: Record<string, unknown>) {
+    return (await scheme.createPaymentPayload(2, requirements as never)).payload
+  }
+
+  function respond(
     scheme: FourMicaEvmScheme,
-    settleResponse: Record<string, unknown>,
-    requirements: Record<string, unknown> = REQUIREMENTS
+    requirements: Record<string, unknown>,
+    payload: Record<string, unknown>,
+    settleResponse: Record<string, unknown>
   ) {
-    const { payload } = await scheme.createPaymentPayload(2, requirements as never)
     return scheme.schemeHooks.onPaymentResponse?.({
       paymentPayload: { x402Version: 2, accepted: requirements, payload },
       requirements,
@@ -391,9 +391,16 @@ describe('FourMicaEvmScheme recovers refused payments', () => {
     } as never)
   }
 
+  async function payAndRespond(scheme: FourMicaEvmScheme, settleResponse: Record<string, unknown>) {
+    const requirements = { ...REQUIREMENTS }
+    return respond(scheme, requirements, await pay(scheme, requirements), settleResponse)
+  }
+
   function refusal(errorReason: string) {
     return { success: false, errorReason, transaction: '', network: 'eip155:84532' }
   }
+
+  const checkpointing = () => ({ checkpointActiveCycle: vi.fn().mockResolvedValue(undefined) })
 
   it('checkpoints and asks x402 to retry when core wants a checkpoint', async () => {
     const checkpointActiveCycle = vi.fn().mockResolvedValue(undefined)
@@ -405,49 +412,100 @@ describe('FourMicaEvmScheme recovers refused payments', () => {
     expect(checkpointActiveCycle).toHaveBeenCalledWith(USDC)
   })
 
-  // Both refused payments become redeemable later, once checkpointed or once
-  // their timestamp passes; core issues one guarantee per request id.
   it.each([
     'invalid_4mica_credit_checkpoint_required',
     'invalid_4mica_credit_future_timestamp',
   ])("the payment signed after a %s recovery reuses the refused one's request id", async (reason) => {
     const { scheme, reqIds } = await connectedScheme({
       activeCycle: vi.fn().mockResolvedValue({}),
-      checkpointActiveCycle: vi.fn().mockResolvedValue(undefined),
+      ...checkpointing(),
     })
+    const requirements = { ...REQUIREMENTS }
 
-    expect(await payAndRespond(scheme, refusal(reason))).toEqual({ recovered: true })
-    const retry = await scheme.createPaymentPayload(2, { ...REQUIREMENTS } as never)
-    await scheme.createPaymentPayload(2, REQUIREMENTS as never)
+    const refused = await pay(scheme, requirements)
+    expect(await respond(scheme, requirements, refused, refusal(reason))).toEqual({
+      recovered: true,
+    })
+    const retry = await pay(scheme, requirements)
 
-    expect(retry.payload).toMatchObject({ payload: { req_id: '0x1' } })
-    // Once: the next payment for the same terms is a new one.
-    expect(reqIds).toEqual([undefined, 1n, undefined])
+    expect(retry).toMatchObject({ payload: { req_id: '0x1' } })
+    expect(reqIds).toEqual([undefined, 1n])
   })
 
-  it('reuses a refused request id only for the same requirements', async () => {
-    const { scheme, reqIds } = await connectedScheme({
-      checkpointActiveCycle: vi.fn().mockResolvedValue(undefined),
-    })
-    await payAndRespond(scheme, refusal('invalid_4mica_credit_checkpoint_required'))
+  it('keeps the request ids of concurrent payments for the same requirements apart', async () => {
+    const { scheme, reqIds } = await connectedScheme(checkpointing())
+    const first = { ...REQUIREMENTS }
+    const second = { ...REQUIREMENTS }
+    const firstPayload = await pay(scheme, first)
+    const secondPayload = await pay(scheme, second)
+    const reason = refusal('invalid_4mica_credit_checkpoint_required')
 
-    await scheme.createPaymentPayload(2, { ...REQUIREMENTS, amount: '2000' } as never)
+    await Promise.all([
+      respond(scheme, first, firstPayload, reason),
+      respond(scheme, second, secondPayload, reason),
+    ])
+    await pay(scheme, second)
+    await pay(scheme, first)
 
+    expect(reqIds).toEqual([undefined, undefined, 2n, 1n])
+  })
+
+  it('does not give a pending retry id to another payment, or keep one never retried', async () => {
+    const { scheme, reqIds } = await connectedScheme(checkpointing())
+    const refusedRequirements = { ...REQUIREMENTS }
+    const refused = await pay(scheme, refusedRequirements)
+    await respond(
+      scheme,
+      refusedRequirements,
+      refused,
+      refusal('invalid_4mica_credit_checkpoint_required')
+    )
+
+    const other = await pay(scheme, { ...REQUIREMENTS })
+
+    expect(other).toMatchObject({ payload: { req_id: '0x2' } })
     expect(reqIds).toEqual([undefined, undefined])
   })
 
-  it('does not retry a refused payment whose request id it cannot read', async () => {
-    const { scheme } = await connectedScheme({
-      checkpointActiveCycle: vi.fn().mockResolvedValue(undefined),
-    })
+  it('keeps the retry id when signing the retry fails', async () => {
+    let failing = false
+    const { scheme, reqIds } = await connectedScheme(checkpointing(), () => failing)
+    const requirements = { ...REQUIREMENTS }
+    const refused = await pay(scheme, requirements)
+    await respond(
+      scheme,
+      requirements,
+      refused,
+      refusal('invalid_4mica_credit_checkpoint_required')
+    )
 
-    const result = await scheme.schemeHooks.onPaymentResponse?.({
-      paymentPayload: { x402Version: 2, accepted: REQUIREMENTS, payload: {} },
-      requirements: REQUIREMENTS,
-      settleResponse: refusal('invalid_4mica_credit_checkpoint_required'),
-    } as never)
+    failing = true
+    await expect(pay(scheme, requirements)).rejects.toThrow('wallet unavailable')
+    failing = false
+    const retry = await pay(scheme, requirements)
+
+    expect(retry).toMatchObject({ payload: { req_id: '0x1' } })
+    expect(reqIds).toEqual([undefined, 1n, 1n])
+  })
+
+  it.each([
+    ['no request id', {}],
+    ['a negative request id', { payload: { req_id: '-0x1' } }],
+    ['a decimal request id', { payload: { req_id: '12' } }],
+    ['a request id past uint256', { payload: { req_id: `0x1${'0'.repeat(64)}` } }],
+  ])('neither recovers nor retries a refused payment with %s', async (_, payload) => {
+    const { checkpointActiveCycle } = checkpointing()
+    const { scheme } = await connectedScheme({ checkpointActiveCycle })
+
+    const result = await respond(
+      scheme,
+      { ...REQUIREMENTS },
+      payload,
+      refusal('invalid_4mica_credit_checkpoint_required')
+    )
 
     expect(result).toBeUndefined()
+    expect(checkpointActiveCycle).not.toHaveBeenCalled()
   })
 
   it('leaves a successful settlement and an unrecoverable refusal alone', async () => {

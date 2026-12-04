@@ -38,7 +38,6 @@ const usdc = {
   raw: { total: 10_000_000n, locked: 2_500_000n, available: 7_500_000n },
 };
 const OPEN_CYCLE = `0x${"ab".repeat(32)}`;
-/** A page of core's `GET /core/recipients/{r}/guarantees`, as it sends it. */
 const receivedWire = (nextCursor?: string) => ({
   cycle_id: OPEN_CYCLE,
   cycle_id_text: `${USDC.address.toLowerCase()}:1767225600`,
@@ -270,12 +269,10 @@ describe("payments", () => {
   it("lists another cycle by the on-chain id of the text id it is given", async () => {
     await runCommand(Payments, [
       "--cycle",
-      // Core writes text ids in lowercase, and hashes them as written.
       "0x833589FCD6EDB6E08F4C7C32D4F71B54BDA02913:1767225600",
       "--json",
     ]);
     expect(payment.listReceived).toHaveBeenCalledWith(
-      // keccak256("0x833589fcd6edb6e08f4c7c32d4f71b54bda02913:1767225600")
       "0x6f6646f5e1962f22c7b79ff31f622a4cd7f6f96115d8988f132545f35217bba8",
       { limit: undefined, after: undefined },
     );

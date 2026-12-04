@@ -121,13 +121,18 @@ export function normalizeBytes32Hex(value: string): Hex {
   return `0x${stripped}`;
 }
 
-/**
- * The on-chain `bytes32` id of a settlement cycle: keccak256 of its text id
- * (`cycleIdText`, `<asset address>:<period start>`), as core's
- * `evm::cycle_id_hash` derives it. Hashed as given: core writes the asset
- * address in lowercase, so a checksummed one names no cycle.
- */
+const CYCLE_ID_TEXT = /^0x[0-9a-f]{40}:(0|[1-9][0-9]*)$/;
+const MAX_PERIOD_START = 2n ** 63n - 1n;
+
+export function isCycleIdText(value: string): boolean {
+  const match = CYCLE_ID_TEXT.exec(value);
+  return match !== null && BigInt(match[1] as string) <= MAX_PERIOD_START;
+}
+
 export function cycleIdFromText(cycleIdText: string): Hex {
+  if (!isCycleIdText(cycleIdText)) {
+    throw new ValidationError(`invalid cycle id: ${cycleIdText}`);
+  }
   return keccak256(stringToBytes(cycleIdText));
 }
 

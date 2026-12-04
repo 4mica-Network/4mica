@@ -22,4 +22,5 @@ its own example was sent to core as is, and the SDK refused it as not a
 id a `CHECKPOINT_REQUIRED` refusal names still works. `cycles pay` and
 `cycles claim` refuse a 32-byte id before connecting, since core finds what to
 pay by the text id only. Text ids are taken in any case and sent in core's
-lowercase.
+lowercase, and are refused unless the asset is 40 hex digits and the start a
+plain unix time.

@@ -447,8 +447,6 @@ async fn e2e_facilitator_endpoints() {
     // clearing_action_unavailable proves that round trip executed and core answered. The positive
     // path needs a committed, funded cycle, which only `4mica-core`'s integration tests can
     // arrange (`integration-tests/tests/sponsored_claim.rs`, run against this facilitator).
-    // Shaped like core's text ids (`<asset>:<period start>`), for an asset no cycle is ever opened
-    // for.
     let missing_cycle = format!(
         "0x{}:{}",
         "e2".repeat(20),

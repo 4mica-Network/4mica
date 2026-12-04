@@ -473,8 +473,7 @@ pub struct ClaimRequest {
     /// CAIP-2 network. Omitted picks the first configured network whose core knows the cycle.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub network: Option<String>,
-    /// The cycle's text id as core names it in `cycle_id_text`: `<lowercase asset address>:<period
-    /// start in unix seconds>`. Core looks cycles up by this id only, so the on-chain hash is refused.
+    /// The cycle as core names it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cycle_id: Option<String>,
     pub creditor: String,
@@ -562,8 +561,7 @@ pub struct PayRequest {
     /// CAIP-2 network. Omitted picks the first configured network whose core knows the cycle.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub network: Option<String>,
-    /// The cycle's text id as core names it in `cycle_id_text`: `<lowercase asset address>:<period
-    /// start in unix seconds>`. Core looks cycles up by this id only, so the on-chain hash is refused.
+    /// The cycle as core names it.
     pub cycle_id: String,
     /// `eip3009` (default) or `permit2`, matching the deposit endpoint. Optional — the
     /// authorization field that is present already identifies the scheme — but a mismatch is
@@ -772,7 +770,6 @@ mod tests {
         assert!(body["extra"].get("receipt").is_none());
     }
 
-    /// Core's uncoded 409 is an optimistic-lock conflict it asks the caller to retry.
     #[test]
     fn a_conflict_inside_core_is_reported_retryable() {
         let payment: rpc::PaymentRequestPayload = serde_json::from_value(json!({

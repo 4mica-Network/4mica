@@ -48,8 +48,6 @@ _RETRY_BASE_DELAY_SECS = 0.5
 
 
 def _bare_token(token: str | None) -> str:
-    """Core strips only ``Bearer `` or ``bearer ``, and refuses ``BEARER x``
-    as invalid, so drop the scheme in any casing and send it as ``Bearer``."""
     scheme, _, rest = (token or "").strip().partition(" ")
     return rest.strip() if scheme.lower() == "bearer" else (token or "").strip()
 
@@ -271,9 +269,6 @@ class RpcProxy:
         limit: int | None = None,
         after: str | None = None,
     ) -> RecipientGuaranteesPage:
-        """*cycle_id* is the on-chain bytes32 id, not the text id. *limit*
-        defaults to 100, capped at 500 by core; *after* is the previous
-        ``next_cursor``."""
         params = _page_params(cycle_id, limit, after)
         raw = await self._get(f"/core/recipients/{recipient}/guarantees", params=params)
         return RecipientGuaranteesPage.from_rpc(raw)
@@ -281,8 +276,6 @@ class RpcProxy:
     async def list_recipient_payments(
         self, recipient_address: str
     ) -> list[RecipientPaymentInfo]:
-        """Deprecated: core no longer records these payments, so this only
-        returns old rows. Use :meth:`list_recipient_guarantees`."""
         warnings.warn(
             "list_recipient_payments reads a route core deprecated and no longer "
             "records; use list_recipient_guarantees",

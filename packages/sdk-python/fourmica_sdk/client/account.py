@@ -17,7 +17,6 @@ class AccountClient:
     async def withdrawal_request(
         self, asset: Asset | str | None = None
     ) -> WithdrawalRequest | None:
-        """The signer's pending withdrawal of *asset*, or ``None``."""
         gateway = await self._ctx.gateway()
         address = Asset.coerce(asset).address
         raw = await gateway.withdrawal_request(self._ctx.signer_address, address)

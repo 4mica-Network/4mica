@@ -686,9 +686,6 @@ impl FourMicaHandler {
             ));
         }
 
-        // Core refuses a deadline that is not in the future. It also refuses one closer than its
-        // minimum validation window, but does not publish that window, so that check is core's
-        // alone and surfaces from `/settle` as `invalid_payload`.
         if let Some(deadline) = required.deadline
             && deadline <= unix_now()
         {

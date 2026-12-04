@@ -295,8 +295,7 @@ where
         Ok(accepted)
     }
 
-    /// Payments guaranteed to the signer as a recipient, from core's
-    /// `GET /core/recipients/{recipient}/payments`.
+    /// Payments guaranteed to the signer as a recipient.
     #[deprecated(
         note = "core no longer records new payments on this route, so it returns only old ones; \
                 core's per-cycle GET /core/recipients/{recipient}/guarantees replaces it"

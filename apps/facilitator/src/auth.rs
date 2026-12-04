@@ -29,8 +29,6 @@ pub enum AuthError {
     Signing(String),
 }
 
-/// Why a call made through [`AuthSession::with_token`] failed: no token could be had, or the call
-/// itself failed.
 #[derive(Debug)]
 pub enum SessionError<E> {
     Auth(AuthError),
@@ -186,11 +184,6 @@ impl AuthSession {
         Ok(tokens.access_token)
     }
 
-    /// Calls core with an access token and, if core answers that the token is no good
-    /// (`rejected`), calls once more with a new one. Core signs access tokens with a key it can
-    /// rotate, after which every cached token fails until it would have expired. The new token
-    /// comes from the refresh token, which core keeps in its database rather than signing, and
-    /// which reloads the wallet's role and scopes; a refused refresh falls back to signing in.
     pub async fn with_token<T, E, Fut>(
         &self,
         mut call: impl FnMut(String) -> Fut,
@@ -204,14 +197,18 @@ impl AuthSession {
             Err(err) if rejected(&err) => {
                 self.expire(&token).map_err(SessionError::Auth)?;
                 let token = self.access_token().await.map_err(SessionError::Auth)?;
-                call(token).await.map_err(SessionError::Call)
+                match call(token.clone()).await {
+                    Err(err) if rejected(&err) => {
+                        self.expire(&token).map_err(SessionError::Auth)?;
+                        Err(SessionError::Call(err))
+                    }
+                    other => other.map_err(SessionError::Call),
+                }
             }
             other => other.map_err(SessionError::Call),
         }
     }
 
-    /// Stops serving `rejected` from the cache, so the next [`Self::access_token`] replaces it. A
-    /// token a concurrent caller has already replaced is left alone.
     fn expire(&self, rejected: &str) -> Result<(), AuthError> {
         let mut state = self.lock_state()?;
         if let Some(state) = state.as_mut()

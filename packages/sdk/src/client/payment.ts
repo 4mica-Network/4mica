@@ -205,14 +205,7 @@ export class PaymentClient {
     );
   }
 
-  /**
-   * One page of the guarantees issued to the signer, as a recipient, in a
-   * cycle: who paid, for which request, how much, and where it stands.
-   *
-   * @param cycleId - The cycle's on-chain `bytes32` id, as `cycleId` on a
-   *   position or on {@link activeCycle}'s answer.
-   * @param page - Pass a page's `nextCursor` back as `after` for the next.
-   */
+  /** Payments guaranteed to the signer as a recipient. */
   async listReceived(
     cycleId: string,
     page: { limit?: number; after?: string } = {},

@@ -1,10 +1,3 @@
-//! A stand-in for core's auth and the authenticated routes the facilitator calls, for tests.
-//!
-//! Access tokens are numbered in the order they are handed out (`token-1`, `token-2`, …).
-//! [`FakeCore::rotate_signing_key`] makes every token handed out so far fail with a 401, as core's
-//! do once it rotates the key it signs them with; refresh tokens live in core's database, so they
-//! keep working.
-
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -21,7 +14,6 @@ use crate::auth::AuthSession;
 #[derive(Default)]
 struct Counters {
     issued: AtomicUsize,
-    /// The lowest token number core still accepts.
     valid_from: AtomicUsize,
     sign_ins: AtomicUsize,
     refreshes: AtomicUsize,
@@ -52,7 +44,6 @@ impl FakeCore {
         Self { url, counters }
     }
 
-    /// A session for a fixed wallet, signed in against this core.
     pub fn session(&self) -> Arc<AuthSession> {
         let key = format!("0x{}", "11".repeat(32));
         Arc::new(AuthSession::try_new(self.url.clone(), &key, 60).unwrap())
@@ -75,7 +66,6 @@ impl FakeCore {
         self.counters.refreshes.load(Ordering::SeqCst)
     }
 
-    /// Requests refused for carrying a token core no longer accepts.
     pub fn rejected(&self) -> usize {
         self.counters.rejected.load(Ordering::SeqCst)
     }
@@ -114,7 +104,6 @@ async fn refresh(State(counters): State<Arc<Counters>>) -> Json<Value> {
     tokens(&counters)
 }
 
-/// Answers like core's auth middleware when the bearer token is not one core accepts.
 fn reject_stale_token(counters: &Counters, headers: &HeaderMap) -> Option<Response> {
     let number = headers
         .get("authorization")

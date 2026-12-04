@@ -10,7 +10,6 @@ import CyclesPositions from "./positions.js";
 
 const USDC = { symbol: "USDC", address: "0xToken", decimals: 6 };
 const CYCLE = "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913:1767225600";
-/** keccak256 of CYCLE's bytes: its on-chain id, as core's `cycle_id_hash` makes it. */
 const CYCLE_ID =
   "0x6f6646f5e1962f22c7b79ff31f622a4cd7f6f96115d8988f132545f35217bba8";
 const OTHER = "0x00000000000000000000000000000000000000aa";
@@ -178,6 +177,10 @@ describe("cycles pay", () => {
     ["abc"],
     ["0xtoken"],
     ["12:34"],
+    ["0x833589fcd6edb6e08f4c7c32d4f71b54bda0291:1767225600"],
+    ["0x833589fcd6edb6e08f4c7c32d4f71b54bda029133:1767225600"],
+    ["0x833589fcd6edb6e08f4c7c32d4f71b54bda02913:01767225600"],
+    ["0x833589fcd6edb6e08f4c7c32d4f71b54bda02913:9223372036854775808"],
   ])("refuses %j as a cycle id before connecting", async (cycle) => {
     const { error } = await runCommand(CyclesPay, [cycle, "--yes"]);
     expect(error).toMatchObject({ code: "BAD_CYCLE_ID", oclif: { exit: 2 } });
@@ -304,7 +307,6 @@ describe("cycles checkpoint", () => {
   };
   beforeEach(() => {
     payment.checkpointBatch.mockResolvedValue(batch);
-    // As strict as the SDK about the id: core takes only the on-chain one.
     payment.checkpointBatchForCycle.mockImplementation(
       async (_asset: string, cycleId: string) => {
         normalizeBytes32Hex(cycleId);
@@ -391,12 +393,17 @@ describe("cycles checkpoint", () => {
     expect(json).toMatchObject({ dryRun: true, details: { payments: "2" } });
   });
 
-  it("refuses a --cycle that is not a cycle id", async () => {
+  it.each([
+    ["nope"],
+    ["0x833589fcd6edb6e08f4c7c32d4f71b54bda0291:1767225600"],
+    ["0x833589fcd6edb6e08f4c7c32d4f71b54bda02913:01767225600"],
+    ["0x833589fcd6edb6e08f4c7c32d4f71b54bda02913:9223372036854775808"],
+  ])("refuses --cycle %j, which is not a cycle id", async (cycle) => {
     const { error } = await runCommand(CyclesCheckpoint, [
       "-a",
       "USDC",
       "--cycle",
-      "nope",
+      cycle,
     ]);
     expect(error).toMatchObject({ code: "BAD_CYCLE_ID" });
     expect(payment.checkpointBatchForCycle).not.toHaveBeenCalled();
@@ -442,7 +449,6 @@ describe("cycles positions", () => {
       { role: "creditor", commitConfirmed: false },
     ]);
     pinJson("cycles positions", json);
-    // What it lists, `cycles pay` takes.
     await runCommand(CyclesPay, [(json as { cycle: string }[])[0].cycle, "-n"]);
     expect(settlement.pay).toHaveBeenCalledWith(CYCLE);
   });

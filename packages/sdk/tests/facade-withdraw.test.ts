@@ -26,15 +26,9 @@ interface Request {
   asset: string;
   amount: bigint;
   requestedSecsAgo: bigint;
-  /** The grace period the Treasury stored with the request. */
   gracePeriod?: bigint;
 }
 
-/**
- * A Treasury holding these withdrawal requests, read the two ways the
- * contract offers: `getUserAllAssets`, which has no grace period, and
- * `withdrawalRequests`, which has the one stored with each request.
- */
 function treasury(requests: Request[]) {
   const stored = new Map(
     requests.map((r) => [
@@ -61,7 +55,6 @@ function treasury(requests: Request[]) {
         amount: 0n,
         gracePeriod: 0n,
       },
-    // What a request made now would wait: not what one already made waits.
     withdrawalGracePeriod: async () => 60n,
   });
 }
@@ -122,8 +115,6 @@ describe("FourMica withdrawals", () => {
   });
 
   it("waits out the grace period stored with the request, not the current one", async () => {
-    // Requested two hours ago under a day's grace period, since cut to a
-    // minute: the Treasury still holds it for the day.
     const fake = fakeClient({
       gateway: treasury([
         {

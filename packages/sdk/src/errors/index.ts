@@ -592,11 +592,6 @@ export class AuthorizationCycleMismatchError extends ContractError {
   }
 }
 
-/**
- * The cycle holds less than its credits add up to, so no credit can be
- * claimed yet: claims wait for every debtor to pay or be settled from
- * collateral, or for the cycle to be marked short and paid pro rata.
- */
 export class CycleUnderfundedError extends ContractError {
   readonly available: bigint;
   readonly required: bigint;
@@ -610,7 +605,6 @@ export class CycleUnderfundedError extends ContractError {
   }
 }
 
-/** This claim would take the cycle's claimed credit past what was committed. */
 export class ClaimedCreditExceedsCommittedError extends ContractError {
   readonly attempted: bigint;
   readonly total: bigint;
@@ -624,7 +618,6 @@ export class ClaimedCreditExceedsCommittedError extends ContractError {
   }
 }
 
-/** This payment would take the cycle's resolved debit past what was committed. */
 export class ResolvedDebitExceedsCommittedError extends ContractError {
   readonly attempted: bigint;
   readonly total: bigint;
@@ -638,7 +631,6 @@ export class ResolvedDebitExceedsCommittedError extends ContractError {
   }
 }
 
-/** The Treasury paid out less than the claim when it converted pool shares. */
 export class ClaimConversionShortfallError extends ContractError {
   readonly requested: bigint;
   readonly got: bigint;
@@ -650,13 +642,10 @@ export class ClaimConversionShortfallError extends ContractError {
   }
 }
 
-/** A native-asset cycle cannot be paid by signature; the debtor sends it. */
 export class NativeAssetUnsupportedError extends ContractError {}
 
-/** The signature on a gasless authorization is not the user's. */
 export class InvalidSignatureError extends ContractError {}
 
-/** The Treasury holds less of an asset than it accounts for. */
 export class ReconciliationLossError extends ContractError {
   readonly asset: string;
   readonly tracked: bigint;
@@ -672,7 +661,6 @@ export class ReconciliationLossError extends ContractError {
   }
 }
 
-/** The Treasury holds less of the native asset than it accounts for. */
 export class EthReconciliationLossError extends ContractError {
   readonly tracked: bigint;
   readonly observed: bigint;
@@ -686,7 +674,6 @@ export class EthReconciliationLossError extends ContractError {
   }
 }
 
-/** A withdrawal or seizure would take more pool shares than the user holds. */
 export class UserShareUnderflowError extends ContractError {
   readonly asset: string;
   readonly user: string;

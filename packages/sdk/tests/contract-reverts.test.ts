@@ -1,8 +1,3 @@
-/**
- * The gateway's typed reverts and Treasury reads, through real viem against
- * a stubbed node: the revert data is encoded from the vendored ABIs, so a
- * typed case for an error the contracts do not declare cannot pass.
- */
 import {
   type Abi,
   encodeAbiParameters,
@@ -40,7 +35,6 @@ const PROOF = [`0x${"dd".repeat(32)}`] as Hex[];
 
 type Reply = { result: unknown } | { error: Record<string, unknown> };
 
-/** A node that answers what a call needs, with `overrides` on top. */
 function node(overrides: Record<string, (params: unknown[]) => Reply>) {
   const calls: { method: string; params: unknown[] }[] = [];
   const handlers: Record<string, (params: unknown[]) => Reply> = {

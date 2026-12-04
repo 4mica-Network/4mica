@@ -161,14 +161,12 @@ pub enum WithdrawError {
     },
     #[error("the treasury is paused")]
     Paused,
-    /// The withdrawal authorization's signature does not recover to its `user`.
     #[error("invalid withdrawal authorization signature")]
     InvalidSignature,
     #[error("withdrawal authorization expired at {valid_before}")]
     AuthorizationExpired { valid_before: U256 },
     #[error("withdrawal authorization is not valid until {valid_after}")]
     AuthorizationNotYetValid { valid_after: U256 },
-    /// The authorization's nonce was already spent, by this request or another.
     #[error("withdrawal authorization nonce {nonce} was already used")]
     AuthorizationAlreadyUsed { nonce: B256 },
 
@@ -403,36 +401,28 @@ pub enum SettlementError {
     AmountZero,
     #[error("cycle {cycle_id} has not been committed on-chain")]
     CycleNotFound { cycle_id: B256 },
-    /// The cycle is not in a state that allows this action: not yet committed for payment, or not
-    /// yet claimable.
     #[error("cycle {cycle_id} is in status {status}, which does not allow this")]
     InvalidCycleStatus { cycle_id: B256, status: u8 },
-    /// The payment submission deadline has passed; an unpaid debit is now taken from collateral.
     #[error("the payment window closed at {deadline}")]
     PaymentWindowElapsed { deadline: u64 },
-    /// Credits cannot be claimed before the payment finality deadline.
     #[error("payments are final only after {deadline}")]
     PaymentFinalityPending { deadline: u64 },
     #[error("cycle {cycle_id}: {debtor} has already paid")]
     AlreadyPaid { cycle_id: B256, debtor: Address },
     #[error("cycle {cycle_id}: {creditor} has already claimed")]
     AlreadyClaimed { cycle_id: B256, creditor: Address },
-    /// The amount or Merkle proof does not match the participant's committed leaf.
     #[error("the Merkle proof does not match the committed cycle")]
     InvalidProof,
     #[error("resolved debit {attempted} would exceed the committed total {total}")]
     ResolvedDebitExceedsCommitted { attempted: U256, total: U256 },
     #[error("claimed credit {attempted} would exceed the committed total {total}")]
     ClaimedCreditExceedsCommitted { attempted: U256, total: U256 },
-    /// A sponsored payment's authorization nonce must equal the cycle id.
     #[error("authorization nonce {nonce} does not name cycle {cycle_id}")]
     AuthorizationCycleMismatch { nonce: B256, cycle_id: B256 },
     #[error("payment must be exactly {expected}, got {actual}")]
     ExactPaymentRequired { expected: U256, actual: U256 },
     #[error("this cycle's asset is native ETH, which this route cannot move")]
     NativeAssetUnsupported,
-    /// The cycle does not hold enough yet to pay this credit: not every debtor has paid, and
-    /// unpaid debits have not been taken from collateral. Claim again later.
     #[error("cycle is underfunded: {available} available, {required} required")]
     CycleUnderfunded { available: U256, required: U256 },
     #[error("claim of {requested} exceeds the {available} funded for it")]
@@ -440,7 +430,6 @@ pub enum SettlementError {
     #[error("claim conversion fell short: requested {requested}, got {got}")]
     ClaimConversionShortfall { requested: U256, got: U256 },
 
-    // Raised by the Treasury while the ClearingHouse moves escrow, and passed up unchanged.
     #[error("the treasury is paused")]
     Paused,
     #[error("transfer failed")]
@@ -671,8 +660,6 @@ where
     T::from_transport(error)
 }
 
-/// `From<alloy_contract::Error>` for `$target`, decoding reverts as `$errors`, the errors of the
-/// contract its calls go to.
 macro_rules! impl_from_alloy_error {
     ($target:ty, $errors:ty, { $($contract_err:pat => $target_err:expr),* $(,)? }) => {
         impl From<alloy_contract::Error> for $target {
@@ -763,7 +750,6 @@ impl_from_alloy_error!(DepositError, Core4Mica::Core4MicaErrors, {
 
 impl From<alloy_contract::Error> for SettlementError {
     fn from(e: alloy_contract::Error) -> Self {
-        // A ClearingHouse call can revert inside the Treasury it calls, whose error bubbles up.
         if e.as_decoded_interface_error::<ClearingHouse::ClearingHouseErrors>()
             .is_none()
             && let Some(mapped) = e
@@ -892,7 +878,6 @@ mod tests {
     use alloy::rpc::json_rpc::ErrorPayload;
     use alloy::transports::RpcError;
 
-    /// The error a node returns for an `eth_call` or `eth_estimateGas` that reverted with `data`.
     fn reverting(data: Vec<u8>) -> alloy_contract::Error {
         let data = serde_json::value::to_raw_value(&alloy::hex::encode_prefixed(data)).unwrap();
         alloy_contract::Error::TransportError(RpcError::ErrorResp(ErrorPayload {

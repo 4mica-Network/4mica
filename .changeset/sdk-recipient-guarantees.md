@@ -25,7 +25,17 @@ On `RpcProxy`, `listRecipientGuarantees(recipient, cycleId, page?)` is new.
 the route, and are marked `@deprecated`.
 
 `cycleIdFromText(text)` derives a cycle's on-chain id from its text id
-(`<asset address>:<period start>`), as core does: keccak256 of the text.
+(`<asset address>:<period start>`), as core does: keccak256 of the text. It
+throws a `ValidationError` for anything core does not write: an asset that is
+not 40 lowercase hex digits, or a start with a sign, a leading zero, or past
+an i64. `isCycleIdText(text)` checks the same.
+
+**Migrating from 2.0:** replace `client.payment.listReceived()` with
+`client.payment.listReceived(cycleId, { limit, after })` and read
+`page.guarantees`, following `page.nextCursor`. `cycleId` is a position's
+`cycleId` or `(await client.payment.activeCycle(asset)).cycleId`. Code that
+calls `rpc.listRecipientPayments` keeps working, with a deprecation warning
+from your editor.
 
 `X402Flow.signPayment` and `signPaymentV2` take `{ reqId }`, to sign a retry
 of a refused payment under the refused one's request id, as the Python SDK's

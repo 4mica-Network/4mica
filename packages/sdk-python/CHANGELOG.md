@@ -2,6 +2,23 @@
 
 ## 2.1.0 - Unreleased
 
+### Migrating from 2.0
+
+- `client.payment.list_received()` takes the cycle to list and returns a page:
+  `list_received(cycle_id, limit=None, after=None)` →
+  `RecipientGuaranteesPage`. `cycle_id` is the on-chain `bytes32` id
+  (`position.cycle_id`, or `(await client.payment.active_cycle(asset)).cycle_id`);
+  pass `page.next_cursor` back as `after`.
+- `RpcProxy.with_admin_api_key` and `ADMIN_API_KEY_HEADER` are gone: pass a
+  bearer token whose role is `admin` with `with_bearer_token` or
+  `with_token_provider`.
+- `UnsupportedAssetError` takes the arguments every `ContractError` takes.
+- With no network named, the SDK connects to Base mainnet. Name
+  `base-sepolia` or `ethereum-sepolia` to stay on a testnet.
+- `FacilitatorRejectedError` and `RpcProxy.update_user_suspension` take
+  their flags by keyword.
+- `SupportedTokenInfo.decimals` is an `int`, never `None`.
+
 ### Added
 
 - An `ethereum` preset: Ethereum mainnet (`eip155:1`), core at
