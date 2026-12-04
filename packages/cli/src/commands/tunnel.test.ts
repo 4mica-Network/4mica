@@ -10,11 +10,45 @@ import { pinJson } from "../test/shape.js";
 import EnvUse from "./env/use.js";
 import Tunnel from "./tunnel.js";
 
-const { forward } = vi.hoisted(() => ({
-  forward: vi.fn(async () => ({ close: vi.fn(async () => {}) })),
-}));
+const { ngrokSdk } = vi.hoisted(() => {
+  const state = {
+    authtoken: "",
+    domain: "",
+    forwardsTo: "",
+    stop: undefined as undefined | (() => void),
+    closed: 0,
+  };
+  class SessionBuilder {
+    authtoken(token: string) {
+      state.authtoken = token;
+      return this;
+    }
+    handleStopCommand(handler: () => void) {
+      state.stop = handler;
+      return this;
+    }
+    async connect() {
+      return {
+        httpEndpoint: () => ({
+          domain(domain: string) {
+            state.domain = domain;
+            return this;
+          },
+          async listenAndForward(to: string) {
+            state.forwardsTo = to;
+            return {};
+          },
+        }),
+        close: async () => {
+          state.closed += 1;
+        },
+      };
+    }
+  }
+  return { ngrokSdk: { state, SessionBuilder } };
+});
 
-vi.mock("@ngrok/ngrok", () => ({ forward }));
+vi.mock("@ngrok/ngrok", () => ({ SessionBuilder: ngrokSdk.SessionBuilder }));
 
 vi.setConfig({ testTimeout: 20_000 });
 
@@ -25,7 +59,13 @@ beforeEach(async () => {
   home = await mkdtemp(join(tmpdir(), "4mica-cli-"));
   platform = await mockPlatform();
   platform.tokens.add(GRANTED);
-  forward.mockClear();
+  Object.assign(ngrokSdk.state, {
+    authtoken: "",
+    domain: "",
+    forwardsTo: "",
+    stop: undefined,
+    closed: 0,
+  });
 });
 
 afterEach(async () => {
@@ -104,11 +144,12 @@ describe("4mica tunnel", () => {
       "heartbeat",
       "close",
     ]);
-    expect(forward).toHaveBeenCalledWith({
-      addr: expect.stringMatching(/^127\.0\.0\.1:\d+$/),
+    expect(ngrokSdk.state).toMatchObject({
       authtoken: "ngrok-token",
       domain: "t1.ngrok.app",
+      forwardsTo: expect.stringMatching(/^http:\/\/127\.0\.0\.1:\d+$/),
     });
+    expect(ngrokSdk.state.stop).toBeTypeOf("function");
     expect(outcome.stdout).toContain("https://t1.ngrok.app");
     expect(outcome.stderr).toContain("environment: sandbox");
     expect(outcome.error?.code).toBe("TUNNEL_EXPIRED");
@@ -141,6 +182,25 @@ describe("4mica tunnel", () => {
       ended: "stopped",
     });
     pinJson("tunnel", outcome.json);
+  });
+
+  it("ends when the platform stops the ngrok session", async () => {
+    const running = run([
+      "--agent",
+      "atlas",
+      "--port",
+      "3000",
+      "--env",
+      "sandbox",
+    ]);
+    await vi.waitFor(() => expect(platform.tunnelCalls).toContain("activate"));
+
+    ngrokSdk.state.stop?.();
+    const outcome = await running;
+
+    expect(outcome.error?.message).toContain("the platform ended it");
+    expect(platform.tunnelCalls.at(-1)).toBe("close");
+    expect(ngrokSdk.state.closed).toBeGreaterThan(0);
   });
 
   it("uses the environment chosen with env use", async () => {

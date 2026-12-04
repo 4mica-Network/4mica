@@ -20,6 +20,7 @@ const FIELDS: Record<string, TunnelField> = {
 const ENDINGS: Record<Exclude<TunnelEnd, "stopped">, string> = {
   expired: "the tunnel reached its time limit or missed its lease",
   session_revoked: "this cli session was signed out or revoked",
+  closed_by_platform: "the platform ended it",
 };
 
 export default class Tunnel extends PlatformCommand {

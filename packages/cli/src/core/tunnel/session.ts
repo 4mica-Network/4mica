@@ -32,14 +32,39 @@ export type Connect = (options: {
   addr: string;
   authtoken: string;
   domain: string;
+  onStopped: () => void;
 }) => Promise<Listener>;
 
-export const ngrokConnect: Connect = async ({ addr, authtoken, domain }) => {
+export const ngrokConnect: Connect = async ({
+  addr,
+  authtoken,
+  domain,
+  onStopped,
+}) => {
   const ngrok = await import("@ngrok/ngrok");
-  return ngrok.forward({ addr, authtoken, domain });
+  const holder: { session?: { close(): Promise<void> } } = {};
+  const session = await new ngrok.SessionBuilder()
+    .authtoken(authtoken)
+    .handleStopCommand(() => {
+      setImmediate(() => {
+        void holder.session?.close().catch(() => {});
+        onStopped();
+      });
+    })
+    .connect();
+  holder.session = session;
+  await session
+    .httpEndpoint()
+    .domain(domain)
+    .listenAndForward(`http://${addr}`);
+  return { close: () => session.close() };
 };
 
-export type TunnelEnd = "stopped" | "expired" | "session_revoked";
+export type TunnelEnd =
+  | "stopped"
+  | "expired"
+  | "session_revoked"
+  | "closed_by_platform";
 
 export interface OpenTunnel {
   id: string;
@@ -77,6 +102,11 @@ export async function openTunnel(
   });
   const path = `/v1/tunnels/${encodeURIComponent(created.id)}`;
 
+  let finish: (end: TunnelEnd) => void = () => {};
+  const ended = new Promise<TunnelEnd>((resolve) => {
+    finish = resolve;
+  });
+
   const locals: (() => Promise<void>)[] = [];
   const releaseLocals = async () => {
     for (const release of locals.splice(0).reverse()) {
@@ -110,6 +140,7 @@ export async function openTunnel(
       addr: `127.0.0.1:${proxy.port}`,
       authtoken: created.authtoken,
       domain: created.domain,
+      onStopped: () => finish("closed_by_platform"),
     });
     locals.push(() => listener.close());
     await api(platform, `${path}/activate`, {
@@ -122,11 +153,6 @@ export async function openTunnel(
     await releaseLocals();
     throw error;
   }
-
-  let finish: (end: TunnelEnd) => void = () => {};
-  const ended = new Promise<TunnelEnd>((resolve) => {
-    finish = resolve;
-  });
 
   const beat = async () => {
     try {
