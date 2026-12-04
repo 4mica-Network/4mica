@@ -215,7 +215,10 @@ The facilitator enforces that:
 - For V2, `amount` must match the signed `amount` exactly.
 - When `paymentRequirements.extra.validation` is present, the signed payment must carry the same
   `validation` requirement (`validator`, `subject`, optional `deadline` and `params`) — the
-  facilitator cross-checks both sides.
+  facilitator cross-checks both sides. A `deadline` that has passed is refused
+  (`invalid_payment_requirements`), as core would refuse it at `/settle`. Core also refuses a
+  deadline closer than its minimum validation window; it does not publish that window, so only
+  `/settle` reports it, as `invalid_payload`.
 - On `/settle`, the receipt core returns must be signed by core's `guarantee_signer` under the
   GuaranteeRegistry's EIP-712 domain, and must describe exactly the payment the payer signed.
 
@@ -232,7 +235,12 @@ The facilitator enforces that:
   }
   ```
   `status` is `degraded` when any relayer is at or below `X402_DEPOSIT_MIN_RELAYER_BALANCE_WEI`, or
-  when its balance cannot be read — so a plain HTTP check is enough to alert on. The endpoint is
+  when its balance cannot be read — so a plain HTTP check is enough to alert on. It is also
+  `degraded` while a configured network is not being served, and names those networks:
+  ```json
+  { "status": "degraded", "unavailableNetworks": ["eip155:11155111"] }
+  ```
+  The endpoint is
   unauthenticated, so it deliberately omits the relayer's address and balance and any request
   counts; those are in the service logs (the address and balance at startup, each refusal as a
   `warn` line carrying its `code`). Balances are cached for 15s, so polling this endpoint does not
@@ -285,13 +293,13 @@ Reasons x402 defines:
 
 | Reason | Meaning |
 | --- | --- |
-| `invalid_payload` | The payment or request is malformed, or core refused it without a more specific reason |
-| `invalid_payment_requirements` | The resource server's requirements are malformed |
+| `invalid_payload` | The payment or request is malformed, or core refused it without a more specific reason (for example a validation deadline inside core's minimum validation window, which core does not publish) |
+| `invalid_payment_requirements` | The resource server's requirements are malformed, or their `extra.validation.deadline` has passed |
 | `invalid_x402_version` / `unsupported_scheme` / `invalid_network` | Not something this facilitator serves |
 | `insufficient_funds` | The payer lacks the collateral or tokens for this payment |
 | `settlement_pending` | Broadcast, but the outcome is unknown: check `transaction` on-chain, do **not** retry |
 | `invalid_transaction_state` | Mined and reverted, so gas was spent |
-| `unexpected_verify_error` / `unexpected_settle_error` | Something failed on our side |
+| `unexpected_verify_error` / `unexpected_settle_error` | Something failed on our side, or core lost a race with a concurrent write (`retryable: true`; send the same payment again) |
 
 Reasons for the `4mica-credit` scheme, prefixed `invalid_4mica_credit_` as x402 schemes do:
 
@@ -302,15 +310,18 @@ Reasons for the `4mica-credit` scheme, prefixed `invalid_4mica_credit_` as x402 
 | `…_validator_not_allowed` | The validator is not one core accepts |
 | `…_checkpoint_required` | The payer must submit a checkpoint to core first |
 | `…_cycle_mismatch` | The payment names a cycle that is no longer active; re-sign for the active one |
-| `…_timestamp_not_past_cutoff` / `…_future_timestamp` / `…_stale_timestamp` | Re-sign with a fresh timestamp |
-| `…_payer_not_registered` / `…_payer_suspended` | Core does not accept payments from this payer |
+| `…_timestamp_not_past_cutoff` | The payment is stamped at or before the payer's latest checkpoint cutoff: wait until core's clock is past `details.timestamp_cutoff`, then re-sign |
+| `…_future_timestamp` | The payment is stamped after core's clock, which allows no skew: sync with core's clock (`details.server_time`) and re-sign |
+| `…_stale_timestamp` | The payment is stamped before the active cycle started: re-sign with a current timestamp |
+| `…_payer_not_registered` | Core has no account for the payer: it has never deposited and never been paid |
+| `…_payer_suspended` / `…_recipient_suspended` | Core does not accept payments from this payer, or to this recipient; `details.user` names the account |
 | `…_duplicate_request` | The request id was already used for a different payment |
 
 Reasons for the sponsored endpoints:
 
 | Reason | Meaning |
 | --- | --- |
-| `sponsorship_unavailable` | No relayer for this facilitator or the requested network |
+| `sponsorship_unavailable` | No relayer is configured for this facilitator or the requested network |
 | `unsupported_transfer_method` | `assetTransferMethod` is neither `eip3009` nor `permit2` |
 | `permit2_allowance_required` | Payer must approve Permit2 first; see [Gasless deposits](#gasless-deposits) |
 | `authorization_expired` / `authorization_not_yet_valid` | Outside the authorization's validity window |
@@ -318,8 +329,9 @@ Reasons for the sponsored endpoints:
 | `nonce_already_used` | Authorization already redeemed |
 | `simulation_reverted` | The transaction would revert; the message carries the decoded contract error |
 | `gas_ceiling_exceeded` | Estimated gas above the sponsored ceiling |
-| `clearing_action_unavailable` / `clearing_action_mismatch` | Core could not supply the cycle's terms |
-| `chain_unavailable` / `broadcast_failed` | The chain could not be reached; nothing was submitted |
+| `clearing_action_unavailable` | Core could not supply the cycle's terms: the cycle is unknown or not committed, or the participant does not hold that role in it (core answers 400) |
+| `clearing_action_mismatch` | Core's terms prove a different participant from the one requested; nothing is submitted |
+| `chain_unavailable` / `broadcast_failed` | The chain, or a configured network's core or relayer, could not be reached; nothing was submitted |
 | `rate_limited` / `duplicate_in_flight` / `relayer_underfunded` | Throttled; retry later |
 
 Messages for failures on the facilitator's side — `chain_unavailable`, `broadcast_failed`,
@@ -335,11 +347,15 @@ facilitator's relayer submit `claimNetCreditFor` for them:
 
 ```jsonc
 {
-  "cycleId": "eth:1800000000",   // as core names it: text id or the 0x-prefixed on-chain hash
+  "cycleId": "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913:1800000000",  // core's cycle_id_text: <asset>:<period start>
   "creditor": "0x…",
-  "network": "eip155:…"          // optional; defaults to the first configured network
+  "network": "eip155:…"          // optional; omitted, the first configured network whose core knows the cycle
 }
 ```
+
+`cycleId` is the cycle's text id, as core returns it in `cycle_id_text`: the asset's lowercase
+address and the period's start in unix seconds. Core looks cycles up by that id only, so the
+cycle's `0x` on-chain hash is refused as `invalid_payload`.
 
 `/clearing/claim` answers with `{ "success": true, "transaction", "network", "creditor", "cycleId",
 "amount" }`; `/clearing/claim/verify` answers with `{ "isValid": true }` and spends no gas. Both
@@ -348,13 +364,50 @@ report failures as described in [Errors](#errors).
 The request carries no signature and needs none: the ClearingHouse pays the address the cycle's
 committed Merkle leaf names, for the amount that leaf fixes, so a submitter can neither redirect
 nor inflate the payout. Everything the transaction depends on — the ClearingHouse address, the
-amount, the proof — is resolved from core (which is why the facilitator's auth wallet must be able
-to read clearing actions), never taken from the request; the caller only names *which* claim to
-submit. `amount` echoes the committed net credit — in a `Shortfall` cycle the on-chain payout is a
-pro-rata fraction of it.
+amount, the proof — is resolved from core, never taken from the request; the caller only names
+*which* claim to submit. Core serves a claim action to any signed-in wallet, since holding the
+proof only lets a sponsor pay the creditor's gas. `amount` echoes the committed net credit — in a
+`Shortfall` cycle the on-chain payout is a pro-rata fraction of it.
 
 Throttling is configured separately (`X402_CLAIM_*`), and concurrent submissions for the same
 cycle are deduplicated so only one pays gas — the other would revert as `AlreadyClaimed`.
+
+#### Claiming every open credit
+
+Leave out `cycleId` and `/clearing/claim` claims every cycle in which the creditor has an open net
+credit, so a seller can collect on a timer with no cycle bookkeeping of its own. The facilitator
+lists the creditor's positions from core (`GET /core/participants/{creditor}/positions`, which core
+serves to the `facilitator` role) and claims them one after another, soonest payment deadline first,
+up to 20 cycles per request. Claimed cycles leave core's listing, so the next request reaches the
+rest. `/clearing/claim/verify` still needs a `cycleId`.
+
+```jsonc
+{ "creditor": "0x…", "network": "eip155:…" }
+```
+
+The request fails as a whole (`success: false`, the usual `errorReason`) only when the cycles
+cannot be listed: no relayer, an unreachable core, a malformed creditor. Otherwise it succeeds
+with one entry per cycle, and nothing to claim is an empty list:
+
+```jsonc
+{
+  "success": true, "network": "eip155:…", "creditor": "0x…",
+  "claims": [
+    { "cycleId": "0x…", "cycleIdText": "…", "outcome": "claimed", "transaction": "0x…", "amount": "…" },
+    { "cycleId": "0x…", "cycleIdText": "…", "outcome": "not_claimable_yet", "retryable": true, "message": "…" }
+  ]
+}
+```
+
+| `outcome` | Meaning | `retryable` |
+| --- | --- | --- |
+| `claimed` | Paid out to the creditor in `transaction` | — |
+| `already_claimed` | The creditor claimed this cycle before | no |
+| `cycle_finalized` | The cycle is closed: its credit was claimed, or 4mica's operator moved it into the creditor's collateral | no |
+| `not_claimable_yet` | Not committed on-chain yet, or not funded yet; debtors can still pay, and collateral is seized after the finality deadline | yes |
+| any other reason | The claim failed for that reason, as a named-cycle request would report it (`rate_limited`, `simulation_reverted`, …) | as reported |
+
+A request that names a cycle reports these refusals as before, under `simulation_reverted`.
 
 ### Sponsored net-debit payments
 
@@ -371,8 +424,8 @@ The scheme travels under the same `assetTransferMethod` tag as `/deposit`, and e
 
 ```jsonc
 {
-  "cycleId": "eth:1800000000",   // as core names it: text id or the 0x-prefixed on-chain hash
-  "network": "eip155:…",         // optional; defaults to the first configured network
+  "cycleId": "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913:1800000000",  // core's cycle_id_text
+  "network": "eip155:…",         // optional; omitted, the first configured network whose core knows the cycle
   "assetTransferMethod": "eip3009",  // optional; the authorization's shape already says
   "authorization": {
     "from": "0x…",               // the debtor; the funds only ever leave this account
@@ -402,7 +455,8 @@ The signature is what makes this safe to relay: it binds the receiver/spender (t
 the exact amount, and — through the nonce — the cycle it settles, so a submitter can change none
 of them. As with claims, the contract address, the amount and the proof are resolved from core,
 never taken from the request; the digest is built from *those* terms, so a signature over anything
-else simply mismatches.
+else simply mismatches. Unlike a claim action, core serves a debtor's payment action only to the
+debtor itself and to the `facilitator` role, so the auth wallet needs that role here.
 
 Throttling is configured separately (`X402_PAY_*`), and concurrent submissions for the same cycle
 are deduplicated so only one pays gas — the other would revert as `AlreadyPaid`.
@@ -471,7 +525,7 @@ Two asset transfer methods, named as in x402's `scheme_exact_evm`. Send **exactl
 
 ```jsonc
 {
-  "network": "eip155:84532",       // optional; defaults to the first configured network
+  "network": "eip155:84532",       // optional; omitted, the first configured network whose core accepts the asset
   "asset": "0x…",
   "amount": "1000000",             // decimal or 0x-hex, in the token's own decimals
   "assetTransferMethod": "eip3009",
@@ -781,7 +835,8 @@ export X402_NETWORK=eip155:84532
 # default, so an unconfigured facilitator refuses to start rather than pointing
 # itself at a live core API.
 export X402_CORE_API_URL=https://base.sepolia.api.4mica.io/
-# SIWE key used to authenticate against the core API. REQUIRED, per network.
+# SIWE key used to authenticate against the core API. REQUIRED, per network. Core must grant
+# it role `facilitator` and scopes `guarantee:issue` and `payment:read` (see below).
 export X402_AUTH_WALLET_PRIVATE_KEY=0x...
 # Optional: defaults to the network's own coreApiUrl, and 60s respectively.
 export X402_AUTH_URL=https://base.sepolia.api.4mica.io/
@@ -832,8 +887,35 @@ network independently.
 The core API URL and the auth wallet private key are both **required**, whichever form you use —
 there are no defaults for either. A missing value fails configuration loading with a message naming
 the variable, so a misconfigured deployment cannot start up pointed at production or running
-unauthenticated. Note that startup is all-or-nothing across networks: if any configured network
-fails to load its parameters, the process exits rather than serving the remaining ones.
+unauthenticated.
+
+Core decides what the auth wallet may do from its `wallet_roles` entry, which the core operator
+creates; a wallet without one signs in as a plain `user` with only `payment:read`, and `/settle`
+then fails. The entry needs:
+
+- status `active`: a suspended or revoked wallet cannot sign in;
+- role `facilitator`: core issues a guarantee to another recipient only for this role, and serves
+  this role a net creditor's positions (the [sweep](#claiming-every-open-credit)) and a net
+  debtor's `pay_net_debit` action ([`/clearing/pay`](#sponsored-net-debit-payments));
+- scope `guarantee:issue`, for `/settle`;
+- scope `payment:read`, for every clearing action and position read. The scopes are the entry's
+  list, not added to a default, so list both.
+
+A claim action needs neither the role nor any scope beyond `payment:read`: core serves it to any
+signed-in wallet. The facilitator keeps its session itself: when core rejects the access token
+(after rotating the key it signs tokens with, say), it gets a new one and sends the request once
+more.
+
+A network whose core API does not answer at startup does not stop the others: the process starts
+without it, logs the reason at `error`, lists it under `unavailableNetworks` on `/health`, and tries
+it again every 30 seconds until it loads. A relayer whose RPC does not answer, or is on the wrong
+chain, does not take its network down: the network still serves `/verify` and `/settle`, its
+sponsored endpoints answer `chain_unavailable`, `/health` lists its relayer with `belowFloor: true`,
+and the relayer is retried every 30 seconds. Each network gets 20 seconds per attempt, so an RPC
+that accepts connections but never replies cannot hold up the others. Only when no configured
+network can be reached does the process exit. Each network's public parameters are read again every five
+minutes, so a rotated guarantee signer, a changed validator list or a redeployed contract is picked
+up without a restart; a refresh that fails keeps the parameters already in use.
 
 On startup the facilitator loads the public parameters described above and, if the optional x402
 variables are present, initialises the upstream `exact` ERC-3009 facilitator as well. Any schemes
@@ -876,7 +958,8 @@ keeping custody and settlement under your own infrastructure.
 - **Startup** – the process loads configuration from the environment, then calls
   `X402_CORE_API_URL/core/public-params` (or the first `coreApiUrl` listed inside `X402_NETWORKS`) to
   fetch the operator's guarantee signer, the GuaranteeRegistry address, the accepted payment payload
-  versions, and related metadata. Those values are kept in memory and reused for later requests.
+  versions, and related metadata. Those values are kept in memory, reused for later requests, and
+  read again every five minutes.
 - **Gasless deposit (`POST /deposit`)** – the only path where the facilitator acts on-chain. It
   verifies the payer's EIP-3009 authorization, then signs and broadcasts
   `depositStablecoinWithAuthorization` with its relayer key, paying the gas. Collateral is credited

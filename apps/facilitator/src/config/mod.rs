@@ -16,6 +16,7 @@ mod sponsor;
 
 use std::net::SocketAddr;
 use std::str::FromStr;
+use std::time::Duration;
 
 use alloy::sol_types::Eip712Domain;
 use anyhow::{Context, Result, bail};
@@ -93,7 +94,7 @@ impl ServiceConfig {
     }
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct PublicParameters {
     /// The address whose signature every guarantee receipt must carry.
     pub guarantee_signer: Address,
@@ -122,6 +123,8 @@ struct NetworkEnvConfig {
     relayer_private_key: Option<String>,
     relayer_rpc_url: Option<String>,
 }
+
+const PUBLIC_PARAMS_TIMEOUT: Duration = Duration::from_secs(10);
 
 pub async fn load_public_params(api_base: &Url) -> Result<PublicParameters> {
     let params = fetch_public_params(api_base).await?;
@@ -402,7 +405,11 @@ async fn fetch_public_params(base: &Url) -> Result<CorePublicParameters> {
     url.set_path("core/public-params");
 
     let client = reqwest::Client::new();
-    let response = client.get(url).send().await?;
+    let response = client
+        .get(url)
+        .timeout(PUBLIC_PARAMS_TIMEOUT)
+        .send()
+        .await?;
     let response = response.error_for_status()?;
     Ok(response.json::<CorePublicParameters>().await?)
 }

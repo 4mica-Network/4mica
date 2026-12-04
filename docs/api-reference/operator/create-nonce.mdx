@@ -1,9 +1,11 @@
 ---
 title: "Create SIWE nonce"
-description: "Create a nonce and SIWE message template for wallet authentication."
+description: "Create a nonce and the Sign-In with Ethereum values for wallet authentication."
 ---
 
 `POST /auth/nonce`
+
+No authentication. This is the first step of signing in to core: build a Sign-In with Ethereum (SIWE) message from the values returned here, sign it with the wallet, and send it to [`POST /auth/verify`](/api-reference/operator/verify-siwe). The SDKs do this for you when they need a token.
 
 ## Request body
 
@@ -13,14 +15,22 @@ description: "Create a nonce and SIWE message template for wallet authentication
 
 ## Responses
 
-<ResponseField name="nonce" type="string" required />
-<ResponseField name="siwe" type="object" required />
+<ResponseField name="nonce" type="string" required>
+  A single-use nonce, bound to the address.
+</ResponseField>
+<ResponseField name="siwe" type="object" required>
+  The values the SIWE message must carry. Core rejects a message whose domain, URI, chain ID, or statement differs.
+</ResponseField>
 <ResponseField name="siwe.domain" type="string" required />
 <ResponseField name="siwe.uri" type="string" required />
-<ResponseField name="siwe.chain_id" type="number" required />
+<ResponseField name="siwe.chainId" type="number" required />
 <ResponseField name="siwe.statement" type="string" required />
-<ResponseField name="siwe.expiration" type="string" required />
-<ResponseField name="siwe.issued_at" type="string" required />
+<ResponseField name="siwe.issuedAt" type="string" required>
+  RFC 3339 timestamp.
+</ResponseField>
+<ResponseField name="siwe.expiration" type="string" required>
+  RFC 3339 timestamp. The nonce is valid for five minutes by default.
+</ResponseField>
 
 <RequestExample>
 ```bash cURL
@@ -65,29 +75,28 @@ func main() {
 <ResponseExample>
 ```json 200 OK
 {
-  "nonce": "9c1c0c7e",
+  "nonce": "0d6b7c1e-5a52-4b0e-9d6e-2f4f0a3c8b11",
   "siwe": {
-    "domain": "4mica.io",
-    "uri": "https://4mica.io",
-    "chain_id": 84532,
-    "statement": "Sign in to 4Mica",
-    "expiration": "2026-06-22T11:00:00Z",
-    "issued_at": "2026-06-22T10:00:00Z"
+    "domain": "base.sepolia.api.4mica.io",
+    "uri": "https://base.sepolia.api.4mica.io",
+    "chainId": 84532,
+    "statement": "Sign in to 4mica.",
+    "expiration": "2026-12-03T10:05:00+00:00",
+    "issuedAt": "2026-12-03T10:00:00+00:00"
   }
 }
 ```
 ```json 400 Bad Request
-{ "error": "Invalid wallet address" }
+{ "error": "invalid wallet address" }
 ```
 </ResponseExample>
+
+The `domain`, `uri`, and `statement` are deployment settings. Use the values the endpoint returns, not the ones in this example.
 
 ## Status codes
 
 | Code | Description |
 | --- | --- |
-| `200` | Nonce and SIWE template created. |
-| `400` | The wallet address is missing or invalid. |
-| `500` | The operator could not create the nonce. |
-
-Sign the generated SIWE message, then call
-[`POST /auth/verify`](/api-reference/operator/verify-siwe).
+| `200` | Nonce and SIWE values created. |
+| `400` | The wallet address is invalid. |
+| `500` | Core could not create the nonce. |

@@ -13,9 +13,9 @@ use std::str::FromStr;
 
 use alloy::primitives::{Address, B256, U256};
 
-use crate::clearing::{ClaimError, ClaimTerms, PayError, PayTerms};
+use crate::clearing::{ClaimError, ClaimTerms, OpenCredit, PayError, PayTerms};
 use crate::deposit::{DepositError, DepositIntent, Eip2612Permit};
-use crate::error_code::Failure;
+use crate::error_code::{Failure, Refusal};
 use crate::withdraw::{WithdrawError, WithdrawIntent};
 
 #[derive(Clone, Copy, Debug)]
@@ -121,6 +121,8 @@ pub struct HealthResponse {
     pub status: &'static str,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub relayers: Vec<RelayerHealth>,
+    #[serde(rename = "unavailableNetworks", skip_serializing_if = "Vec::is_empty")]
+    pub unavailable_networks: Vec<String>,
 }
 
 #[derive(Serialize)]
@@ -254,7 +256,7 @@ impl VerifyResponse {
 #[derive(Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DepositRequest {
-    /// CAIP-2 network. Omitted uses the facilitator's default (first configured) network.
+    /// CAIP-2 network. Omitted picks the first configured network whose core accepts the asset.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub network: Option<String>,
     pub asset: String,
@@ -386,7 +388,7 @@ pub enum WithdrawAction {
 #[derive(Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct WithdrawRequest {
-    /// CAIP-2 network. Omitted uses the facilitator's default (first configured) network.
+    /// CAIP-2 network. Omitted picks the first configured network whose core accepts the asset.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub network: Option<String>,
     #[serde(flatten)]
@@ -468,11 +470,12 @@ impl WithdrawResponse {
 #[derive(Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ClaimRequest {
-    /// CAIP-2 network. Omitted uses the facilitator's default (first configured) network.
+    /// CAIP-2 network. Omitted picks the first configured network whose core knows the cycle.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub network: Option<String>,
-    /// The cycle as core names it — either the text id or the 0x-prefixed on-chain hash.
-    pub cycle_id: String,
+    /// The cycle as core names it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cycle_id: Option<String>,
     pub creditor: String,
 }
 
@@ -500,6 +503,51 @@ pub struct ClaimResponse {
     pub error_message: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub extra: Option<ResponseExtra>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub claims: Option<Vec<CycleClaim>>,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CycleClaim {
+    pub cycle_id: String,
+    pub cycle_id_text: String,
+    pub outcome: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub transaction: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub amount: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub retryable: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub message: Option<String>,
+}
+
+impl CycleClaim {
+    pub fn claimed(credit: &OpenCredit, tx_hash: B256, terms: &ClaimTerms) -> Self {
+        Self {
+            cycle_id: credit.cycle_id.clone(),
+            cycle_id_text: credit.cycle_id_text.clone(),
+            outcome: "claimed".into(),
+            transaction: Some(format!("{tx_hash:#x}")),
+            amount: Some(terms.amount.to_string()),
+            retryable: None,
+            message: None,
+        }
+    }
+
+    pub fn failed(credit: &OpenCredit, error: &ClaimError) -> Self {
+        let (outcome, retryable) = error.outcome();
+        Self {
+            cycle_id: credit.cycle_id.clone(),
+            cycle_id_text: credit.cycle_id_text.clone(),
+            outcome: outcome.into(),
+            transaction: error.broadcast_tx_hash().map(|hash| format!("{hash:#x}")),
+            amount: None,
+            retryable: Some(retryable),
+            message: Some(error.public_message()),
+        }
+    }
 }
 
 /// A sponsored net-debit payment. The caller names the cycle and supplies the debtor's
@@ -510,10 +558,10 @@ pub struct ClaimResponse {
 #[derive(Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PayRequest {
-    /// CAIP-2 network. Omitted uses the facilitator's default (first configured) network.
+    /// CAIP-2 network. Omitted picks the first configured network whose core knows the cycle.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub network: Option<String>,
-    /// The cycle as core names it — either the text id or the 0x-prefixed on-chain hash.
+    /// The cycle as core names it.
     pub cycle_id: String,
     /// `eip3009` (default) or `permit2`, matching the deposit endpoint. Optional — the
     /// authorization field that is present already identifies the scheme — but a mismatch is
@@ -595,6 +643,16 @@ impl ClaimResponse {
             creditor: Some(format!("{:#x}", terms.creditor)),
             cycle_id: Some(format!("{:#x}", terms.cycle_id)),
             amount: Some(terms.amount.to_string()),
+            ..Self::default()
+        }
+    }
+
+    pub fn swept(network: &str, creditor: Address, claims: Vec<CycleClaim>) -> Self {
+        Self {
+            success: true,
+            network: Some(network.to_string()),
+            creditor: Some(format!("{creditor:#x}")),
+            claims: Some(claims),
             ..Self::default()
         }
     }
@@ -694,6 +752,7 @@ mod tests {
             original_code: Some("CHECKPOINT_REQUIRED".into()),
             details: Some(json!({ "uncheckpointed": 64 })),
             refused: true,
+            recipient: None,
         });
 
         let failure = err.failure(ErrorCode::UnexpectedSettleError);
@@ -709,6 +768,35 @@ mod tests {
         assert_eq!(body["extra"]["retryable"], false);
         assert_eq!(body["extra"]["details"]["uncheckpointed"], 64);
         assert!(body["extra"].get("receipt").is_none());
+    }
+
+    #[test]
+    fn a_conflict_inside_core_is_reported_retryable() {
+        let payment: rpc::PaymentRequestPayload = serde_json::from_value(json!({
+            "version": "v1",
+            "user_address": "0x00000000000000000000000000000000000000aa",
+            "recipient_address": "0x00000000000000000000000000000000000000bb",
+            "cycle_id": format!("0x{}", "33".repeat(32)),
+            "req_id": "0x1",
+            "amount": "10",
+            "asset_address": "0x0000000000000000000000000000000000000000",
+            "timestamp": 1,
+            "salt": format!("0x{}", "44".repeat(32)),
+        }))
+        .unwrap();
+        let err = ValidationError::IssueGuarantee(IssueError::from_core(
+            rpc::ApiClientError::Api {
+                status: reqwest::StatusCode::CONFLICT,
+                message: "request failed, please retry".into(),
+                code: None,
+                details: None,
+            },
+            &payment,
+        ));
+
+        let failure = err.failure(ErrorCode::UnexpectedSettleError);
+        assert_eq!(failure.reason, "unexpected_settle_error");
+        assert!(failure.retryable);
     }
 
     /// The secrets a response must never carry: an RPC URL with its key, the relayer's balance and
@@ -841,5 +929,43 @@ mod tests {
         assert_eq!(body["errorReason"], "settlement_pending");
         assert_eq!(body["transaction"], format!("{tx_hash:#x}"));
         assert_eq!(body["extra"]["retryable"], false);
+    }
+
+    #[test]
+    fn a_sweep_reports_each_cycle_under_its_own_outcome() {
+        let credit = |id: &str| OpenCredit {
+            cycle_id: format!("0x{id}"),
+            cycle_id_text: format!("text-{id}"),
+        };
+        let terms = ClaimTerms {
+            clearing_house: Address::ZERO,
+            cycle_id: B256::ZERO,
+            creditor: Address::ZERO,
+            amount: U256::from(1_000u64),
+            proof: Vec::new(),
+        };
+        let claims = vec![
+            CycleClaim::claimed(&credit("aa"), B256::repeat_byte(0xab), &terms),
+            CycleClaim::failed(&credit("bb"), &ClaimError::RateLimited),
+        ];
+
+        let body = serde_json::to_value(ClaimResponse::swept("eip155:8453", Address::ZERO, claims))
+            .unwrap();
+
+        assert_eq!(body["success"], true);
+        assert_eq!(body["network"], "eip155:8453");
+        assert!(body.get("cycleId").is_none());
+        assert!(body.get("errorReason").is_none());
+        let claimed = &body["claims"][0];
+        assert_eq!(claimed["cycleIdText"], "text-aa");
+        assert_eq!(claimed["outcome"], "claimed");
+        assert_eq!(claimed["amount"], "1000");
+        assert!(claimed["transaction"].is_string());
+        assert!(claimed.get("retryable").is_none());
+        let throttled = &body["claims"][1];
+        assert_eq!(throttled["outcome"], "rate_limited");
+        assert_eq!(throttled["retryable"], true);
+        assert!(throttled.get("amount").is_none());
+        assert!(throttled["message"].is_string());
     }
 }

@@ -32,6 +32,9 @@ vi.mock("@clerk/clerk-react", () => ({
   useClerk: () => ({ signOut }),
 }));
 vi.mock("@stores/hooks", () => ({ useAppDispatch: () => dispatch }));
+vi.mock("@stores/session", () => ({
+  resetSession: () => ({ type: "SESSION_RESET" }),
+}));
 vi.mock("@stores/user/actions", () => ({
   fetchUser: () => ({ type: "FETCH_USER_REQUESTED" }),
 }));
@@ -80,6 +83,45 @@ describe("CurrentUserProvider", () => {
       expect(seen).toHaveLength(1);
     });
     expect(seen[0]).toBe("jwt-token");
+  });
+
+  it("mounts children only after the session reset, so the reset cannot cancel their loads", async () => {
+    function PageThatLoads() {
+      useEffect(() => {
+        dispatch({ type: "PAGE_LOAD" });
+      }, []);
+      return <div data-testid="page" />;
+    }
+    const types = () =>
+      dispatch.mock.calls.map(([action]) => (action as { type: string }).type);
+
+    const view = render(
+      <CurrentUserProvider>
+        <PageThatLoads />
+      </CurrentUserProvider>,
+    );
+
+    await screen.findByTestId("page");
+    expect(types().indexOf("SESSION_RESET")).toBeLessThan(
+      types().indexOf("PAGE_LOAD"),
+    );
+
+    dispatch.mockClear();
+    useAuth.mockReturnValue({
+      isSignedIn: true,
+      userId: "user_456",
+      getToken: async () => "jwt-token",
+    });
+    view.rerender(
+      <CurrentUserProvider>
+        <PageThatLoads />
+      </CurrentUserProvider>,
+    );
+
+    await screen.findByTestId("page");
+    expect(types().lastIndexOf("SESSION_RESET")).toBeLessThan(
+      types().indexOf("PAGE_LOAD"),
+    );
   });
 
   it("shows the loader instead of children while the token is not ready", () => {

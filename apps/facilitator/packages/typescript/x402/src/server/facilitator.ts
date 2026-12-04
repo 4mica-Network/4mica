@@ -13,6 +13,7 @@ const MAINNET_FACILITATOR_URL = 'https://payment.4mica.io'
 /** The hosted 4mica facilitator for each network it serves. */
 export const FACILITATOR_URLS: Readonly<Partial<Record<Network, string>>> = {
   'eip155:84532': TESTNET_FACILITATOR_URL,
+  'eip155:11155111': TESTNET_FACILITATOR_URL,
   'eip155:8453': MAINNET_FACILITATOR_URL,
 }
 
@@ -46,7 +47,7 @@ export type FourMicaSettleResponse = SettleResponse & {
 export class FourMicaFacilitatorClient extends HTTPFacilitatorClient {
   private readonly networks?: ReadonlySet<string>
 
-  /** Defaults to the hosted Base Sepolia facilitator. */
+  /** Defaults to the hosted testnet facilitator, which serves Base Sepolia and Ethereum Sepolia. */
   constructor(config: FourMicaFacilitatorConfig = {}) {
     const { networks, ...facilitatorConfig } = config
     super({ ...facilitatorConfig, url: facilitatorConfig.url ?? TESTNET_FACILITATOR_URL })

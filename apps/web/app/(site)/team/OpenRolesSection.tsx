@@ -1,4 +1,4 @@
-import ViewOpenRolesButton from "@components/ViewOpenRolesButton";
+import CareersButton from "@components/CareersButton";
 import { messages } from "@/i18n";
 
 export default function OpenRolesSection() {
@@ -15,7 +15,7 @@ export default function OpenRolesSection() {
           {messages.team.openRolesTitle}
         </h2>
         <div className="mt-6">
-          <ViewOpenRolesButton />
+          <CareersButton />
         </div>
       </div>
     </section>

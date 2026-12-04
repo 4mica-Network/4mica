@@ -12,6 +12,7 @@ pub(super) struct Facilitator {
     /// `None` when none was configured; every call then fails with
     /// [`SponsorshipError::NotConfigured`] rather than silently doing nothing.
     base_url: Option<Url>,
+    network: String,
 }
 
 impl Clone for Facilitator {
@@ -19,15 +20,17 @@ impl Clone for Facilitator {
         Self {
             http: self.http.clone(),
             base_url: self.base_url.clone(),
+            network: self.network.clone(),
         }
     }
 }
 
 impl Facilitator {
-    pub(super) fn new(base_url: Option<Url>) -> Self {
+    pub(super) fn new(base_url: Option<Url>, chain_id: u64) -> Self {
         Self {
             http: reqwest::Client::new(),
             base_url,
+            network: format!("eip155:{chain_id}"),
         }
     }
 
@@ -45,14 +48,21 @@ impl Facilitator {
         Resp: serde::de::DeserializeOwned,
     {
         let url = self.endpoint(path)?;
-        let response = self.http.post(url).json(body).send().await.map_err(|err| {
-            let message = format!("facilitator request failed: {err}");
-            if err.is_connect() || err.is_builder() {
-                SponsorshipError::Transport(message)
-            } else {
-                SponsorshipError::OutcomeUnknown(message)
-            }
-        })?;
+        let body = self.with_network(body)?;
+        let response = self
+            .http
+            .post(url)
+            .json(&body)
+            .send()
+            .await
+            .map_err(|err| {
+                let message = format!("facilitator request failed: {err}");
+                if err.is_connect() || err.is_builder() {
+                    SponsorshipError::Transport(message)
+                } else {
+                    SponsorshipError::OutcomeUnknown(message)
+                }
+            })?;
 
         let status = response.status();
         let bytes = response.bytes().await.map_err(|err| {
@@ -78,6 +88,22 @@ impl Facilitator {
         serde_json::from_slice(&bytes).map_err(|err| {
             SponsorshipError::OutcomeUnknown(format!("malformed facilitator response: {err}"))
         })
+    }
+
+    fn with_network<Req>(&self, body: &Req) -> Result<serde_json::Value, SponsorshipError>
+    where
+        Req: Serialize + ?Sized,
+    {
+        let mut body = serde_json::to_value(body).map_err(|err| {
+            SponsorshipError::InvalidParams(format!("unserializable facilitator request: {err}"))
+        })?;
+        if let Some(fields) = body.as_object_mut() {
+            let named = fields.get("network").is_some_and(|value| !value.is_null());
+            if !named {
+                fields.insert("network".into(), self.network.clone().into());
+            }
+        }
+        Ok(body)
     }
 
     fn endpoint(&self, path: &str) -> Result<Url, SponsorshipError> {
@@ -150,5 +176,39 @@ impl FacilitatorFailure {
         message: Option<String>,
     ) -> DepositError {
         DepositError::from_facilitator(reason, message, self.retryable(), self.eip2612_nonce())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn facilitator() -> Facilitator {
+        Facilitator::new(None, 11155111)
+    }
+
+    #[test]
+    fn every_request_names_the_clients_network() {
+        let body = facilitator()
+            .with_network(&json!({ "asset": "0x1", "amount": "1" }))
+            .unwrap();
+        assert_eq!(
+            body,
+            json!({ "asset": "0x1", "amount": "1", "network": "eip155:11155111" })
+        );
+    }
+
+    #[test]
+    fn a_null_network_is_replaced_and_a_named_one_is_kept() {
+        let filled = facilitator()
+            .with_network(&json!({ "network": null }))
+            .unwrap();
+        assert_eq!(filled, json!({ "network": "eip155:11155111" }));
+
+        let kept = facilitator()
+            .with_network(&json!({ "network": "eip155:84532" }))
+            .unwrap();
+        assert_eq!(kept, json!({ "network": "eip155:84532" }));
     }
 }

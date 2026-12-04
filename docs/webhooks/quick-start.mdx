@@ -3,14 +3,26 @@ title: "Quick Start"
 description: "Set up 4Mica webhooks quickly."
 ---
 
-Start with one HTTPS endpoint and subscribe only to the events your product
-needs.
+<Warning>
+  Webhooks are under construction. You can register an endpoint in the 4Mica
+  dashboard today, but 4Mica does not send deliveries yet and has not published
+  the signature scheme. Do not rely on webhooks in production. We will announce
+  when webhook support is ready.
+</Warning>
+
+Register one HTTPS endpoint in the 4Mica dashboard, under **Settings →
+Developer → Webhooks**, and subscribe only to the events your product needs.
+No deliveries are sent yet, so what follows is a handler design you can build
+and test against your own sample payloads.
 
 ## Create a handler
 
 Your handler should preserve the raw request body, verify the signature, reject
 invalid deliveries, deduplicate by event ID, and return a successful response
 quickly.
+
+`verifyWebhookSignature` below is a placeholder for a function you write. 4Mica
+has not published the header names or the signing algorithm yet.
 
 ```javascript Node.js
 app.post("/webhooks/4mica", rawBodyMiddleware, async (req, res) => {
@@ -34,21 +46,29 @@ app.post("/webhooks/4mica", rawBodyMiddleware, async (req, res) => {
 
 ## Choose events
 
+These four are planned protocol events. They are not in the dashboard's event
+list yet; see the [overview](/webhooks/overview#what-exists-today) for the
+events you can select today.
+
 - Use [`collateral.deposited`](/webhooks/events/collateral-deposited) to refresh
   wallet collateral.
 - Use [`guarantee.settled`](/webhooks/events/guarantee-settled) to reconcile
-  payment completion.
+  a guarantee whose cycle has settled.
 - Use [`withdrawal.requested`](/webhooks/events/withdrawal-requested) to show a
   pending withdrawal.
 - Use [`withdrawal.finalized`](/webhooks/events/withdrawal-finalized) to mark
   funds withdrawn.
 
-## Test before production
+## Test your handler
+
+Until 4Mica sends deliveries, post the example payloads to your endpoint
+yourself.
 
 1. Send a valid example payload from the event page.
 2. Send the same event ID twice and confirm the second delivery has no effect.
 3. Send events out of order and confirm your state remains correct.
-4. Send a modified body with an invalid signature and confirm it is rejected.
+4. Send a body your placeholder verification rejects and confirm the handler
+   returns an error.
 5. Make the worker fail temporarily and confirm the event can be retried safely.
 
-See [webhook security](/webhooks/security) before accepting live deliveries.
+See [webhook security](/webhooks/security) for what verification will need.

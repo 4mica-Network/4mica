@@ -11,13 +11,14 @@ use crate::{
 };
 
 const DEFAULT_AUTH_REFRESH_MARGIN_SECS: u64 = 60;
-const DEFAULT_RPC_URL: &str = "https://base.sepolia.api.4mica.io/";
+const DEFAULT_RPC_URL: &str = "https://base.api.4mica.io/";
 
 /// A network this SDK has a default core endpoint for. Parses from the shorthand (`"base"`) or
 /// the CAIP-2 id (`"eip155:8453"`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Network {
     Base,
+    Ethereum,
     BaseSepolia,
     EthereumSepolia,
 }
@@ -26,6 +27,7 @@ impl Network {
     pub fn caip2(&self) -> &'static str {
         match self {
             Self::Base => "eip155:8453",
+            Self::Ethereum => "eip155:1",
             Self::BaseSepolia => "eip155:84532",
             Self::EthereumSepolia => "eip155:11155111",
         }
@@ -34,8 +36,17 @@ impl Network {
     pub fn rpc_url(&self) -> &'static str {
         match self {
             Self::Base => "https://base.api.4mica.io/",
+            Self::Ethereum => "https://ethereum.api.4mica.io/",
             Self::BaseSepolia => "https://base.sepolia.api.4mica.io/",
             Self::EthereumSepolia => "https://ethereum.sepolia.api.4mica.io/",
+        }
+    }
+
+    pub fn facilitator_url(&self) -> Option<&'static str> {
+        match self {
+            Self::Base => Some("https://payment.4mica.io/"),
+            Self::Ethereum => None,
+            Self::BaseSepolia | Self::EthereumSepolia => Some("https://testnet.payment.4mica.io/"),
         }
     }
 }
@@ -43,9 +54,11 @@ impl Network {
 impl FromStr for Network {
     type Err = ConfigError;
 
+    /// A shorthand or CAIP-2 id, ignoring case and surrounding whitespace, as the other SDKs do.
     fn from_str(value: &str) -> Result<Self, Self::Err> {
-        match value {
+        match value.trim().to_ascii_lowercase().as_str() {
             "base" | "eip155:8453" => Ok(Self::Base),
+            "ethereum" | "eip155:1" => Ok(Self::Ethereum),
             "base-sepolia" | "eip155:84532" => Ok(Self::BaseSepolia),
             "ethereum-sepolia" | "eip155:11155111" => Ok(Self::EthereumSepolia),
             _ => Err(ConfigError::InvalidValue(format!(
@@ -107,6 +120,7 @@ pub struct ClientBuilder<S = PrivateKeySigner> {
     auth_url: Option<String>,
     auth_refresh_margin_secs: Option<u64>,
     facilitator_url: Option<String>,
+    network_facilitator_url: Option<&'static str>,
 }
 
 impl ClientBuilder<PrivateKeySigner> {
@@ -154,12 +168,14 @@ impl ClientBuilder<PrivateKeySigner> {
 impl<S> ClientBuilder<S> {
     pub fn rpc_url(mut self, rpc_url: impl Into<String>) -> Self {
         self.rpc_url = Some(rpc_url.into());
+        self.network_facilitator_url = None;
         self
     }
 
-    /// Points the client at a known network's default core endpoint.
+    /// Points the client at a known network's default core endpoint and hosted facilitator.
     pub fn network(mut self, network: Network) -> Self {
         self.rpc_url = Some(network.rpc_url().to_string());
+        self.network_facilitator_url = network.facilitator_url();
         self
     }
 
@@ -265,6 +281,7 @@ impl<S> ClientBuilder<S> {
         let facilitator_url = self
             .facilitator_url
             .as_deref()
+            .or(self.network_facilitator_url)
             .map(validate_url)
             .transpose()
             .map_err(|e| ConfigError::InvalidValue(format!("facilitator_url: {e}")))?;
@@ -308,6 +325,7 @@ impl<S> Default for ClientBuilder<S> {
             auth_url: None,
             auth_refresh_margin_secs: None,
             facilitator_url: None,
+            network_facilitator_url: Network::Base.facilitator_url(),
         }
     }
 }
@@ -327,6 +345,16 @@ mod tests {
 
     fn valid_signer() -> PrivateKeySigner {
         PrivateKeySigner::from_str(VALID_PRIVATE_KEY).expect("Invalid private key")
+    }
+
+    #[test]
+    fn network_names_ignore_case_and_surrounding_whitespace() {
+        assert_eq!(
+            Network::from_str(" Base-Sepolia\n").unwrap(),
+            Network::BaseSepolia
+        );
+        assert_eq!(Network::from_str("EIP155:8453").unwrap(), Network::Base);
+        assert!(Network::from_str("base sepolia").is_err());
     }
 
     #[test]
@@ -359,6 +387,43 @@ mod tests {
         };
         assert_eq!(auth.auth_url.as_str(), DEFAULT_RPC_URL);
         assert_eq!(auth.refresh_margin_secs, DEFAULT_AUTH_REFRESH_MARGIN_SECS);
+        assert_eq!(
+            config.facilitator_url.as_ref().map(Url::as_str),
+            Some("https://payment.4mica.io/")
+        );
+    }
+
+    #[test]
+    fn test_network_brings_its_hosted_facilitator() {
+        let facilitator = |builder: ClientBuilder| {
+            builder
+                .signer(valid_signer())
+                .build()
+                .expect("config should build")
+                .facilitator_url
+                .map(|url| url.to_string())
+        };
+        assert_eq!(
+            facilitator(ClientBuilder::default().network(Network::EthereumSepolia)).as_deref(),
+            Some("https://testnet.payment.4mica.io/")
+        );
+        assert_eq!(
+            facilitator(ClientBuilder::default().network(Network::Ethereum)),
+            None
+        );
+        assert_eq!(
+            facilitator(
+                ClientBuilder::default()
+                    .facilitator_url("https://mine.example/")
+                    .network(Network::Base)
+            )
+            .as_deref(),
+            Some("https://mine.example/")
+        );
+        assert_eq!(
+            facilitator(ClientBuilder::default().rpc_url(VALID_RPC_URL)),
+            None
+        );
     }
 
     #[test]

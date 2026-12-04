@@ -1,10 +1,13 @@
 /**
- * Core's two listings for a wallet: the positions it can still settle, and
+ * Core's listings for a wallet: the positions it can still settle, and
  * the guarantees it issued in a cycle. The wire shapes are the ones
  * `crates/rpc/src/core.rs` in 4mica-core serializes.
  */
 import { describe, expect, it } from "vitest";
+import type { ClientCtx } from "@/client/ctx";
+import { PaymentClient } from "@/client/payment";
 import { InvalidParamsError, RpcError } from "@/errors";
+import { RecipientGuaranteesPage } from "@/models";
 import { RpcProxy } from "@/rpc";
 import { MockCore, ok, PAYER } from "./helpers/core";
 
@@ -217,5 +220,97 @@ describe("listPayerGuarantees", () => {
       CYCLE_ID,
     );
     expect(guarantees[0].status).toBe("SOMETHING_NEW");
+  });
+});
+
+describe("listRecipientGuarantees", () => {
+  const path = `/core/recipients/${SELLER}/guarantees`;
+  const guarantee = (reqId: string, status = "FINALIZED_PAYABLE") => ({
+    guarantee_id: `g-${reqId}`,
+    payer: PAYER.address.toLowerCase(),
+    req_id: reqId,
+    amount: "100000",
+    timestamp: 1_767_225_700,
+    status,
+  });
+  const page = (guarantees: unknown[], next?: string) => ({
+    cycle_id: CYCLE_ID,
+    cycle_id_text: CYCLE_TEXT,
+    asset_address: USDC.toLowerCase(),
+    recipient: SELLER.toLowerCase(),
+    guarantees,
+    ...(next ? { next_cursor: next } : {}),
+  });
+
+  it("asks for one cycle by its on-chain id, and reads who paid", async () => {
+    const core = new MockCore({
+      [`GET ${path}`]: () => ok(page([guarantee("42", "SETTLED")])),
+    });
+    const listed = await proxy(core).listRecipientGuarantees(SELLER, CYCLE_ID);
+    expect(core.requests[0].url.searchParams.get("cycle_id")).toBe(CYCLE_ID);
+    expect(core.requests[0].url.searchParams.has("limit")).toBe(false);
+    expect(core.requests[0].headers.get("authorization")).toBe("Bearer token");
+    expect(listed).toMatchObject({
+      cycleId: CYCLE_ID,
+      cycleIdText: CYCLE_TEXT,
+      assetAddress: USDC,
+      recipient: SELLER,
+      nextCursor: undefined,
+    });
+    expect(listed.guarantees).toEqual([
+      {
+        guaranteeId: "g-42",
+        payer: PAYER.address,
+        reqId: 42n,
+        amount: 100_000n,
+        timestamp: 1_767_225_700,
+        status: "SETTLED",
+      },
+    ]);
+  });
+
+  it("pages with the cursor core hands back", async () => {
+    const core = new MockCore({
+      [`GET ${path}`]: ({ url }) =>
+        url.searchParams.get("after") === "cursor-1"
+          ? ok(page([guarantee("2")]))
+          : ok(page([guarantee("1")], "cursor-1")),
+    });
+    const rpc = proxy(core);
+    const first = await rpc.listRecipientGuarantees(SELLER, CYCLE_ID, {
+      limit: 1,
+    });
+    expect(core.requests[0].url.searchParams.get("limit")).toBe("1");
+    expect(first.nextCursor).toBe("cursor-1");
+    const second = await rpc.listRecipientGuarantees(SELLER, CYCLE_ID, {
+      limit: 1,
+      after: first.nextCursor,
+    });
+    expect(core.requests[1].url.searchParams.get("after")).toBe("cursor-1");
+    expect(second.guarantees.map((g) => g.reqId)).toEqual([2n]);
+    expect(second.nextCursor).toBeUndefined();
+  });
+
+  it("refuses a text cycle id before asking core", async () => {
+    const core = new MockCore({});
+    await expect(
+      proxy(core).listRecipientGuarantees(SELLER, CYCLE_TEXT),
+    ).rejects.toThrow();
+    expect(core.requests).toEqual([]);
+  });
+
+  it("is what the payment client lists as received, for its own address", async () => {
+    const core = new MockCore({
+      [`GET /core/recipients/${PAYER.address}/guarantees`]: () =>
+        ok({ ...page([guarantee("9")]), recipient: PAYER.address }),
+    });
+    const payment = new PaymentClient({
+      rpc: proxy(core),
+      signerAddress: PAYER.address,
+    } as unknown as ClientCtx);
+    const received = await payment.listReceived(CYCLE_ID, { limit: 5 });
+    expect(core.requests[0].url.searchParams.get("limit")).toBe("5");
+    expect(received).toBeInstanceOf(RecipientGuaranteesPage);
+    expect(received.guarantees.map((g) => g.reqId)).toEqual([9n]);
   });
 });

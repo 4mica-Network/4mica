@@ -68,6 +68,7 @@ impl From<NoRelayer> for WithdrawError {
         match err {
             NoRelayer::NotConfigured => Self::NoRelayerConfigured,
             NoRelayer::Network(network) => Self::NoRelayer(network),
+            unavailable @ NoRelayer::Unavailable(_) => Self::Chain(unavailable.into()),
         }
     }
 }

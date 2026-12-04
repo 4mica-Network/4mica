@@ -653,6 +653,39 @@ mod tests {
     }
 
     #[test]
+    fn a_call_returning_no_data_is_a_simulation_revert() {
+        let err = classify_call_error(alloy::contract::Error::ZeroData(
+            "DOMAIN_SEPARATOR".into(),
+            alloy::sol_types::Error::Overrun.into(),
+        ));
+        assert_eq!(err.code(), ErrorCode::SimulationReverted);
+        assert!(!err.is_retryable());
+        assert!(err.to_string().contains("no contract"), "{err}");
+    }
+
+    #[test]
+    fn an_undecodable_result_is_a_simulation_revert() {
+        let err = classify_call_error(alloy::contract::Error::AbiError(
+            alloy::sol_types::Error::Overrun.into(),
+        ));
+        assert_eq!(err.code(), ErrorCode::SimulationReverted);
+    }
+
+    #[test]
+    fn an_asset_the_network_does_not_accept_names_the_request() {
+        let err = DepositError::UnsupportedAsset {
+            asset: TOKEN,
+            networks: "eip155:84532".into(),
+        };
+        assert_eq!(err.code(), ErrorCode::InvalidPayload);
+        assert!(!err.is_retryable());
+        assert_eq!(
+            err.public_message(),
+            format!("asset {TOKEN} is not accepted on eip155:84532")
+        );
+    }
+
+    #[test]
     fn transport_failure_stays_a_chain_error() {
         let err = classify_call_error(rpc_error(-32000, "connection refused"));
         assert_eq!(err.code(), ErrorCode::ChainUnavailable);

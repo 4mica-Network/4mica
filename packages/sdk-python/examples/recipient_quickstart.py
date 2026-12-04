@@ -15,7 +15,8 @@ async def main() -> None:
         receipt = await client.payment.issue_guarantee(request)
         guarantee = client.payment.verify_guarantee(receipt)
         print("guaranteed", guarantee.amount, "in cycle", hex(guarantee.cycle_id))
-        print("payments received:", len(await client.payment.list_received()))
+        received = await client.payment.list_received(request.payload.cycle_id)
+        print("guarantees received this cycle:", len(received.guarantees))
 
 
 if __name__ == "__main__":

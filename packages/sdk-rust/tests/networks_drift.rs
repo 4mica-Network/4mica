@@ -10,8 +10,9 @@ const NETWORKS_JSON: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../sdk/network
 const SOURCE: &str = "packages/sdk/networks.json";
 
 /// The exhaustive match below makes a new variant a compile error here.
-const ALL_VARIANTS: [Network; 3] = [
+const ALL_VARIANTS: [Network; 4] = [
     Network::Base,
+    Network::Ethereum,
     Network::BaseSepolia,
     Network::EthereumSepolia,
 ];
@@ -19,7 +20,7 @@ const ALL_VARIANTS: [Network; 3] = [
 #[allow(dead_code)]
 fn exhaustive(network: Network) {
     match network {
-        Network::Base | Network::BaseSepolia | Network::EthereumSepolia => {}
+        Network::Base | Network::Ethereum | Network::BaseSepolia | Network::EthereumSepolia => {}
     }
 }
 
@@ -66,6 +67,11 @@ fn every_json_network_parses_to_a_matching_variant() {
             network.rpc_url(),
             rpc_url,
             "{shorthand}: Network::rpc_url() drifted from {SOURCE} rpcUrl"
+        );
+        assert_eq!(
+            network.facilitator_url(),
+            entry["facilitatorUrl"].as_str(),
+            "{shorthand}: Network::facilitator_url() drifted from {SOURCE} facilitatorUrl"
         );
 
         let by_caip2 = Network::from_str(caip2).unwrap_or_else(|e| {

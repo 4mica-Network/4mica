@@ -1,0 +1,119 @@
+---
+title: "Submit a checkpoint"
+description: "Submit a payer's signed running total for a settlement cycle."
+---
+
+`POST /core/checkpoints`
+
+A checkpoint covers every payment the payer made in the cycle with a timestamp at or below `timestamp_cutoff`. `cumulative_gross` is the sum of those payments. Core recomputes the sum and refuses a checkpoint that disagrees. Build one from the [checkpoint batch](/api-reference/operator/checkpoint-batch).
+
+Once a checkpoint is accepted, core refuses a new payment stamped at or before its cutoff.
+
+## Authorization
+
+<ParamField path="Authorization" type="string" required post={["header"]}>
+  `Bearer <access_token>`. The token must belong to the payer, or have the `admin` or `facilitator` role.
+</ParamField>
+
+## Request body
+
+<ParamField path="payload" type="object" required />
+<ParamField path="payload.payer" type="string" required />
+<ParamField path="payload.cycle_id" type="string" required>
+  On-chain cycle ID, 32 bytes as hex.
+</ParamField>
+<ParamField path="payload.asset_address" type="string" required />
+<ParamField path="payload.cumulative_gross" type="string" required>
+  Sum of the covered payments in base units, as a hex quantity.
+</ParamField>
+<ParamField path="payload.timestamp_cutoff" type="number" required>
+  Unix seconds. It must not be in the future.
+</ParamField>
+<ParamField path="signature" type="string" required>
+  The payer's 65-byte EIP-712 signature over the payload under the `ClearingHouse` domain, as hex.
+</ParamField>
+
+## Responses
+
+<ResponseField name="cycle_id" type="string" required />
+<ResponseField name="cycle_id_text" type="string" required />
+<ResponseField name="asset_address" type="string" required />
+<ResponseField name="payer" type="string" required />
+<ResponseField name="cumulative_gross" type="string" required>
+  Decimal string.
+</ResponseField>
+<ResponseField name="timestamp_cutoff" type="number" required />
+<ResponseField name="covered" type="number" required>
+  How many payments this checkpoint newly covers. `0` when it repeats the latest accepted checkpoint, which core accepts again.
+</ResponseField>
+
+<RequestExample>
+```bash cURL
+curl -X POST "https://base.sepolia.api.4mica.io/core/checkpoints" \
+  -H "Authorization: Bearer $ACCESS_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "payload": {
+      "payer": "0x1111111111111111111111111111111111111111",
+      "cycle_id": "0x4444444444444444444444444444444444444444444444444444444444444444",
+      "asset_address": "0xba50Cd2A20f6DA35D788639E581bca8d0B5d4D5f",
+      "cumulative_gross": "0x61a800",
+      "timestamp_cutoff": 1796292000
+    },
+    "signature": "0xPayerSignature"
+  }'
+```
+```javascript title="Fetch"
+const response = await fetch("https://base.sepolia.api.4mica.io/core/checkpoints", {
+  method: "POST",
+  headers: {
+    Authorization: `Bearer ${process.env.ACCESS_TOKEN}`,
+    "Content-Type": "application/json",
+  },
+  body: JSON.stringify({ payload, signature }),
+});
+console.log(await response.json());
+```
+```python Python
+import os
+import requests
+url = "https://base.sepolia.api.4mica.io/core/checkpoints"
+print(requests.post(url, json={"payload": payload, "signature": signature}, headers={"Authorization": f"Bearer {os.environ['ACCESS_TOKEN']}"}).json())
+```
+</RequestExample>
+
+<ResponseExample>
+```json 200 OK
+{
+  "cycle_id": "0x4444444444444444444444444444444444444444444444444444444444444444",
+  "cycle_id_text": "0xba50cd2a20f6da35d788639e581bca8d0b5d4d5f:1796256000",
+  "asset_address": "0xba50Cd2A20f6DA35D788639E581bca8d0B5d4D5f",
+  "payer": "0x1111111111111111111111111111111111111111",
+  "cumulative_gross": "6400000",
+  "timestamp_cutoff": 1796292000,
+  "covered": 64
+}
+```
+```json 400 Bad Request
+{
+  "error": "checkpoint cumulative gross 6300000 does not match the 6400000 core computes for the covered authorizations",
+  "code": "CHECKPOINT_MISMATCH",
+  "details": {
+    "cycle_id": "0x4444444444444444444444444444444444444444444444444444444444444444",
+    "cycle_id_text": "0xba50cd2a20f6da35d788639e581bca8d0b5d4d5f:1796256000",
+    "asset_address": "0xba50Cd2A20f6DA35D788639E581bca8d0B5d4D5f",
+    "payer": "0x1111111111111111111111111111111111111111"
+  }
+}
+```
+</ResponseExample>
+
+## Status codes
+
+| Code | Description |
+| --- | --- |
+| `200` | Checkpoint accepted. |
+| `400` | The checkpoint is malformed, its signature does not verify, its cutoff is in the future, it covers no new payments, or the cycle no longer accepts checkpoints. With `code` `CHECKPOINT_MISMATCH`, the total or cutoff disagrees with the payments core holds. |
+| `401` | The bearer token is missing or invalid, or belongs to another wallet. |
+| `409` | A concurrent update interfered. Retry. |
+| `500` | Core could not store the checkpoint. |

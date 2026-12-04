@@ -1,0 +1,68 @@
+---
+title: "Refresh tokens"
+description: "Exchange a refresh token for a new access token and refresh token."
+---
+
+`POST /auth/refresh`
+
+No authentication. Core rotates the refresh token on every call: the one you send stops working, and the response carries its replacement. A refresh token lasts 30 days by default.
+
+## Request body
+
+<ParamField path="refresh_token" type="string" required>
+  The refresh token from [`POST /auth/verify`](/api-reference/operator/verify-siwe) or from the previous refresh.
+</ParamField>
+
+## Responses
+
+<ResponseField name="access_token" type="string" required />
+<ResponseField name="refresh_token" type="string" required>
+  The new refresh token. Store it in place of the old one.
+</ResponseField>
+<ResponseField name="expires_in" type="number" required>
+  Access token lifetime in seconds. 900 by default.
+</ResponseField>
+
+<RequestExample>
+```bash cURL
+curl -X POST "https://base.sepolia.api.4mica.io/auth/refresh" \
+  -H "Content-Type: application/json" \
+  -d '{ "refresh_token": "refresh_3f9a..." }'
+```
+```javascript title="Fetch"
+const response = await fetch("https://base.sepolia.api.4mica.io/auth/refresh", {
+  method: "POST",
+  headers: {
+    "Content-Type": "application/json",
+  },
+  body: JSON.stringify({ refresh_token: refreshToken }),
+});
+console.log(await response.json());
+```
+```python Python
+import requests
+url = "https://base.sepolia.api.4mica.io/auth/refresh"
+print(requests.post(url, json={"refresh_token": refresh_token}).json())
+```
+</RequestExample>
+
+<ResponseExample>
+```json 200 OK
+{
+  "access_token": "eyJhbGciOi...",
+  "refresh_token": "refresh_8c1d...",
+  "expires_in": 900
+}
+```
+```json 401 Unauthorized
+{ "error": "refresh token expired" }
+```
+</ResponseExample>
+
+## Status codes
+
+| Code | Description |
+| --- | --- |
+| `200` | New tokens issued. |
+| `401` | The refresh token is unknown (`invalid refresh token`), or it has expired, been used already, or been revoked (`refresh token expired`). Sign in again. |
+| `500` | Core could not issue tokens. |

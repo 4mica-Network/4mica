@@ -21,12 +21,14 @@ use crate::issuer::{GuaranteeIssuer, IssueError};
 use crate::limits::{SponsorGuard, SponsorLimits};
 use crate::verifier::ReceiptValidator;
 
-use super::handlers::build_router;
+use super::handlers::{build_live_router, build_router, first_accepted};
 use super::model::{
     PayResponse, PaymentRequirements, SettleRequest, SettleResponse, SupportedKind, VerifyRequest,
     VerifyResponse, X402PaymentPayload,
 };
-use super::state::{AppState, FourMicaHandler, SharedState, SponsorGuards, ValidationError};
+use super::state::{
+    AppState, FourMicaHandler, LiveState, SharedState, SponsorGuards, ValidationError,
+};
 
 #[tokio::test]
 async fn verify_endpoint_accepts_valid_payload() {
@@ -799,8 +801,8 @@ async fn verify_treats_a_null_validation_requirement_as_ungated() {
 async fn verify_rejects_a_validation_differing_only_in_deadline_or_params() {
     let cases = [
         (
-            json!({ "validator": TEST_VALIDATOR, "subject": TEST_SUBJECT, "deadline": 1_800_000_000u64 }),
-            json!({ "validator": TEST_VALIDATOR, "subject": TEST_SUBJECT, "deadline": 1_900_000_000u64 }),
+            json!({ "validator": TEST_VALIDATOR, "subject": TEST_SUBJECT, "deadline": 4_000_000_000u64 }),
+            json!({ "validator": TEST_VALIDATOR, "subject": TEST_SUBJECT, "deadline": 4_100_000_000u64 }),
             "deadline",
         ),
         (
@@ -810,7 +812,7 @@ async fn verify_rejects_a_validation_differing_only_in_deadline_or_params() {
         ),
         // A signed requirement that simply omits what the server asked for must fail too.
         (
-            json!({ "validator": TEST_VALIDATOR, "subject": TEST_SUBJECT, "deadline": 1_800_000_000u64 }),
+            json!({ "validator": TEST_VALIDATOR, "subject": TEST_SUBJECT, "deadline": 4_000_000_000u64 }),
             json!({ "validator": TEST_VALIDATOR, "subject": TEST_SUBJECT }),
             "deadline",
         ),
@@ -851,7 +853,7 @@ async fn verify_accepts_a_validation_matching_on_every_optional_field() {
     let validation = json!({
         "validator": TEST_VALIDATOR,
         "subject": TEST_SUBJECT,
-        "deadline": 1_800_000_000u64,
+        "deadline": 4_000_000_000u64,
         "params": "0xabcd"
     });
 
@@ -866,6 +868,44 @@ async fn verify_accepts_a_validation_matching_on_every_optional_field() {
     .await;
 
     assert!(response.is_valid, "reason: {:?}", response.invalid_reason);
+}
+
+#[tokio::test]
+async fn a_validation_deadline_that_has_passed_is_refused_before_core() {
+    let validation =
+        json!({ "validator": TEST_VALIDATOR, "subject": TEST_SUBJECT, "deadline": 1u64 });
+    let issuer = Arc::new(MockIssuer::success());
+    let state = test_state(Arc::new(MockVerifier::success()), issuer.clone());
+
+    let response = post_verify(
+        state.clone(),
+        &VerifyRequest {
+            x402_version: Some(2),
+            payment_payload: payment_payload_v2_inner("10", Some(validation.clone())),
+            payment_requirements: requirements_gated_on(validation.clone()),
+        },
+    )
+    .await;
+    assert_rejected_because(&response, "has passed");
+    assert_eq!(
+        response.invalid_reason.as_deref(),
+        Some("invalid_payment_requirements")
+    );
+
+    let settle = SettleRequest {
+        x402_version: Some(2),
+        payment_payload: payment_payload_v2_inner("10", Some(validation.clone())),
+        payment_requirements: requirements_gated_on(validation),
+    };
+    let response = build_router(state)
+        .oneshot(post_json("/settle", &settle))
+        .await
+        .unwrap();
+    let payload: Value =
+        serde_json::from_slice(&to_bytes(response.into_body(), usize::MAX).await.unwrap()).unwrap();
+    assert_eq!(payload["success"], false);
+    assert_eq!(payload["errorReason"], "invalid_payment_requirements");
+    assert_eq!(issuer.issue_calls(), 0);
 }
 
 #[tokio::test]
@@ -1289,6 +1329,73 @@ async fn health_reports_status_only_without_relayers() {
     assert_eq!(payload, json!({ "status": "ok" }));
 }
 
+fn state_serving(networks: &[&str]) -> AppState {
+    let handlers = networks
+        .iter()
+        .map(|network| {
+            FourMicaHandler::new(
+                "4mica-credit".into(),
+                (*network).into(),
+                Arc::new(MockVerifier::success()) as Arc<dyn ReceiptValidator>,
+                Arc::new(MockIssuer::success()) as Arc<dyn GuaranteeIssuer>,
+                payment_domain(),
+                Vec::new(),
+            )
+        })
+        .collect();
+    AppState::new(handlers, None, Vec::new(), Vec::new(), default_guards())
+}
+
+async fn get_json(router: axum::Router, uri: &str) -> Value {
+    let response = router
+        .oneshot(
+            Request::builder()
+                .method("GET")
+                .uri(uri)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    serde_json::from_slice(&to_bytes(response.into_body(), usize::MAX).await.unwrap()).unwrap()
+}
+
+fn listed_networks(supported: &Value) -> Vec<&str> {
+    let mut networks: Vec<&str> = supported["kinds"]
+        .as_array()
+        .expect("kinds array")
+        .iter()
+        .filter_map(|kind| kind["network"].as_str())
+        .collect();
+    networks.dedup();
+    networks
+}
+
+#[tokio::test]
+async fn a_replaced_state_is_what_the_next_request_sees() {
+    let live = LiveState::new(
+        state_serving(&["eip155:84532"]).with_unavailable_networks(vec!["eip155:11155111".into()]),
+    );
+    let router = build_live_router(live.clone());
+
+    let before = get_json(router.clone(), "/supported").await;
+    assert_eq!(listed_networks(&before), vec!["eip155:84532"]);
+    assert_eq!(
+        get_json(router.clone(), "/health").await,
+        json!({ "status": "degraded", "unavailableNetworks": ["eip155:11155111"] })
+    );
+
+    live.replace(state_serving(&["eip155:11155111", "eip155:84532"]));
+
+    let after = get_json(router.clone(), "/supported").await;
+    assert_eq!(
+        listed_networks(&after),
+        vec!["eip155:11155111", "eip155:84532"]
+    );
+    assert_eq!(get_json(router, "/health").await, json!({ "status": "ok" }));
+}
+
 /// The relayer's entry carries the alerting flag and nothing that identifies or sizes the wallet.
 #[test]
 fn relayer_health_exposes_neither_address_nor_balance() {
@@ -1669,7 +1776,7 @@ fn deposit_request_accepts_an_sdk_serialized_authorization() {
 
 fn claim_body() -> Value {
     json!({
-        "cycleId": "eth:1800000000",
+        "cycleId": "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913:1800000000",
         "creditor": "0x000000000000000000000000000000000000c0ed",
     })
 }
@@ -1754,13 +1861,105 @@ async fn claim_rejects_a_cycle_id_that_could_escape_its_url() {
     assert_eq!(payload["errorReason"], "invalid_payload");
 }
 
+#[tokio::test]
+async fn claim_and_pay_refuse_the_on_chain_cycle_hash() {
+    let state = test_state(
+        Arc::new(MockVerifier::success()),
+        Arc::new(MockIssuer::success()),
+    );
+    let hash = json!(format!("0x{}", "aa".repeat(32)));
+    let mut claim = claim_body();
+    claim["cycleId"] = hash.clone();
+    let mut pay = pay_body();
+    pay["cycleId"] = hash;
+
+    for (path, body) in [("/clearing/claim", claim), ("/clearing/pay", pay)] {
+        let response = build_router(state.clone())
+            .oneshot(post_json(path, &body))
+            .await
+            .unwrap();
+        let payload: Value =
+            serde_json::from_slice(&to_bytes(response.into_body(), usize::MAX).await.unwrap())
+                .unwrap();
+        assert_eq!(payload["success"], false, "{path}");
+        assert_eq!(payload["errorReason"], "invalid_payload", "{path}");
+        assert!(
+            payload["errorMessage"]
+                .as_str()
+                .unwrap()
+                .contains("cycle_id_text"),
+            "{path}: {payload}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn claim_without_a_cycle_reports_a_missing_relayer() {
+    let state = test_state(
+        Arc::new(MockVerifier::success()),
+        Arc::new(MockIssuer::success()),
+    );
+    let mut body = claim_body();
+    body.as_object_mut().unwrap().remove("cycleId");
+
+    let response = build_router(state)
+        .oneshot(post_json("/clearing/claim", &body))
+        .await
+        .unwrap();
+
+    let payload: Value =
+        serde_json::from_slice(&to_bytes(response.into_body(), usize::MAX).await.unwrap()).unwrap();
+    assert_eq!(payload["success"], false);
+    assert_eq!(payload["errorReason"], "sponsorship_unavailable");
+    assert!(payload.get("claims").is_none());
+}
+
+#[tokio::test]
+async fn claim_without_a_cycle_rejects_a_malformed_creditor() {
+    let state = test_state(
+        Arc::new(MockVerifier::success()),
+        Arc::new(MockIssuer::success()),
+    );
+    let body = json!({ "creditor": "not-an-address" });
+
+    let response = build_router(state)
+        .oneshot(post_json("/clearing/claim", &body))
+        .await
+        .unwrap();
+
+    let payload: Value =
+        serde_json::from_slice(&to_bytes(response.into_body(), usize::MAX).await.unwrap()).unwrap();
+    assert_eq!(payload["success"], false);
+    assert_eq!(payload["errorReason"], "invalid_payload");
+}
+
+#[tokio::test]
+async fn claim_verify_requires_a_cycle() {
+    let state = test_state(
+        Arc::new(MockVerifier::success()),
+        Arc::new(MockIssuer::success()),
+    );
+    let mut body = claim_body();
+    body.as_object_mut().unwrap().remove("cycleId");
+
+    let response = build_router(state)
+        .oneshot(post_json("/clearing/claim/verify", &body))
+        .await
+        .unwrap();
+
+    let payload: Value =
+        serde_json::from_slice(&to_bytes(response.into_body(), usize::MAX).await.unwrap()).unwrap();
+    assert_eq!(payload["isValid"], false);
+    assert_eq!(payload["invalidReason"], "invalid_payload");
+}
+
 // ── sponsored net-debit payments ────────────────────────────────────────────
 //
 // Same coverage boundary as the claim tests: what resolves before core or the chain is consulted.
 
 fn pay_body() -> Value {
     json!({
-        "cycleId": "eth:1800000000",
+        "cycleId": "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913:1800000000",
         "authorization": {
             "from": "0x000000000000000000000000000000000000debb",
             "validAfter": "0",
@@ -1839,7 +2038,7 @@ async fn pay_requires_an_authorization() {
         Arc::new(MockVerifier::success()),
         Arc::new(MockIssuer::success()),
     );
-    let body = json!({ "cycleId": "eth:1800000000" });
+    let body = json!({ "cycleId": "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913:1800000000" });
 
     let response = build_router(state)
         .oneshot(post_json("/clearing/pay", &body))
@@ -2278,6 +2477,7 @@ impl MockIssuer {
                 original_code: None,
                 details: None,
                 refused: false,
+                recipient: None,
             }),
             issue_calls: AtomicUsize::new(0),
         }
@@ -2290,6 +2490,7 @@ impl MockIssuer {
                 original_code: Some(code.into()),
                 details: Some(details),
                 refused: true,
+                recipient: None,
             }),
             issue_calls: AtomicUsize::new(0),
         }
@@ -2312,4 +2513,79 @@ impl GuaranteeIssuer for MockIssuer {
             }),
         }
     }
+}
+
+fn answering(
+    outcomes: &'static [Result<u32, &'static str>],
+) -> impl Fn(usize) -> std::pin::Pin<Box<dyn Future<Output = Result<u32, &'static str>> + Send>> {
+    move |index| Box::pin(async move { outcomes[index] })
+}
+
+#[tokio::test]
+async fn the_first_network_whose_core_answers_is_used() {
+    let chosen = first_accepted(
+        &[0, 1, 2],
+        answering(&[Err("no such cycle"), Ok(7), Ok(9)]),
+        Result::is_ok,
+    )
+    .await;
+    assert_eq!(chosen, Some((1, Ok(7))));
+}
+
+#[tokio::test]
+async fn a_request_no_network_resolves_keeps_the_first_networks_refusal() {
+    let chosen = first_accepted(
+        &[0, 1],
+        answering(&[Err("no such cycle"), Err("core down")]),
+        Result::is_ok,
+    )
+    .await;
+    assert_eq!(chosen, Some((0, Err("no such cycle"))));
+}
+
+#[tokio::test]
+async fn an_answer_beats_an_earlier_failure_when_no_network_is_accepted() {
+    let chosen = first_accepted(
+        &[0, 1],
+        answering(&[Err("core down"), Ok(0)]),
+        |outcome| matches!(outcome, Ok(n) if *n > 0),
+    )
+    .await;
+    assert_eq!(chosen, Some((1, Ok(0))));
+}
+
+#[tokio::test]
+async fn later_networks_are_not_asked_once_one_is_accepted() {
+    let asked = AtomicUsize::new(0);
+    let chosen = first_accepted(
+        &[0, 1, 2],
+        |index: usize| {
+            asked.fetch_add(1, Ordering::SeqCst);
+            Box::pin(async move { Ok::<usize, &str>(index) })
+        },
+        Result::is_ok,
+    )
+    .await;
+    assert_eq!(chosen, Some((0, Ok(0))));
+    assert_eq!(asked.load(Ordering::SeqCst), 1);
+}
+
+#[tokio::test]
+async fn a_sweep_prefers_the_first_network_with_open_credits() {
+    let chosen = first_accepted(
+        &[0, 1],
+        |index: usize| {
+            Box::pin(async move { Ok::<Vec<u32>, &str>(if index == 0 { vec![] } else { vec![4] }) })
+        },
+        |outcome| matches!(outcome, Ok(credits) if !credits.is_empty()),
+    )
+    .await;
+    assert_eq!(chosen, Some((1, Ok(vec![4]))));
+}
+
+#[tokio::test]
+async fn no_networks_means_nothing_is_chosen() {
+    let none: [usize; 0] = [];
+    let chosen = first_accepted(&none, answering(&[]), Result::is_ok).await;
+    assert_eq!(chosen, None);
 }

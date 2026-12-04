@@ -71,6 +71,25 @@ describe("useEphemeralSecret", () => {
     expect(result.current.secret).toBeNull();
   });
 
+  it("keeps a secret that arrives while the tab is hidden until it is shown", () => {
+    const { result } = renderHook(() => useEphemeralSecret());
+
+    act(() => setHidden(true));
+    act(() => result.current.reveal(secret));
+    expect(result.current.secret).toBeNull();
+
+    act(() => {
+      vi.advanceTimersByTime(EPHEMERAL_SECRET_TTL_MS * 5);
+    });
+    act(() => setHidden(false));
+    expect(result.current.secret).toEqual(secret);
+
+    act(() => {
+      vi.advanceTimersByTime(EPHEMERAL_SECRET_TTL_MS);
+    });
+    expect(result.current.secret).toBeNull();
+  });
+
   it("forgets the secret on sign-out", () => {
     const { result, rerender } = renderHook(() => useEphemeralSecret());
 

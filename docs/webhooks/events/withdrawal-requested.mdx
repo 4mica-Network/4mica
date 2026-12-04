@@ -3,10 +3,24 @@ title: "Withdrawal requested"
 description: "Handle the withdrawal.requested webhook event."
 ---
 
+<Warning>
+  Webhooks are under construction. You can register an endpoint in the 4Mica
+  dashboard today, but 4Mica does not send deliveries yet and has not published
+  the signature scheme. Do not rely on webhooks in production. We will announce
+  when webhook support is ready.
+</Warning>
+
+This page describes a planned event. It is not in the dashboard's event list
+yet, and its name and payload may change before deliveries start.
+
 `withdrawal.requested`
 
-Sent when a wallet starts the withdrawal timelock. Use it to show pending
-withdrawal state and the earliest expected finalization time.
+Planned to be sent when a wallet requests a withdrawal and its grace period
+starts. Use it to show pending withdrawal state and the earliest finalization
+time.
+
+A wallet has at most one pending withdrawal per asset, so the wallet address,
+asset, and network identify it. There is no separate withdrawal id.
 
 ## Event fields
 
@@ -15,19 +29,25 @@ withdrawal state and the earliest expected finalization time.
 <ResponseField name="created_at" type="string" required post={["ISO 8601 datetime"]} />
 <ResponseField name="api_version" type="string" required />
 <ResponseField name="data" type="object" required />
-<ResponseField name="data.withdrawal_id" type="string" required />
 <ResponseField name="data.user_address" type="string" required />
 <ResponseField name="data.asset_address" type="string" required />
 <ResponseField name="data.amount" type="string" required />
 <ResponseField name="data.network" type="string" required />
 <ResponseField name="data.requested_at" type="string" required post={["ISO 8601 datetime"]} />
 <ResponseField name="data.available_at" type="string" required post={["ISO 8601 datetime"]}>
-  Earliest configured finalization time. Open obligations may still delay exit.
+  Earliest finalization time: `requested_at` plus the grace period in force
+  when the withdrawal was requested. The grace period is set per deployment.
 </ResponseField>
 <ResponseField name="data.transaction_hash" type="string" required />
 <ResponseField name="data.status" type="string" required post={["pending"]} />
 
 ## Event examples
+
+<Note>
+  `verifyWebhookSignature` and `verify_webhook_signature` in these samples are
+  placeholders for a function you write. 4Mica has not published the header
+  names or the signing algorithm yet.
+</Note>
 
 <RequestExample dropdown>
 ```json Payload
@@ -37,7 +57,6 @@ withdrawal state and the earliest expected finalization time.
   "created_at": "2026-06-22T16:00:00.000Z",
   "api_version": "2026-06-01",
   "data": {
-    "withdrawal_id": "wd_01JY3N6Z",
     "user_address": "0x1111111111111111111111111111111111111111",
     "asset_address": "0x3333333333333333333333333333333333333333",
     "amount": "5000000",
@@ -57,7 +76,11 @@ app.post("/webhooks/4mica", rawBodyMiddleware, async (req, res) => {
   if (await eventStore.has(event.id)) return res.sendStatus(200);
 
   if (event.type === "withdrawal.requested") {
-    await withdrawals.upsertPending(event.data.withdrawal_id, event.data);
+    const { user_address, asset_address, network } = event.data;
+    await withdrawals.upsertPending(
+      { user_address, asset_address, network },
+      event.data,
+    );
   }
 
   await eventStore.record(event.id);
@@ -76,7 +99,8 @@ async def handle_webhook(request: Request):
 
     if event["type"] == "withdrawal.requested":
         data = event["data"]
-        await withdrawals.upsert_pending(data["withdrawal_id"], data)
+        key = (data["user_address"], data["asset_address"], data["network"])
+        await withdrawals.upsert_pending(key, data)
 
     await event_store.record(event["id"])
     return Response(status_code=200)
@@ -86,9 +110,8 @@ async def handle_webhook(request: Request):
 ## Recommended handling
 
 - Display the withdrawal as pending, not completed.
-- Treat `available_at` as the earliest configured finalization time.
-- Check open guarantees and settlement obligations before telling a user that
-  funds are withdrawable.
+- Treat `available_at` as the earliest finalization time, not a promise that
+  the withdrawal has been finalized.
 - Reconcile current state if this event arrives after a finalization event.
 
 See [deposits and withdrawals](/core-concepts/deposits-and-withdrawals).

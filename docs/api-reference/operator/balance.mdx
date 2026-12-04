@@ -1,0 +1,87 @@
+---
+title: "Get a collateral balance"
+description: "Read a wallet's deposited collateral for one asset, and how much of it is locked."
+---
+
+`GET /core/users/{user_address}/assets/{asset_address}`
+
+Returns core's record of the collateral a wallet has deposited in the `Treasury` for one asset. Free collateral is `total` minus `locked`.
+
+## Authorization
+
+<ParamField path="Authorization" type="string" required post={["header"]}>
+  `Bearer <access_token>`. The token needs the scope `payment:read` and must belong to the wallet, or have the `admin` or `facilitator` role.
+</ParamField>
+
+## Path parameters
+
+<ParamField path="user_address" type="string" required post={["path"]} />
+<ParamField path="asset_address" type="string" required post={["path"]}>
+  Token address. Use the zero address for native ETH.
+</ParamField>
+
+## Responses
+
+The body is `null` when core has no balance record for the wallet and asset.
+
+<ResponseField name="user_address" type="string" required />
+<ResponseField name="asset_address" type="string" required />
+<ResponseField name="total" type="string" required>
+  Deposited collateral in base units, as a hex quantity.
+</ResponseField>
+<ResponseField name="locked" type="string" required>
+  The part reserved for open guarantees and obligations, as a hex quantity.
+</ResponseField>
+<ResponseField name="version" type="number" required>
+  Increases each time the record changes.
+</ResponseField>
+<ResponseField name="updated_at" type="number" required>
+  Unix seconds.
+</ResponseField>
+
+<RequestExample>
+```bash cURL
+curl "https://base.sepolia.api.4mica.io/core/users/0x1111111111111111111111111111111111111111/assets/0xba50Cd2A20f6DA35D788639E581bca8d0B5d4D5f" \
+  -H "Authorization: Bearer $ACCESS_TOKEN"
+```
+```javascript title="Fetch"
+const response = await fetch("https://base.sepolia.api.4mica.io/core/users/0x1111111111111111111111111111111111111111/assets/0xba50Cd2A20f6DA35D788639E581bca8d0B5d4D5f", {
+  headers: { Authorization: `Bearer ${process.env.ACCESS_TOKEN}` },
+});
+console.log(await response.json());
+```
+```python Python
+import os
+import requests
+url = "https://base.sepolia.api.4mica.io/core/users/0x1111111111111111111111111111111111111111/assets/0xba50Cd2A20f6DA35D788639E581bca8d0B5d4D5f"
+print(requests.get(url, headers={"Authorization": f"Bearer {os.environ['ACCESS_TOKEN']}"}).json())
+```
+</RequestExample>
+
+<ResponseExample>
+```json 200 OK
+{
+  "user_address": "0x1111111111111111111111111111111111111111",
+  "asset_address": "0xba50Cd2A20f6DA35D788639E581bca8d0B5d4D5f",
+  "total": "0x989680",
+  "locked": "0x186a0",
+  "version": 12,
+  "updated_at": 1796292000
+}
+```
+```json 200 No record
+null
+```
+```json 401 Unauthorized
+{ "error": "missing scope" }
+```
+</ResponseExample>
+
+## Status codes
+
+| Code | Description |
+| --- | --- |
+| `200` | The balance, or `null`. |
+| `400` | An address is malformed. |
+| `401` | The bearer token is missing or invalid, lacks `payment:read`, or belongs to another wallet. |
+| `500` | Core could not load the balance. |

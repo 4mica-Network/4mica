@@ -1060,10 +1060,9 @@ async fn facilitator_deposit_sends_the_expected_wire_shape() -> anyhow::Result<(
         body.get("permit2Authorization").is_none(),
         "the unused authorization must be omitted entirely: {body}"
     );
-    // Omitted rather than null, so the facilitator falls back to its default network.
-    assert!(
-        body.get("network").is_none(),
-        "network must be omitted: {body}"
+    assert_eq!(
+        body["network"], "eip155:1337",
+        "the request must name the client's network: {body}"
     );
     Ok(())
 }

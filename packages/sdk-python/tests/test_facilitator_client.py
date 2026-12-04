@@ -129,6 +129,36 @@ async def test_a_request_that_may_have_landed_is_an_unknown_outcome(error):
         await facilitator(fail).post("deposit", {})
 
 
+async def test_a_timeout_that_carries_no_text_is_named_in_the_error():
+    def fail(request: httpx.Request) -> httpx.Response:
+        raise httpx.ReadTimeout("", request=request)
+
+    with pytest.raises(
+        OutcomeUnknownError, match=r"^facilitator request failed: ReadTimeout$"
+    ):
+        await facilitator(fail).post("deposit", {})
+
+
+async def test_a_refused_connection_that_carries_no_text_is_named_in_the_error():
+    def refuse(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectTimeout("", request=request)
+
+    with pytest.raises(
+        SponsorshipTransportError,
+        match=r"^facilitator request failed: ConnectTimeout$",
+    ):
+        await facilitator(refuse).post("deposit", {})
+
+
+async def test_the_default_client_waits_for_a_deposit_that_takes_two_transactions():
+    client = Facilitator("https://facilitator.example")
+    try:
+        timeout = client._client.timeout
+        assert (timeout.connect, timeout.read) == (10.0, 120.0)
+    finally:
+        await client.aclose()
+
+
 @pytest.mark.parametrize("status", [400, 401, 403, 404, 409, 422, 429, 499])
 async def test_a_client_error_status_is_a_transport_error_with_the_body(status):
     response = httpx.Response(status, text="nope")
@@ -341,3 +371,36 @@ def test_only_a_method_level_rejection_refuses_the_authorization(code, refuses):
 def test_an_error_that_is_not_a_rejection_does_not_refuse_the_authorization():
     assert not refuses_the_authorization(SponsorshipTransportError("down"))
     assert not refuses_the_authorization(OutcomeUnknownError("lost"))
+
+
+async def test_every_request_carries_the_network():
+    bodies = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        bodies.append(json.loads(request.content))
+        return httpx.Response(200, json={"success": True})
+
+    routed = Facilitator(
+        "https://facilitator.example",
+        client=httpx.AsyncClient(transport=httpx.MockTransport(handler)),
+        network="eip155:11155111",
+    )
+    await routed.post("deposit", {"asset": TOKEN, "amount": "1"})
+    await routed.post("clearing/claim", {})
+    await routed.post("withdraw", {"network": "eip155:84532"})
+    assert bodies == [
+        {"asset": TOKEN, "amount": "1", "network": "eip155:11155111"},
+        {"network": "eip155:11155111"},
+        {"network": "eip155:84532"},
+    ]
+
+
+async def test_no_network_is_added_when_none_is_set():
+    bodies = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        bodies.append(json.loads(request.content))
+        return httpx.Response(200, json={"success": True})
+
+    await facilitator(handler).post("deposit", {"amount": "1"})
+    assert bodies == [{"amount": "1"}]

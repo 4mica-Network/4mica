@@ -188,7 +188,7 @@ function SolutionResources({ solution }: { solution: SolutionContent }) {
             <div className="overflow-hidden rounded-lg border border-overlay/10 bg-surface-deep/25 ring-1 ring-overlay/10">
               <Image
                 src="/bg/abstract-integration.avif"
-                alt="Works with the stack you already use — use 4Mica through x402-compatible HTTP clients, SDKs, any x402 facilitator, and the settlement infrastructure behind them."
+                alt="Works with the stack you already use — use 4Mica through x402-compatible HTTP clients, SDKs, a facilitator that registers the 4mica-credit scheme, and the settlement infrastructure behind them."
                 width={1672}
                 height={941}
                 sizes="(max-width: 1024px) 100vw, 60vw"
@@ -340,13 +340,15 @@ export default async function SolutionDetailPage({ params }: RouteParams) {
               Ready to build for {solution.label.toLowerCase()}?
             </h2>
             <div className="mt-8 flex flex-col items-center justify-center gap-3 sm:flex-row">
-              <Link
-                href="/pricing"
+              <a
+                href={links.docs}
+                target="_blank"
+                rel="noopener noreferrer"
                 className="inline-flex items-center justify-center gap-1.5 rounded-md bg-ink-strong px-5 py-2.5 font-semibold text-md text-surface-deep transition-colors hover:bg-ink-strong/90"
               >
                 Start building
                 <i className="ri-arrow-right-line text-md" />
-              </Link>
+              </a>
               <a
                 href={links.mailto.sales}
                 className="inline-flex items-center justify-center gap-1.5 rounded-md border border-overlay/15 bg-overlay/5 px-5 py-2.5 font-semibold text-ink-strong text-md transition-colors hover:bg-overlay/10"

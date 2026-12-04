@@ -26,8 +26,18 @@ NETWORKS: dict[str, NetworkInfo] = {
         chain_id=8453,
         label="Base",
         rpc_url="https://base.api.4mica.io/",
-        facilitator_url=None,
+        facilitator_url="https://payment.4mica.io/",
         explorer_url="https://basescan.org",
+        native_symbol="ETH",
+        testnet=False,
+    ),
+    "ethereum": NetworkInfo(
+        caip2="eip155:1",
+        chain_id=1,
+        label="Ethereum",
+        rpc_url="https://ethereum.api.4mica.io/",
+        facilitator_url=None,
+        explorer_url="https://etherscan.io",
         native_symbol="ETH",
         testnet=False,
     ),
@@ -46,14 +56,14 @@ NETWORKS: dict[str, NetworkInfo] = {
         chain_id=11155111,
         label="Ethereum Sepolia",
         rpc_url="https://ethereum.sepolia.api.4mica.io/",
-        facilitator_url=None,
+        facilitator_url="https://testnet.payment.4mica.io/",
         explorer_url="https://sepolia.etherscan.io",
         native_symbol="ETH",
         testnet=True,
     ),
 }
 
-DEFAULT_NETWORK = "base-sepolia"
+DEFAULT_NETWORK = "base"
 
 _NAMES_BY_CAIP2: dict[str, str] = {info.caip2: name for name, info in NETWORKS.items()}
 

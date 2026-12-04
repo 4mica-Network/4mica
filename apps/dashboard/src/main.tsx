@@ -12,7 +12,6 @@ import { AppCrash } from "@/components/ErrorBoundary/fallbacks";
 import { MotionProvider } from "@/components/MotionProvider";
 import { Notifications } from "@/components/Notifications";
 import { languageReady, translations } from "@/i18n";
-import { reloadForNewVersion } from "@/lib/chunkReload";
 import { registerServiceWorker } from "@/lib/serviceWorker/register";
 import { captureVerifyToken } from "@/lib/verifyToken";
 import "react-toastify/dist/ReactToastify.css";
@@ -27,12 +26,6 @@ if (sentryDsn) {
     .then(({ initTelemetry }) => initTelemetry(sentryDsn))
     .catch(() => {});
 }
-
-window.addEventListener("vite:preloadError", (event) => {
-  if (reloadForNewVersion()) {
-    event.preventDefault();
-  }
-});
 
 const root = document.getElementById("root");
 if (!root) throw new Error("Root element #root not found");

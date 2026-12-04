@@ -1,6 +1,6 @@
 {
   "name": "@4mica/cli",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Scaffold, run, and manage 4Mica agents and payment apps from the command line",
   "license": "MIT",
   "type": "module",
@@ -70,6 +70,9 @@
       },
       "config": {
         "description": "show and change the cli's settings"
+      },
+      "auth": {
+        "description": "sign the cli in to and out of your 4mica account"
       }
     },
     "plugins": [

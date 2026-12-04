@@ -6,8 +6,9 @@ description: "Use 4Mica with a Remix Express server."
 Use Remix with 4Mica by mounting the payment middleware in your Express server before the Remix request handler. This gives paid routes the full 4Mica server flow while Remix handles the rest of your app.
 
 <Warning>
-  This integration is not stable yet. For now, use the
-  [NodeJS quick start](/quick-start/nodejs) for the supported implementation.
+  This integration is not stable yet. There is no native 4Mica middleware for
+  this framework: the page mounts the Express middleware beside it. For the
+  supported implementation, use the [Express quick start](/quick-start/express).
 </Warning>
 
 ## Prerequisites

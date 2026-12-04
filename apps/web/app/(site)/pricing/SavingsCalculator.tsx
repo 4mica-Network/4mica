@@ -122,7 +122,7 @@ export default function SavingsCalculator() {
   const [cadenceIndex, setCadenceIndex] = useState(2);
   const [collateralIndex, setCollateralIndex] = useState(2);
   const [ratePercent, setRatePercent] = useState(0.5);
-  const [gasPerSettlement, setGasPerSettlement] = useState(0.01);
+  const [gasPerSettlement, setGasPerSettlement] = useState(0.001);
   const [apyPercent, setApyPercent] = useState(5);
 
   const model = useMemo(() => {
@@ -213,7 +213,7 @@ export default function SavingsCalculator() {
             value={ratePercent}
             display={`${ratePercent.toFixed(2)}%`}
             min={0}
-            max={2}
+            max={0.5}
             step={0.05}
             onChange={setRatePercent}
           />
@@ -221,9 +221,9 @@ export default function SavingsCalculator() {
             label={content.inputs.gas}
             value={gasPerSettlement}
             display={usd(gasPerSettlement, 3)}
-            min={0.005}
+            min={0.001}
             max={0.5}
-            step={0.005}
+            step={0.001}
             onChange={setGasPerSettlement}
           />
           <Slider

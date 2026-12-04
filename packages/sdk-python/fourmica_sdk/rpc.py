@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import warnings
 from collections.abc import Awaitable, Callable
 from http import HTTPStatus
 from importlib.metadata import PackageNotFoundError, version
@@ -22,6 +23,7 @@ from .models import (
     CorePublicParameters,
     PayerGuaranteesPage,
     PaymentRequest,
+    RecipientGuaranteesPage,
     RecipientPaymentInfo,
     SignedCheckpoint,
     SupportedTokensResponse,
@@ -29,7 +31,6 @@ from .models import (
 )
 from .utils import normalize_bytes32_hex
 
-ADMIN_API_KEY_HEADER = "x-api-key"
 AUTHORIZATION_HEADER = "authorization"
 SDK_CLIENT_HEADER = "x-4mica-sdk"
 
@@ -46,6 +47,20 @@ _MAX_RETRIES = 3
 _RETRY_BASE_DELAY_SECS = 0.5
 
 
+def _bare_token(token: str | None) -> str:
+    scheme, _, rest = (token or "").strip().partition(" ")
+    return rest.strip() if scheme.lower() == "bearer" else (token or "").strip()
+
+
+def _page_params(cycle_id: str, limit: int | None, after: str | None) -> dict[str, Any]:
+    params: dict[str, Any] = {"cycle_id": normalize_bytes32_hex(cycle_id)}
+    if limit is not None:
+        params["limit"] = limit
+    if after is not None:
+        params["after"] = after
+    return params
+
+
 class RpcProxy:
     def __init__(
         self, endpoint: str, transport: httpx.AsyncBaseTransport | None = None
@@ -54,13 +69,8 @@ class RpcProxy:
         self._client = httpx.AsyncClient(
             base_url=base, timeout=20.0, transport=transport
         )
-        self._admin_api_key: str | None = None
         self._bearer_token: str | None = None
         self._token_provider: TokenProvider | None = None
-
-    def with_admin_api_key(self, admin_api_key: str) -> RpcProxy:
-        self._admin_api_key = admin_api_key
-        return self
 
     def with_bearer_token(self, bearer_token: str) -> RpcProxy:
         self._bearer_token = bearer_token
@@ -79,15 +89,11 @@ class RpcProxy:
     async def __aexit__(self, *_: object) -> None:
         await self.aclose()
 
-    async def _headers(
-        self, *, admin: bool = False, authed: bool = True
-    ) -> dict[str, str]:
+    async def _headers(self, *, authed: bool = True) -> dict[str, str]:
         headers: dict[str, str] = {
             SDK_CLIENT_HEADER: SDK_CLIENT,
             "user-agent": SDK_CLIENT,
         }
-        if admin and self._admin_api_key:
-            headers[ADMIN_API_KEY_HEADER] = self._admin_api_key
         if not authed:
             return headers
         token: str | None = None
@@ -95,11 +101,9 @@ class RpcProxy:
             token = await self._token_provider()
         elif self._bearer_token:
             token = self._bearer_token
+        token = _bare_token(token)
         if token:
-            if token.lower().startswith("bearer "):
-                headers[AUTHORIZATION_HEADER] = token
-            else:
-                headers[AUTHORIZATION_HEADER] = f"Bearer {token}"
+            headers[AUTHORIZATION_HEADER] = f"Bearer {token}"
         return headers
 
     async def _decode(self, response: httpx.Response) -> Any:
@@ -134,7 +138,6 @@ class RpcProxy:
         self,
         path: str,
         *,
-        admin: bool = False,
         params: dict[str, Any] | None = None,
         authed: bool = True,
     ) -> Any:
@@ -143,7 +146,7 @@ class RpcProxy:
             try:
                 resp = await self._client.get(
                     path,
-                    headers=await self._headers(admin=admin, authed=authed),
+                    headers=await self._headers(authed=authed),
                     params=params,
                 )
             except httpx.HTTPError as exc:
@@ -159,10 +162,10 @@ class RpcProxy:
                     raise
             await asyncio.sleep(_RETRY_BASE_DELAY_SECS * 2 ** (attempt - 1))
 
-    async def _post(self, path: str, body: Any, *, admin: bool = False) -> Any:
+    async def _post(self, path: str, body: Any) -> Any:
         try:
             resp = await self._client.post(
-                path, json=body, headers=await self._headers(admin=admin)
+                path, json=body, headers=await self._headers()
             )
         except httpx.HTTPError as exc:
             raise RpcError(f"request to {path} failed: {exc}") from exc
@@ -255,17 +258,30 @@ class RpcProxy:
         """*cycle_id* is the on-chain bytes32 id, not the text id. *limit*
         defaults to 100, capped at 500 by core; *after* is the previous
         ``next_cursor``."""
-        params: dict[str, Any] = {"cycle_id": normalize_bytes32_hex(cycle_id)}
-        if limit is not None:
-            params["limit"] = limit
-        if after is not None:
-            params["after"] = after
+        params = _page_params(cycle_id, limit, after)
         raw = await self._get(f"/core/payers/{payer}/guarantees", params=params)
         return PayerGuaranteesPage.from_rpc(raw)
+
+    async def list_recipient_guarantees(
+        self,
+        recipient: str,
+        cycle_id: str,
+        limit: int | None = None,
+        after: str | None = None,
+    ) -> RecipientGuaranteesPage:
+        params = _page_params(cycle_id, limit, after)
+        raw = await self._get(f"/core/recipients/{recipient}/guarantees", params=params)
+        return RecipientGuaranteesPage.from_rpc(raw)
 
     async def list_recipient_payments(
         self, recipient_address: str
     ) -> list[RecipientPaymentInfo]:
+        warnings.warn(
+            "list_recipient_payments reads a route core deprecated and no longer "
+            "records; use list_recipient_guarantees",
+            DeprecationWarning,
+            stacklevel=2,
+        )
         raw = await self._get(f"/core/recipients/{recipient_address}/payments")
         return [RecipientPaymentInfo.from_rpc(item) for item in raw or []]
 
@@ -282,7 +298,6 @@ class RpcProxy:
         raw = await self._post(
             f"/core/users/{user_address}/suspension",
             {"suspended": suspended},
-            admin=True,
         )
         return UserSuspensionStatus.from_rpc(raw)
 

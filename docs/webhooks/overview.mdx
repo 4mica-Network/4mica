@@ -4,18 +4,45 @@ description: "Understand 4Mica webhook capabilities."
 ---
 
 <Warning>
-  Webhooks are under construction and are not stable yet. Do not rely on them
-  in production. We will announce when webhook support is ready.
+  Webhooks are under construction. You can register an endpoint in the 4Mica
+  dashboard today, but 4Mica does not send deliveries yet and has not published
+  the signature scheme. Do not rely on webhooks in production. We will announce
+  when webhook support is ready.
 </Warning>
 
-Webhooks notify your application when collateral, payment, or withdrawal state
-changes after the original request has finished.
+Webhooks will notify your application when collateral, payment, or withdrawal
+state changes after the original request has finished.
 
 Unlike an API request where your application asks for current state, a webhook
-is event-driven. 4Mica sends an HTTP `POST` request to your configured endpoint
-when a subscribed event occurs.
+is event-driven: 4Mica will send an HTTP `POST` request to your configured
+endpoint when a subscribed event occurs.
 
-Use them for:
+## What exists today
+
+In the 4Mica dashboard, under **Settings → Developer → Webhooks**, you can:
+
+- add an endpoint, which must be an `https` URL, with an optional description;
+- choose which events it subscribes to, from the dashboard's list;
+- enable or disable the endpoint, and delete it;
+- copy its signing secret, which starts with `whsec_` and is shown once, when
+  the endpoint is created and again each time you rotate it.
+
+The dashboard's event list is `payment.succeeded`, `payment.failed`,
+`payment.refunded`, `payout.paid`, `payout.failed`, `dispute.created`,
+`dispute.resolved`, `agent.created`, `agent.updated`, `agent.suspended`, and
+`credit.limit_changed`.
+
+That is all that exists. No event is delivered to a registered endpoint yet,
+and the headers and algorithm a delivery will be signed with are not published.
+
+The event pages in this section describe four planned protocol events:
+`collateral.deposited`, `guarantee.settled`, `withdrawal.requested`, and
+`withdrawal.finalized`. They are not in the dashboard's list yet, and their
+names and payloads may change. The rest of this section describes how delivery
+is planned to work, so you can design a handler; none of it can be tested
+against 4Mica today.
+
+Planned uses:
 
 - wallet and collateral dashboards;
 - payment reconciliation and entitlement updates;
@@ -24,9 +51,9 @@ Use them for:
 
 ## Webhooks are asynchronous
 
-Webhook delivery normally happens soon after an event, but it is not part of the
-synchronous transaction that produced the event. Delivery can be delayed,
-retried, duplicated, or arrive after another related event.
+Webhook delivery is not part of the synchronous transaction that produced the
+event. Design for a delivery that is delayed, retried, duplicated, or arrives
+after another related event.
 
 Do not block a user-facing payment, deposit, or withdrawal flow while waiting
 for a webhook. Use the response from the original API or protocol operation for
@@ -51,7 +78,7 @@ Use a synchronous API response instead when the next step cannot continue
 without an immediate answer. Use a scheduled reconciliation job when missing an
 event would leave important records permanently stale.
 
-## How delivery works
+## How delivery is planned to work
 
 1. A subscribed 4Mica lifecycle event occurs.
 2. 4Mica creates an event with a unique `id`.
@@ -66,7 +93,7 @@ sender may retry unsuccessful deliveries, so every handler must be idempotent.
 
 ## Event envelope
 
-Every event uses the same top-level shape:
+The planned events share one top-level shape:
 
 <ResponseField name="id" type="string" required>
   Unique delivery identity used for deduplication.
@@ -108,7 +135,7 @@ verification, still validate its type and required fields before processing.
     Refresh collateral after a finalized deposit.
   </Card>
   <Card title="Guarantee settled" icon="receipt" href="/webhooks/events/guarantee-settled">
-    Reconcile a guarantee that completed clearing and settlement.
+    Reconcile a guarantee whose cycle has settled.
   </Card>
   <Card title="Withdrawal requested" icon="clock" href="/webhooks/events/withdrawal-requested">
     Show pending withdrawal and timing information.
@@ -127,18 +154,18 @@ late, or out-of-order event from overwriting newer data.
 A reliable database synchronization pattern is:
 
 1. Deduplicate the event by `id`.
-2. Find the local record using `guarantee_id`, `withdrawal_id`, or wallet
-   address.
+2. Find the local record: a guarantee by `guarantee_id` or `req_id`, a
+   withdrawal by wallet address, asset, and network.
 3. Compare the incoming state with the local state.
-4. Fetch current API or protocol state if the transition is missing context.
+4. Fetch current state from core or the SDK if the transition is missing context.
 5. Apply the update in a database transaction.
 6. Record the event as processed.
 
 ## Delivery failures and replay
 
 Expect temporary failures from deployments, network issues, database outages,
-and handler bugs. Failed deliveries may be retried, but your application should
-not depend on a particular retry count or schedule.
+and handler bugs. No retry count or schedule has been published, so your
+application should not depend on one.
 
 Keep enough information to replay an event safely from your own queue or
 dead-letter store. Replaying the same event must not apply the business change

@@ -24,6 +24,7 @@ jobs:
     uses: ./.github/workflows/dependency-scan.yml
     with:
       filters: '["@4mica/web..."]'
+      ref: ${{ inputs.environment == 'dev' && 'dev' || 'main' }}
 
   deploy:
     needs: scan

@@ -11,7 +11,6 @@ import fourmica_sdk.rpc as rpc_module
 from fourmica_sdk.errors import InvalidParamsError, RpcError
 from fourmica_sdk.models import ClearingParticipantRole, ClearingSettlementAction
 from fourmica_sdk.rpc import (
-    ADMIN_API_KEY_HEADER,
     SDK_CLIENT,
     SDK_CLIENT_HEADER,
     RpcProxy,
@@ -138,7 +137,6 @@ async def test_builders_return_the_same_proxy_for_chaining():
     async def provider() -> str:
         return "t"
 
-    assert proxy.with_admin_api_key("k") is proxy
     assert proxy.with_bearer_token("b") is proxy
     assert proxy.with_token_provider(provider) is proxy
 
@@ -155,26 +153,45 @@ async def test_every_request_identifies_the_sdk():
     [
         ("abc", "Bearer abc"),
         ("Bearer abc", "Bearer abc"),
-        ("bearer abc", "bearer abc"),
-        ("BEARER abc", "BEARER abc"),
+        ("bearer abc", "Bearer abc"),
+        ("BEARER abc", "Bearer abc"),
+        ("BeArEr abc", "Bearer abc"),
+        ("  Bearer   abc  ", "Bearer abc"),
         ("Bearerabc", "Bearer Bearerabc"),
     ],
 )
-async def test_a_bearer_token_is_sent_with_exactly_one_scheme(token, header):
+async def test_a_bearer_token_is_sent_with_exactly_one_scheme_core_can_strip(
+    token, header
+):
     recorder = Recorder(ok([]))
-    await proxy_for(recorder).with_bearer_token(token).list_recipient_payments(SELLER)
+    await proxy_for(recorder).with_bearer_token(token).list_participant_positions(USER)
     assert recorder.last.headers["authorization"] == header
 
 
-async def test_an_empty_bearer_token_sends_no_authorization():
+@pytest.mark.parametrize("token", ["", "   ", "Bearer ", "bearer   "])
+async def test_an_empty_bearer_token_sends_no_authorization(token):
     recorder = Recorder(ok([]))
-    await proxy_for(recorder).with_bearer_token("").list_recipient_payments(SELLER)
+    await proxy_for(recorder).with_bearer_token(token).list_participant_positions(USER)
     assert "authorization" not in recorder.last.headers
+
+
+async def test_a_provider_token_is_normalised_like_a_static_one():
+    recorder = Recorder(ok([]))
+
+    async def provider() -> str:
+        return "BEARER from-provider"
+
+    await (
+        proxy_for(recorder)
+        .with_token_provider(provider)
+        .list_participant_positions(USER)
+    )
+    assert recorder.last.headers["authorization"] == "Bearer from-provider"
 
 
 async def test_a_request_without_credentials_sends_no_authorization():
     recorder = Recorder(ok([]))
-    await proxy_for(recorder).list_recipient_payments(SELLER)
+    await proxy_for(recorder).list_participant_positions(USER)
     assert "authorization" not in recorder.last.headers
 
 
@@ -188,8 +205,8 @@ async def test_the_token_provider_wins_over_a_bearer_token_and_is_asked_per_requ
     proxy = (
         proxy_for(recorder).with_bearer_token("static").with_token_provider(provider)
     )
-    await proxy.list_recipient_payments(SELLER)
-    await proxy.list_recipient_payments(SELLER)
+    await proxy.list_participant_positions(USER)
+    await proxy.list_participant_positions(USER)
     assert [r.headers["authorization"] for r in recorder.requests] == [
         "Bearer first",
         "Bearer second",
@@ -205,7 +222,7 @@ async def test_a_provider_that_yields_no_token_sends_no_authorization():
     proxy = (
         proxy_for(recorder).with_bearer_token("static").with_token_provider(provider)
     )
-    await proxy.list_recipient_payments(SELLER)
+    await proxy.list_participant_positions(USER)
     assert "authorization" not in recorder.last.headers
 
 
@@ -217,15 +234,15 @@ async def test_a_failing_token_provider_stops_the_request_before_it_is_sent():
 
     proxy = proxy_for(recorder).with_token_provider(provider)
     with pytest.raises(RuntimeError, match="login failed"):
-        await proxy.list_recipient_payments(SELLER)
+        await proxy.list_participant_positions(USER)
     assert recorder.requests == []
 
 
-async def test_suspension_posts_the_flag_with_the_admin_key_and_the_bearer_token():
+async def test_suspension_posts_the_flag_with_the_bearer_token_only():
     recorder = Recorder(
         ok({"user_address": USER, "suspended": True, "updated_at": 1_700_000_000})
     )
-    proxy = proxy_for(recorder).with_admin_api_key("admin-key").with_bearer_token("t")
+    proxy = proxy_for(recorder).with_bearer_token("admin-role-jwt")
     status = await proxy.update_user_suspension(USER, suspended=True)
     assert status.user_address == USER
     assert status.suspended is True
@@ -234,8 +251,13 @@ async def test_suspension_posts_the_flag_with_the_admin_key_and_the_bearer_token
     assert request.method == "POST"
     assert request.url.path == f"/core/users/{USER}/suspension"
     assert json.loads(request.content) == {"suspended": True}
-    assert request.headers[ADMIN_API_KEY_HEADER] == "admin-key"
-    assert request.headers["authorization"] == "Bearer t"
+    assert request.headers["authorization"] == "Bearer admin-role-jwt"
+    assert "x-api-key" not in request.headers
+
+
+async def test_the_proxy_has_no_admin_key_path():
+    assert not hasattr(RpcProxy, "with_admin_api_key")
+    assert not hasattr(rpc_module, "ADMIN_API_KEY_HEADER")
 
 
 async def test_lifting_a_suspension_reads_the_camel_case_answer():
@@ -244,7 +266,7 @@ async def test_lifting_a_suspension_reads_the_camel_case_answer():
     )
     status = (
         await proxy_for(recorder)
-        .with_admin_api_key("k")
+        .with_bearer_token("t")
         .update_user_suspension(USER, suspended=False)
     )
     assert json.loads(recorder.last.content) == {"suspended": False}
@@ -252,34 +274,15 @@ async def test_lifting_a_suspension_reads_the_camel_case_answer():
     assert status.updated_at == 1_700_000_001
 
 
-async def test_suspension_without_an_admin_key_sends_no_admin_header():
-    recorder = Recorder(
-        httpx.Response(
-            401, json={"error": "admin key required", "code": "UNAUTHORIZED"}
+async def test_a_suspension_refused_for_a_non_admin_surfaces_the_rpc_error():
+    recorder = Recorder(httpx.Response(401, json={"error": "admin role required"}))
+    with pytest.raises(RpcError, match="401: admin role required") as raised:
+        await (
+            proxy_for(recorder)
+            .with_bearer_token("t")
+            .update_user_suspension(USER, suspended=True)
         )
-    )
-    with pytest.raises(RpcError) as raised:
-        await proxy_for(recorder).update_user_suspension(USER, suspended=True)
-    assert ADMIN_API_KEY_HEADER not in recorder.last.headers
     assert raised.value.status_code == 401
-    assert raised.value.code == "UNAUTHORIZED"
-
-
-async def test_an_empty_admin_key_is_not_sent():
-    recorder = Recorder(ok({"user_address": USER, "suspended": True, "updated_at": 1}))
-    await (
-        proxy_for(recorder)
-        .with_admin_api_key("")
-        .update_user_suspension(USER, suspended=True)
-    )
-    assert ADMIN_API_KEY_HEADER not in recorder.last.headers
-
-
-async def test_the_admin_key_is_never_sent_on_ordinary_requests():
-    recorder = Recorder(ok([]))
-    proxy = proxy_for(recorder).with_admin_api_key("admin-key")
-    await proxy.list_recipient_payments(SELLER)
-    assert ADMIN_API_KEY_HEADER not in recorder.last.headers
 
 
 async def test_a_suspension_is_not_retried_on_a_server_error(sleeps):
@@ -359,7 +362,7 @@ async def test_each_retry_asks_the_token_provider_again(sleeps):
     await (
         proxy_for(recorder)
         .with_token_provider(provider)
-        .list_recipient_payments(SELLER)
+        .list_participant_positions(USER)
     )
     assert [r.headers["authorization"] for r in recorder.requests] == [
         "Bearer t1",
@@ -478,11 +481,10 @@ async def test_health_returns_a_healthy_report_without_credentials():
     async def provider() -> str:
         raise AssertionError("health must not log in")
 
-    proxy = proxy_for(recorder).with_token_provider(provider).with_admin_api_key("k")
+    proxy = proxy_for(recorder).with_token_provider(provider)
     assert await proxy.health() == {"status": "ok"}
     assert recorder.last.url.path == "/core/health"
     assert "authorization" not in recorder.last.headers
-    assert ADMIN_API_KEY_HEADER not in recorder.last.headers
     assert recorder.last.headers[SDK_CLIENT_HEADER] == SDK_CLIENT
 
 
@@ -623,6 +625,75 @@ async def test_a_checkpoint_batch_refuses_a_malformed_cycle_before_calling():
     assert recorder.requests == []
 
 
+RECIPIENT_PAGE = {
+    "cycle_id": CYCLE,
+    "cycle_id_text": "text",
+    "asset_address": USDC.lower(),
+    "recipient": SELLER.lower(),
+    "guarantees": [
+        {
+            "guarantee_id": "g-1",
+            "payer": USER.lower(),
+            "req_id": "3",
+            "amount": "1000",
+            "timestamp": 1_700_000_100,
+            "status": "SETTLED",
+        }
+    ],
+    "next_cursor": "cursor-2",
+}
+
+
+async def test_recipient_guarantees_send_a_normalized_cycle_and_no_optional_params():
+    recorder = Recorder(ok(RECIPIENT_PAGE))
+    page = await proxy_for(recorder).list_recipient_guarantees(SELLER, "0X" + "AA" * 32)
+    assert recorder.last.url.path == f"/core/recipients/{SELLER}/guarantees"
+    assert dict(recorder.last.url.params) == {"cycle_id": CYCLE}
+    assert page.recipient == SELLER
+    assert page.cycle_id == CYCLE
+    assert page.next_cursor == "cursor-2"
+    assert [
+        (g.guarantee_id, g.payer, g.req_id, g.amount, g.timestamp, g.status)
+        for g in page.guarantees
+    ] == [("g-1", USER, 3, 1000, 1_700_000_100, "SETTLED")]
+
+
+@pytest.mark.parametrize(
+    ("limit", "after", "expected"),
+    [
+        (0, None, {"limit": "0"}),
+        (500, "", {"limit": "500", "after": ""}),
+        (None, "cursor-2", {"after": "cursor-2"}),
+    ],
+)
+async def test_recipient_guarantees_forward_limit_and_cursor_when_given(
+    limit, after, expected
+):
+    recorder = Recorder(ok({**RECIPIENT_PAGE, "next_cursor": None}))
+    page = await proxy_for(recorder).list_recipient_guarantees(
+        SELLER, CYCLE, limit=limit, after=after
+    )
+    assert dict(recorder.last.url.params) == {"cycle_id": CYCLE, **expected}
+    assert page.next_cursor is None
+
+
+@pytest.mark.parametrize("cycle_id", ["", "0x1234", "0x" + "zz" * 32, "cycle:1"])
+async def test_recipient_guarantees_refuse_a_cycle_that_is_not_bytes32_before_calling(
+    cycle_id,
+):
+    recorder = Recorder(ok(RECIPIENT_PAGE))
+    with pytest.raises(ValidationError, match="invalid bytes32"):
+        await proxy_for(recorder).list_recipient_guarantees(SELLER, cycle_id)
+    assert recorder.requests == []
+
+
+async def test_recipient_payments_are_deprecated_in_favour_of_recipient_guarantees():
+    recorder = Recorder(ok([]))
+    with pytest.warns(DeprecationWarning, match="list_recipient_guarantees"):
+        await proxy_for(recorder).list_recipient_payments(SELLER)
+
+
+@pytest.mark.filterwarnings("ignore::DeprecationWarning")
 @pytest.mark.parametrize("body", [b"null", b"[]"])
 async def test_recipient_payments_read_null_or_empty_as_no_payments(body):
     recorder = Recorder(httpx.Response(200, content=body))
@@ -630,6 +701,7 @@ async def test_recipient_payments_read_null_or_empty_as_no_payments(body):
     assert recorder.last.url.path == f"/core/recipients/{SELLER}/payments"
 
 
+@pytest.mark.filterwarnings("ignore::DeprecationWarning")
 async def test_recipient_payments_read_snake_and_camel_case_items():
     snake = {
         "user_address": USER,

@@ -19,7 +19,7 @@ That combination of stability, programmability, and global reach makes stablecoi
 
 ## Why a new payment layer exists
 
-The HTTP specification reserved status code 402, "Payment Required," in 1997. No one implemented it. The internet carries information. Commerce grew on top of card networks and banking systems built on infrastructure that predates the web itself.
+HTTP/1.1 reserved status code 402, "Payment Required," in 1997. No one implemented it. The internet carries information. Commerce grew on top of card networks and banking systems built on infrastructure that predates the web itself.
 
 The internet separated communication from physical mail. Before email, sending a message required a physical object, a postal system, and days of transit. The internet made communication programmable and instant.
 
@@ -99,17 +99,17 @@ Each payment method trades off capital efficiency, throughput, programmability, 
 
 - **Cryptographic guarantee with deferred settlement.** The agent provides a signed commitment proving it can pay. The service accepts that commitment and serves the request. Funds move later, in a batch, on a trigger, or within a defined settlement window. This is the strongest general model for agent payments.
 
-  The insight is the separation of authorization from settlement. Authorization happens at machine speed: a cryptographic operation that is fast, cheap, and composable. Settlement happens at finance speed, batched across many calls and triggered by condition. Credit lines, conditional release, and automatic refund on failure layer on top of the commitment. None of this changes how the agent makes requests.
+  The insight is the separation of authorization from settlement. Authorization happens at machine speed: a cryptographic operation that is fast, cheap, and composable. Settlement happens at finance speed, batched across many calls. Conditions can layer on top of the commitment, such as payment only after a validator approves the work. None of this changes how the agent makes requests.
 
-  4Mica implements this model: the agent issues a signed certificate via x402, and 4Mica nets obligations across agents, providers, and chains before settling.
+  4Mica implements this model: the agent signs a payment guarantee and sends it over x402, and 4Mica nets each participant's obligations on a network before they settle on-chain.
 
 ## Why stablecoins
 
 Card systems break for agent payments. Stablecoins remove those constraints:
 
 - **No authorization loop.** A stablecoin transfer is a software operation. The agent signs and broadcasts. No third party needs to approve the session or verify the cardholder.
-- **No cost floor.** The same infrastructure that settles a `$50,000` invoice can settle a `$0.001` micropayment. The fee is a fraction of a cent regardless of amount.
-- **Fast finality.** Settlement completes in seconds, not days.
+- **No fixed cost floor.** The same infrastructure that settles a `$50,000` invoice can settle a small payment. On a low-fee network a transfer costs a fraction of a cent, whatever the amount.
+- **Fast finality.** A transfer settles in seconds, not days.
 - **Programmable.** Logic can be layered on top: conditional release, escrow, streaming, netting, automatic refund on failure.
 - **Global by default.** A stablecoin transfer crosses borders without a correspondent bank, a currency conversion fee, or a compliance hold. Agents calling services in multiple jurisdictions don't need a separate payment relationship in each one. For builders, this means your addressable market is global from the first API call.
 - **API-native.** Stablecoins are software objects. An agent integrates payment the same way it integrates any other API call. Agents need no physical terminal, payment page, or human-facing UI.
@@ -117,7 +117,7 @@ Card systems break for agent payments. Stablecoins remove those constraints:
 There are gaps stablecoins don't close on their own:
 
 - **Policy.** Identity, spending limits, authorization, audit, and dispute handling all require infrastructure built on top of the settlement asset.
-- **Scalability.** Stablecoins settle on blockchains. Writing to a blockchain is slow, expensive, and throughput-limited. No current blockchain can sustain the request rates the agentic economy will generate.
+- **Scalability.** Every transfer is still a blockchain write. A fraction of a cent and a few seconds are fine for an occasional payment. They add up when one task makes hundreds of requests, and block space limits how many transfers a network can carry. Paying per request on-chain does not scale to agent traffic, which is why 4Mica settles net positions once per cycle instead.
 
 ## Builder guidance
 

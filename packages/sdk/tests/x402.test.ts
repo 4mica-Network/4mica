@@ -152,6 +152,17 @@ describe("X402Flow", () => {
     );
   });
 
+  it("signs under a given reqId, for a retry of a refused payment", async () => {
+    const signer = new StubSigner();
+    const flow = new X402Flow(signer);
+    const accepted = v2Accepted();
+    await flow.signPayment(v1Requirements(), { reqId: 7n });
+    await flow.signPaymentV2(paymentRequired(accepted), accepted, {
+      reqId: 8n,
+    });
+    expect(signer.signed.map((payload) => payload.reqId)).toEqual([7n, 8n]);
+  });
+
   it("signs a v2 payment and echoes resource and extensions", async () => {
     const accepted = v2Accepted();
     const required = paymentRequired(accepted);

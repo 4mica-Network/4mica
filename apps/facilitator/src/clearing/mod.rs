@@ -42,7 +42,7 @@ use crate::deposit::{
 use crate::limits::{SponsorGuard, SponsorLimits, SponsorPermit};
 use crate::relayer::{ClearingHouse, DepositToken, Relayer};
 
-pub use actions::{ClaimTerms, ClearingActions, PayTerms};
+pub use actions::{ClaimTerms, ClearingActions, OpenCredit, PayTerms};
 pub use error::{ClaimError, PayError};
 
 use error::{classify_call_error, classify_pay_call_error};
@@ -329,10 +329,7 @@ async fn verify_pay_eip3009(
 
     // The digest binds the ClearingHouse as receiver and the committed amount — the terms core
     // proved, not anything the caller sent. A signature over different terms simply mismatches.
-    let domain_separator = relayer
-        .token_domain_separator(terms.asset)
-        .await
-        .map_err(|err| PayError::Chain(anyhow::Error::msg(err.to_string())))?;
+    let domain_separator = relayer.token_domain_separator(terms.asset).await?;
     let digest = receive_authorization_digest(
         domain_separator,
         auth.from,
@@ -582,15 +579,32 @@ pub fn parse_cycle_id(value: &str) -> Result<&str, ClaimError> {
     if cycle_id.is_empty() {
         return Err(ClaimError::InvalidRequest("cycleId cannot be empty".into()));
     }
-    if !cycle_id
-        .chars()
-        .all(|c| c.is_ascii_alphanumeric() || matches!(c, ':' | '-' | '_'))
-    {
-        return Err(ClaimError::InvalidRequest(format!(
-            "invalid cycle id: {cycle_id}"
-        )));
+    if is_cycle_text_id(cycle_id) {
+        return Ok(cycle_id);
     }
-    Ok(cycle_id)
+    let hint = if cycle_id.parse::<B256>().is_ok() {
+        "that is the cycle's on-chain hash; pass core's text id (`cycle_id_text`)"
+    } else {
+        "expected core's text id: `<lowercase asset address>:<period start in unix seconds>`"
+    };
+    Err(ClaimError::InvalidRequest(format!(
+        "invalid cycle id {cycle_id}: {hint}"
+    )))
+}
+
+fn is_cycle_text_id(value: &str) -> bool {
+    let Some((asset, period_start)) = value.split_once(':') else {
+        return false;
+    };
+    let lowercase_address = asset.len() == 42
+        && asset.starts_with("0x")
+        && asset[2..]
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b));
+    let unix_seconds = period_start
+        .parse::<i64>()
+        .is_ok_and(|secs| secs >= 0 && secs.to_string() == period_start);
+    lowercase_address && unix_seconds
 }
 
 #[cfg(test)]
@@ -641,21 +655,60 @@ mod tests {
         assert_eq!(err.code(), ErrorCode::InvalidPayload);
     }
 
+    const USDC_CYCLE: &str = "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913:1800000000";
+
     #[test]
-    fn both_cycle_id_forms_are_accepted() {
+    fn the_text_id_core_writes_is_accepted() {
         assert_eq!(
-            parse_cycle_id(" eth:1800000000 ").unwrap(),
-            "eth:1800000000"
+            parse_cycle_id(&format!(" {USDC_CYCLE} ")).unwrap(),
+            USDC_CYCLE
         );
+        let native = format!("{:#x}:0", Address::ZERO);
+        assert_eq!(parse_cycle_id(&native).unwrap(), native);
+        let latest = format!("{:#x}:{}", Address::ZERO, i64::MAX);
+        assert_eq!(parse_cycle_id(&latest).unwrap(), latest);
+    }
+
+    #[test]
+    fn the_on_chain_hash_is_refused_with_a_pointer_to_the_text_id() {
         let hash = format!("{:#x}", B256::repeat_byte(0xaa));
-        assert_eq!(parse_cycle_id(&hash).unwrap(), hash);
+        let err = parse_cycle_id(&hash).expect_err("hash");
+        assert_eq!(err.code(), ErrorCode::InvalidPayload);
+        assert!(err.to_string().contains("cycle_id_text"), "{err}");
+    }
+
+    #[test]
+    fn a_text_id_spelled_differently_from_cores_is_refused() {
+        for other in [
+            "eth:1800000000",
+            "0x833589FCD6EDB6E08F4C7C32D4F71B54BDA02913:1800000000",
+            "0x833589fcd6edb6e08f4c7c32d4f71b54bda0291:1800000000",
+            "833589fcd6edb6e08f4c7c32d4f71b54bda02913:1800000000",
+            "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913:01800000000",
+            "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913:+1800000000",
+            "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913:-1",
+            "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913:9223372036854775808",
+            "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913:",
+            "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
+        ] {
+            let err = parse_cycle_id(other).expect_err(other);
+            assert_eq!(err.code(), ErrorCode::InvalidPayload, "{other}");
+        }
     }
 
     /// The cycle id is spliced into the path of a GET against core, so anything that could
     /// restructure that URL must be refused, not encoded.
     #[test]
     fn a_cycle_id_that_could_escape_its_path_segment_is_rejected() {
-        for hostile in ["", "a/b", "..", "eth:1?admin", "eth:1#x", "eth 1"] {
+        for hostile in [
+            "",
+            "a/b",
+            "..",
+            "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913:1?admin",
+            "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913:1#x",
+            "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913:1/../x",
+            "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913: 1",
+        ] {
             let err = parse_cycle_id(hostile).expect_err(hostile);
             assert_eq!(err.code(), ErrorCode::InvalidPayload, "{hostile}");
         }

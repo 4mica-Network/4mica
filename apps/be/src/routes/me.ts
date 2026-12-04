@@ -8,8 +8,15 @@ import {
   upsertBusinessHandler,
 } from "@controllers/me/index";
 import { revalidateOnWrite } from "@plugins/playground-revalidate";
-import { sensitiveRateLimit } from "@plugins/rate-limit";
-import type { FastifyInstance, FastifyPluginCallback } from "fastify";
+import {
+  sensitiveRateLimit,
+  sensitiveRateLimitWhen,
+} from "@plugins/rate-limit";
+import type {
+  FastifyInstance,
+  FastifyPluginCallback,
+  FastifyRequest,
+} from "fastify";
 import { guards } from "./guards";
 import {
   businessResponseSchema,
@@ -35,6 +42,13 @@ const patchOptions = (app: FastifyInstance, summary: string) => ({
     },
   },
 });
+
+const CONTACT_FIELDS = ["email", "phoneNumber"];
+
+const changesContactDetails = ({ body }: FastifyRequest): boolean =>
+  typeof body === "object" &&
+  body !== null &&
+  CONTACT_FIELDS.some((field) => field in body);
 
 export const meRoutes: FastifyPluginCallback = (app, _opts, done) => {
   app.get(
@@ -93,7 +107,10 @@ export const meRoutes: FastifyPluginCallback = (app, _opts, done) => {
     "/me/account",
     {
       ...patchOptions(app, "Update account settings"),
-      preHandler: [...guards(app).preHandler, sensitiveRateLimit(app)],
+      preHandler: [
+        ...guards(app).preHandler,
+        sensitiveRateLimitWhen(app, changesContactDetails),
+      ],
       onResponse: revalidateOnWrite,
     },
     updateAccountHandler,

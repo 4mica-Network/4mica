@@ -2,7 +2,13 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
 from fourmica_sdk.amounts import Token
-from fourmica_sdk.client.model import DepositReceipt, Route, TokenRoute, WithdrawReceipt
+from fourmica_sdk.client.model import (
+    DepositReceipt,
+    Route,
+    TokenRoute,
+    WithdrawalRequest,
+    WithdrawReceipt,
+)
 from fourmica_sdk.facade.session import NetworkSession
 from fourmica_sdk.models import PaymentRequest, PaymentRequestPayload
 from fourmica_sdk.networks import NETWORKS
@@ -14,6 +20,8 @@ USDT = "0x0a215D8ba66387DCA84B284D18c3B4ec3de6E54a"
 TX_HASH = "0x" + "ab" * 32
 KEY = "0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80"
 
+GRACE = 3600
+
 TOKENS = [
     Token(symbol="USDC", address=USDC, decimals=6),
     Token(symbol="USDT", address=USDT, decimals=6),
@@ -24,7 +32,6 @@ def fake_gateway(**overrides):
     gateway = SimpleNamespace(
         erc20_balance=AsyncMock(return_value=100_000_000),
         native_balance=AsyncMock(return_value=10**18),
-        withdrawal_grace_period=AsyncMock(return_value=3600),
     )
     for name, value in overrides.items():
         setattr(gateway, name, value)
@@ -57,6 +64,7 @@ class FakeClient:
         builder=None,
         totals: list[int | None] | None = None,
         positions: list | None = None,
+        grace_periods: dict[str, int] | None = None,
         private_key: str | None = KEY,
         gasless: bool = True,
     ) -> None:
@@ -69,9 +77,12 @@ class FakeClient:
             cfg=SimpleNamespace(wallet_private_key=private_key),
             gateway=AsyncMock(return_value=self.gateway),
         )
+        self._positions = positions or []
+        self._grace_periods = grace_periods or {}
         self.account = SimpleNamespace(
             asset_balance=AsyncMock(side_effect=self._asset_balance),
-            assets=AsyncMock(return_value=positions or []),
+            assets=AsyncMock(side_effect=self._assets),
+            withdrawal_request=AsyncMock(side_effect=self._withdrawal_request),
         )
         self.tokens = SimpleNamespace(
             supported=AsyncMock(
@@ -105,6 +116,22 @@ class FakeClient:
         self.new_payment = AsyncMock(side_effect=self._new_payment)
         self.sign_payment = AsyncMock(side_effect=self._sign_payment)
         self.aclose = AsyncMock(return_value=None)
+
+    async def _assets(self):
+        await self.ctx.gateway()
+        return self._positions
+
+    async def _withdrawal_request(self, asset):
+        await self.ctx.gateway()
+        for p in self._positions:
+            if p.asset.lower() == asset.lower() and p.withdrawal_request_timestamp:
+                return WithdrawalRequest(
+                    asset=p.asset,
+                    amount=p.withdrawal_request_amount,
+                    timestamp=p.withdrawal_request_timestamp,
+                    grace_period=self._grace_periods.get(p.asset, GRACE),
+                )
+        return None
 
     async def _asset_balance(self, asset):
         total = self._totals.pop(0) if len(self._totals) > 1 else self._totals[0]

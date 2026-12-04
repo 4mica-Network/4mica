@@ -13,6 +13,9 @@ export const metadata = metaFor(links.developers);
 
 const content = messages.developers;
 
+const NETWORK_LINK =
+  "font-semibold text-ink-body transition-colors hover:text-ink-strong";
+
 export default function DevelopersPage() {
   return (
     <div className="min-h-screen">
@@ -51,18 +54,39 @@ export default function DevelopersPage() {
 
           <p className="mt-8 font-light text-ink-muted text-md">
             {content.supportedOn}{" "}
-            <a
-              href={links.api.base}
-              className="font-semibold text-ink-body transition-colors hover:text-ink-strong"
-            >
+            <a href={links.api.base} className={NETWORK_LINK}>
               {content.supportedNetworks.base}
             </a>
+            . {content.testnetsLabel}{" "}
+            <a href={links.api.baseSepolia} className={NETWORK_LINK}>
+              {content.supportedNetworks.baseSepolia}
+            </a>
             ,{" "}
+            <a href={links.api.ethereumSepolia} className={NETWORK_LINK}>
+              {content.supportedNetworks.ethereumSepolia}
+            </a>
+            . {content.supportedNetworks.comingSoon}
+          </p>
+          <p className="mt-2 font-light text-ink-muted text-md">
+            {content.facilitatorsLabel}{" "}
+            <a href={links.facilitatorMainnet} className={NETWORK_LINK}>
+              {content.facilitators.mainnet}
+            </a>
+            ,{" "}
+            <a href={links.facilitator} className={NETWORK_LINK}>
+              {content.facilitators.testnet}
+            </a>
+            .
+          </p>
+          <p className="mt-2 font-light text-ink-muted text-md">
+            {content.cliNote}{" "}
             <a
-              href={links.api.baseSepolia}
-              className="font-semibold text-ink-body transition-colors hover:text-ink-strong"
+              href={`${links.docs}/sdks/cli`}
+              target="_blank"
+              rel="noopener noreferrer"
+              className={NETWORK_LINK}
             >
-              {content.supportedNetworks.testnets}
+              {content.cliCta}
             </a>
           </p>
         </section>

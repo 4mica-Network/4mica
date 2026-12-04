@@ -1,11 +1,11 @@
 export const FILTERED = "[Filtered]";
 export const TRUNCATED = "[Truncated]";
 
-export const MAX_SCRUB_INPUT_LENGTH = 65_536;
+export const MAX_SCRUB_INPUT_LENGTH = 16_384;
 export const MAX_STRING_LENGTH = 8192;
 
 const SENSITIVE_PAIR =
-  /\b([\w.-]*(?:authorization|cookie|passw(?:or)?d?|secret|token|session|api[-_]?key|signature|handshake|credential|private[-_]?key|dsn)[\w.-]*)(\s*[=:]\s*)((?:(?:Bearer|Basic|Digest|Token|Negotiate)\s+)?(?:"[^"]*"|'[^']*'|[^\s,;&"'}]+))/gi;
+  /\b([\w.-]{0,64}(?:authorization|cookie|passw(?:or)?d?|secret|token|session|api[-_]?key|signature|handshake|credential|private[-_]?key|dsn)[\w.-]{0,64})(["']?\s{0,16}[=:]\s{0,16})((?:(?:Bearer|Basic|Digest|Token|Negotiate)\s+)?(?:"[^"]*"|'[^']*'|[^\s,;&"'}]+))/gi;
 
 const TEXT_PATTERNS: RegExp[] = [
   /\beyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]*/g,

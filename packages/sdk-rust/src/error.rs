@@ -1,6 +1,7 @@
-use crate::contract::Core4Mica;
+use crate::contract::{ClearingHouse, Core4Mica};
 use alloy::contract as alloy_contract;
 use alloy::primitives::{Address, B256, Bytes, U256};
+use alloy::sol_types::{Revert, SolError, SolInterface};
 use anyhow::Error as AnyError;
 use reqwest::StatusCode;
 use rpc::{
@@ -160,6 +161,14 @@ pub enum WithdrawError {
     },
     #[error("the treasury is paused")]
     Paused,
+    #[error("invalid withdrawal authorization signature")]
+    InvalidSignature,
+    #[error("withdrawal authorization expired at {valid_before}")]
+    AuthorizationExpired { valid_before: U256 },
+    #[error("withdrawal authorization is not valid until {valid_after}")]
+    AuthorizationNotYetValid { valid_after: U256 },
+    #[error("withdrawal authorization nonce {nonce} was already used")]
+    AuthorizationAlreadyUsed { nonce: B256 },
 
     #[error(transparent)]
     Sponsorship(#[from] SponsorshipError),
@@ -167,7 +176,7 @@ pub enum WithdrawError {
     #[error(transparent)]
     Client(#[from] ClientError),
 
-    #[error("unknown revert (selector {selector:#x})")]
+    #[error("{}", describe_revert(*.selector, .data))]
     UnknownRevert { selector: u32, data: Vec<u8> },
     #[error("provider/transport error: {0}")]
     Transport(String),
@@ -233,8 +242,9 @@ pub enum DepositError {
         allowance: U256,
         needed: U256,
     },
-    /// No facilitator URL was configured, so gasless deposits are unavailable. Deposit over the
-    /// self-funded route instead.
+    /// No facilitator URL was configured, or the configured one answered `sponsorship_unavailable`
+    /// (it is not set up to sponsor gas on this network). Deposit over the self-funded route
+    /// instead.
     #[error(
         "no facilitator configured; set 4MICA_FACILITATOR_URL or ClientBuilder::facilitator_url"
     )]
@@ -252,7 +262,7 @@ pub enum DepositError {
     #[error(transparent)]
     Client(#[from] ClientError),
 
-    #[error("unknown revert (selector {selector:#x})")]
+    #[error("{}", describe_revert(*.selector, .data))]
     UnknownRevert { selector: u32, data: Vec<u8> },
     /// The facilitator never received the deposit, so it cannot have acted on it.
     #[error("provider/transport error: {0}")]
@@ -387,7 +397,59 @@ pub enum SettlementError {
     #[error("settlement transaction {tx_hash} reverted on-chain")]
     RevertedOnChain { tx_hash: B256 },
 
-    #[error("unknown revert (selector {selector:#x})")]
+    #[error("amount is zero")]
+    AmountZero,
+    #[error("cycle {cycle_id} has not been committed on-chain")]
+    CycleNotFound { cycle_id: B256 },
+    #[error("cycle {cycle_id} is in status {status}, which does not allow this")]
+    InvalidCycleStatus { cycle_id: B256, status: u8 },
+    #[error("the payment window closed at {deadline}")]
+    PaymentWindowElapsed { deadline: u64 },
+    #[error("payments are final only after {deadline}")]
+    PaymentFinalityPending { deadline: u64 },
+    #[error("cycle {cycle_id}: {debtor} has already paid")]
+    AlreadyPaid { cycle_id: B256, debtor: Address },
+    #[error("cycle {cycle_id}: {creditor} has already claimed")]
+    AlreadyClaimed { cycle_id: B256, creditor: Address },
+    #[error("the Merkle proof does not match the committed cycle")]
+    InvalidProof,
+    #[error("resolved debit {attempted} would exceed the committed total {total}")]
+    ResolvedDebitExceedsCommitted { attempted: U256, total: U256 },
+    #[error("claimed credit {attempted} would exceed the committed total {total}")]
+    ClaimedCreditExceedsCommitted { attempted: U256, total: U256 },
+    #[error("authorization nonce {nonce} does not name cycle {cycle_id}")]
+    AuthorizationCycleMismatch { nonce: B256, cycle_id: B256 },
+    #[error("payment must be exactly {expected}, got {actual}")]
+    ExactPaymentRequired { expected: U256, actual: U256 },
+    #[error("this cycle's asset is native ETH, which this route cannot move")]
+    NativeAssetUnsupported,
+    #[error("cycle is underfunded: {available} available, {required} required")]
+    CycleUnderfunded { available: U256, required: U256 },
+    #[error("claim of {requested} exceeds the {available} funded for it")]
+    ClaimExceedsFundedLiquidity { available: U256, requested: U256 },
+    #[error("claim conversion fell short: requested {requested}, got {got}")]
+    ClaimConversionShortfall { requested: U256, got: U256 },
+
+    #[error("the treasury is paused")]
+    Paused,
+    #[error("transfer failed")]
+    TransferFailed,
+    #[error("escrow underflow in {asset}: requested {requested}, available {available}")]
+    EscrowUnderflow {
+        asset: Address,
+        requested: U256,
+        available: U256,
+    },
+    #[error("{asset} pool reconciliation loss: tracked {tracked}, observed {observed}")]
+    ReconciliationLoss {
+        asset: Address,
+        tracked: U256,
+        observed: U256,
+    },
+    #[error("ETH reconciliation loss: tracked {tracked}, observed {observed}")]
+    EthReconciliationLoss { tracked: U256, observed: U256 },
+
+    #[error("{}", describe_revert(*.selector, .data))]
     UnknownRevert { selector: u32, data: Vec<u8> },
     #[error("provider/transport error: {0}")]
     Transport(String),
@@ -474,7 +536,7 @@ pub enum AccountError {
     UnsupportedAsset(Address),
     #[error("failed to decode API response: {0}")]
     Decode(String),
-    #[error("unknown revert (selector {selector:#x})")]
+    #[error("{}", describe_revert(*.selector, .data))]
     UnknownRevert { selector: u32, data: Vec<u8> },
     #[error("provider/transport error: {0}")]
     Transport(String),
@@ -498,7 +560,7 @@ pub enum TokenError {
     #[error(transparent)]
     Client(#[from] ClientError),
 
-    #[error("unknown revert (selector {selector:#x})")]
+    #[error("{}", describe_revert(*.selector, .data))]
     UnknownRevert { selector: u32, data: Vec<u8> },
     #[error("provider/transport error: {0}")]
     Transport(String),
@@ -524,6 +586,33 @@ pub enum X402Error {
     Signing(#[from] PaymentError),
     #[error(transparent)]
     Http(#[from] reqwest::Error),
+}
+
+fn aave_reason(code: &str) -> Option<&'static str> {
+    match code {
+        "26" => Some("amount must be greater than zero"),
+        "27" => Some("reserve is inactive"),
+        "28" => Some("reserve is frozen"),
+        "29" => Some("reserve is paused"),
+        "51" => Some("supply cap exceeded"),
+        _ => None,
+    }
+}
+
+fn describe_revert(selector: u32, data: &[u8]) -> String {
+    let Ok(revert) = Revert::abi_decode(data) else {
+        let bytes = selector.to_be_bytes();
+        let name = Core4Mica::Core4MicaErrors::name_by_selector(bytes)
+            .or_else(|| ClearingHouse::ClearingHouseErrors::name_by_selector(bytes));
+        return match name {
+            Some(name) => format!("reverted: {name} (selector {selector:#x})"),
+            None => format!("unknown revert (selector {selector:#x})"),
+        };
+    };
+    match aave_reason(&revert.reason) {
+        Some(aave) => format!("reverted: {} (Aave: {aave})", revert.reason),
+        None => format!("reverted: {}", revert.reason),
+    }
 }
 
 /// Minimal context for a revert we could decode from the contract call.
@@ -552,12 +641,13 @@ trait ContractErrorTarget {
     fn from_transport(err: alloy_contract::Error) -> Self;
 }
 
-fn map_contract_error<T, F>(error: alloy_contract::Error, map_decoded: F) -> T
+fn map_contract_error<T, I, F>(error: alloy_contract::Error, map_decoded: F) -> T
 where
     T: ContractErrorTarget,
-    F: FnOnce(Core4Mica::Core4MicaErrors) -> Option<T>,
+    I: SolInterface,
+    F: FnOnce(I) -> Option<T>,
 {
-    if let Some(decoded) = error.as_decoded_interface_error::<Core4Mica::Core4MicaErrors>()
+    if let Some(decoded) = error.as_decoded_interface_error::<I>()
         && let Some(mapped) = map_decoded(decoded)
     {
         return mapped;
@@ -571,13 +661,14 @@ where
 }
 
 macro_rules! impl_from_alloy_error {
-    ($target:ty, { $($contract_err:pat => $target_err:expr),* $(,)? }) => {
+    ($target:ty, $errors:ty, { $($contract_err:pat => $target_err:expr),* $(,)? }) => {
         impl From<alloy_contract::Error> for $target {
             fn from(e: alloy_contract::Error) -> Self {
-                map_contract_error(e, |decoded| match decoded {
+                map_contract_error(e, |decoded: $errors| match decoded {
                     $(
                         $contract_err => Some($target_err),
                     )*
+                    #[allow(unreachable_patterns)]
                     _ => None,
                 })
             }
@@ -586,7 +677,7 @@ macro_rules! impl_from_alloy_error {
     ($target:ty) => {
         impl From<alloy_contract::Error> for $target {
             fn from(e: alloy_contract::Error) -> Self {
-                map_contract_error(e, |_| None)
+                map_contract_error(e, |_: Core4Mica::Core4MicaErrors| None)
             }
         }
     };
@@ -615,7 +706,7 @@ impl_contract_error_target!(TokenError);
 impl_contract_error_target!(SettlementError);
 impl_contract_error_target!(AccountError);
 
-impl_from_alloy_error!(WithdrawError, {
+impl_from_alloy_error!(WithdrawError, Core4Mica::Core4MicaErrors, {
     Core4Mica::Core4MicaErrors::AmountZero(_) => Self::AmountZero,
     Core4Mica::Core4MicaErrors::InsufficientAvailable(_) => Self::InsufficientAvailable,
     Core4Mica::Core4MicaErrors::NoWithdrawalRequested(_) => Self::NoWithdrawalRequested,
@@ -628,9 +719,19 @@ impl_from_alloy_error!(WithdrawError, {
         available: err.available.to_string(),
     },
     Core4Mica::Core4MicaErrors::EnforcedPause(_) => Self::Paused,
+    Core4Mica::Core4MicaErrors::InvalidSignature(_) => Self::InvalidSignature,
+    Core4Mica::Core4MicaErrors::AuthorizationExpired(err) => Self::AuthorizationExpired {
+        valid_before: err.validBefore,
+    },
+    Core4Mica::Core4MicaErrors::AuthorizationNotYetValid(err) => Self::AuthorizationNotYetValid {
+        valid_after: err.validAfter,
+    },
+    Core4Mica::Core4MicaErrors::AuthorizationAlreadyUsed(err) => Self::AuthorizationAlreadyUsed {
+        nonce: err.nonce,
+    },
 });
 
-impl_from_alloy_error!(DepositError, {
+impl_from_alloy_error!(DepositError, Core4Mica::Core4MicaErrors, {
     Core4Mica::Core4MicaErrors::AmountZero(_) => Self::AmountZero,
     Core4Mica::Core4MicaErrors::UnsupportedAsset(err) => Self::UnsupportedAsset(err.asset),
     Core4Mica::Core4MicaErrors::DepositsDisabled(_) => Self::DepositsDisabled,
@@ -647,10 +748,272 @@ impl_from_alloy_error!(DepositError, {
     },
 });
 
-impl_from_alloy_error!(SettlementError);
+impl From<alloy_contract::Error> for SettlementError {
+    fn from(e: alloy_contract::Error) -> Self {
+        if e.as_decoded_interface_error::<ClearingHouse::ClearingHouseErrors>()
+            .is_none()
+            && let Some(mapped) = e
+                .as_decoded_interface_error::<Core4Mica::Core4MicaErrors>()
+                .and_then(Self::from_treasury_revert)
+        {
+            return mapped;
+        }
+        map_contract_error(e, Self::from_clearing_house_revert)
+    }
+}
+
+impl SettlementError {
+    fn from_clearing_house_revert(decoded: ClearingHouse::ClearingHouseErrors) -> Option<Self> {
+        Some(match decoded {
+            ClearingHouse::ClearingHouseErrors::AmountZero(_) => Self::AmountZero,
+            ClearingHouse::ClearingHouseErrors::CycleNotFound(err) => Self::CycleNotFound {
+                cycle_id: err.cycleId,
+            },
+            ClearingHouse::ClearingHouseErrors::InvalidCycleStatus(err) => {
+                Self::InvalidCycleStatus {
+                    cycle_id: err.cycleId,
+                    status: err.status,
+                }
+            }
+            ClearingHouse::ClearingHouseErrors::PaymentWindowElapsed(err) => {
+                Self::PaymentWindowElapsed {
+                    deadline: err.deadline,
+                }
+            }
+            ClearingHouse::ClearingHouseErrors::PaymentFinalityPending(err) => {
+                Self::PaymentFinalityPending {
+                    deadline: err.deadline,
+                }
+            }
+            ClearingHouse::ClearingHouseErrors::AlreadyPaid(err) => Self::AlreadyPaid {
+                cycle_id: err.cycleId,
+                debtor: err.debtor,
+            },
+            ClearingHouse::ClearingHouseErrors::AlreadyClaimed(err) => Self::AlreadyClaimed {
+                cycle_id: err.cycleId,
+                creditor: err.creditor,
+            },
+            ClearingHouse::ClearingHouseErrors::InvalidProof(_) => Self::InvalidProof,
+            ClearingHouse::ClearingHouseErrors::ResolvedDebitExceedsCommitted(err) => {
+                Self::ResolvedDebitExceedsCommitted {
+                    attempted: err.attempted,
+                    total: err.total,
+                }
+            }
+            ClearingHouse::ClearingHouseErrors::ClaimedCreditExceedsCommitted(err) => {
+                Self::ClaimedCreditExceedsCommitted {
+                    attempted: err.attempted,
+                    total: err.total,
+                }
+            }
+            ClearingHouse::ClearingHouseErrors::AuthorizationCycleMismatch(err) => {
+                Self::AuthorizationCycleMismatch {
+                    nonce: err.nonce,
+                    cycle_id: err.cycleId,
+                }
+            }
+            ClearingHouse::ClearingHouseErrors::ExactPaymentRequired(err) => {
+                Self::ExactPaymentRequired {
+                    expected: err.expected,
+                    actual: err.actual,
+                }
+            }
+            ClearingHouse::ClearingHouseErrors::NativeAssetUnsupported(_) => {
+                Self::NativeAssetUnsupported
+            }
+            ClearingHouse::ClearingHouseErrors::CycleUnderfunded(err) => Self::CycleUnderfunded {
+                available: err.available,
+                required: err.required,
+            },
+            ClearingHouse::ClearingHouseErrors::ClaimExceedsFundedLiquidity(err) => {
+                Self::ClaimExceedsFundedLiquidity {
+                    available: err.available,
+                    requested: err.requested,
+                }
+            }
+            ClearingHouse::ClearingHouseErrors::ClaimConversionShortfall(err) => {
+                Self::ClaimConversionShortfall {
+                    requested: err.requested,
+                    got: err.got,
+                }
+            }
+            _ => return None,
+        })
+    }
+
+    fn from_treasury_revert(decoded: Core4Mica::Core4MicaErrors) -> Option<Self> {
+        match decoded {
+            Core4Mica::Core4MicaErrors::EnforcedPause(_) => Some(Self::Paused),
+            Core4Mica::Core4MicaErrors::TransferFailed(_) => Some(Self::TransferFailed),
+            Core4Mica::Core4MicaErrors::EscrowUnderflow(err) => Some(Self::EscrowUnderflow {
+                asset: err.asset,
+                requested: err.requested,
+                available: err.available,
+            }),
+            Core4Mica::Core4MicaErrors::ReconciliationLoss(err) => Some(Self::ReconciliationLoss {
+                asset: err.asset,
+                tracked: err.tracked,
+                observed: err.observed,
+            }),
+            Core4Mica::Core4MicaErrors::EthReconciliationLoss(err) => {
+                Some(Self::EthReconciliationLoss {
+                    tracked: err.tracked,
+                    observed: err.observed,
+                })
+            }
+            _ => None,
+        }
+    }
+}
 
 impl_from_alloy_error!(TokenError);
 
-impl_from_alloy_error!(AccountError, {
+impl_from_alloy_error!(AccountError, Core4Mica::Core4MicaErrors, {
     Core4Mica::Core4MicaErrors::UnsupportedAsset(err) => Self::UnsupportedAsset(err.asset),
 });
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use alloy::rpc::json_rpc::ErrorPayload;
+    use alloy::transports::RpcError;
+
+    fn reverting(data: Vec<u8>) -> alloy_contract::Error {
+        let data = serde_json::value::to_raw_value(&alloy::hex::encode_prefixed(data)).unwrap();
+        alloy_contract::Error::TransportError(RpcError::ErrorResp(ErrorPayload {
+            code: 3,
+            message: "execution reverted".into(),
+            data: Some(data),
+        }))
+    }
+
+    #[test]
+    fn a_clearing_house_revert_decodes_to_its_settlement_error() {
+        let revert = ClearingHouse::CycleUnderfunded {
+            available: U256::from(5),
+            required: U256::from(9),
+        };
+        let error = SettlementError::from(reverting(revert.abi_encode()));
+        assert!(
+            matches!(
+                error,
+                SettlementError::CycleUnderfunded { available, required }
+                    if available == U256::from(5) && required == U256::from(9)
+            ),
+            "{error:?}"
+        );
+
+        let cycle_id = B256::repeat_byte(7);
+        let debtor = Address::repeat_byte(1);
+        let error = SettlementError::from(reverting(
+            ClearingHouse::AlreadyPaid {
+                cycleId: cycle_id,
+                debtor,
+            }
+            .abi_encode(),
+        ));
+        assert!(
+            matches!(error, SettlementError::AlreadyPaid { cycle_id: c, debtor: d } if c == cycle_id && d == debtor),
+            "{error:?}"
+        );
+    }
+
+    #[test]
+    fn a_treasury_revert_inside_a_clearing_house_call_decodes_to_its_settlement_error() {
+        let asset = Address::repeat_byte(0x11);
+        let error = SettlementError::from(reverting(
+            Core4Mica::EscrowUnderflow {
+                controller: Address::repeat_byte(0x22),
+                asset,
+                requested: U256::from(7),
+                available: U256::from(5),
+            }
+            .abi_encode(),
+        ));
+        assert!(
+            matches!(error, SettlementError::EscrowUnderflow { asset: a, requested, available }
+                if a == asset && requested == U256::from(7) && available == U256::from(5)),
+            "{error:?}"
+        );
+        let error = SettlementError::from(reverting(Core4Mica::EnforcedPause {}.abi_encode()));
+        assert!(matches!(error, SettlementError::Paused), "{error:?}");
+    }
+
+    #[test]
+    fn a_withdrawal_authorization_revert_decodes_to_its_withdraw_error() {
+        let error = WithdrawError::from(reverting(
+            Core4Mica::AuthorizationExpired {
+                validBefore: U256::from(42),
+            }
+            .abi_encode(),
+        ));
+        assert!(
+            matches!(error, WithdrawError::AuthorizationExpired { valid_before } if valid_before == U256::from(42)),
+            "{error:?}"
+        );
+        let error = WithdrawError::from(reverting(Core4Mica::InvalidSignature {}.abi_encode()));
+        assert!(
+            matches!(error, WithdrawError::InvalidSignature),
+            "{error:?}"
+        );
+    }
+
+    #[test]
+    fn a_contract_error_without_a_variant_is_reported_by_name() {
+        let revert = Core4Mica::EscrowUnderflow {
+            controller: Address::ZERO,
+            asset: Address::ZERO,
+            requested: U256::from(1),
+            available: U256::ZERO,
+        };
+        let error = WithdrawError::from(reverting(revert.abi_encode()));
+        assert!(
+            error
+                .to_string()
+                .starts_with("reverted: EscrowUnderflow (selector "),
+            "{error}"
+        );
+    }
+
+    fn reverted_with(reason: &str) -> DepositError {
+        let data = Revert::from(reason).abi_encode();
+        DepositError::UnknownRevert {
+            selector: u32::from_be_bytes([data[0], data[1], data[2], data[3]]),
+            data,
+        }
+    }
+
+    #[test]
+    fn a_revert_with_a_reason_is_reported_with_that_reason() {
+        assert_eq!(
+            reverted_with("ERC20: transfer amount exceeds allowance").to_string(),
+            "reverted: ERC20: transfer amount exceeds allowance"
+        );
+    }
+
+    #[test]
+    fn an_aave_reason_code_is_spelled_out() {
+        assert_eq!(
+            reverted_with("51").to_string(),
+            "reverted: 51 (Aave: supply cap exceeded)"
+        );
+        assert_eq!(
+            reverted_with("29").to_string(),
+            "reverted: 29 (Aave: reserve is paused)"
+        );
+    }
+
+    #[test]
+    fn a_revert_that_is_not_a_reason_string_keeps_its_selector() {
+        let error = WithdrawError::UnknownRevert {
+            selector: 0xdead_beef,
+            data: vec![0xde, 0xad, 0xbe, 0xef],
+        };
+        assert_eq!(error.to_string(), "unknown revert (selector 0xdeadbeef)");
+        let truncated = SettlementError::UnknownRevert {
+            selector: 0x08c3_79a0,
+            data: vec![0x08, 0xc3, 0x79, 0xa0],
+        };
+        assert_eq!(truncated.to_string(), "unknown revert (selector 0x8c379a0)");
+    }
+}

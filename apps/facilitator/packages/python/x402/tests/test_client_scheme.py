@@ -1,3 +1,5 @@
+import gc
+
 import pytest
 from x402.schemas import (
     PaymentPayload,
@@ -45,12 +47,19 @@ class StubFlow:
         self.last_payment_required = None
         self.last_accepted = None
         self.req_ids = []
+        self.fresh = 0
+        self.failing = False
 
     async def sign_payment_v2(self, payment_required, accepted, *, req_id=None):
         self.last_payment_required = payment_required
         self.last_accepted = accepted
         self.req_ids.append(req_id)
-        return StubSigned(_wire(req_id or 1, 2))
+        if self.failing:
+            raise RuntimeError("wallet unavailable")
+        if req_id is None:
+            self.fresh += 1
+            req_id = self.fresh
+        return StubSigned(_wire(req_id, 2))
 
     async def sign_payment(self, requirements, *, req_id=None):
         self.req_ids.append(req_id)
@@ -178,7 +187,7 @@ def test_create_payment_payload_v2_rejects_unknown_network_without_rpc():
     scheme = StubScheme("0x" + "1" * 64)
     req = PaymentRequirements(
         scheme="4mica-credit",
-        network="eip155:1",
+        network="eip155:137",
         asset="0xabc",
         amount="1",
         pay_to="0xdef",
@@ -235,45 +244,93 @@ def _flow(scheme):
     return payer.flow
 
 
+def _refused(scheme, requirements, reason="invalid_4mica_credit_checkpoint_required"):
+    ctx = _paid(scheme, requirements)
+    ctx.settle_response = _refusal(reason)
+    return ctx
+
+
+def _req_id(payload):
+    return int(payload["payload"]["req_id"], 16)
+
+
 @pytest.mark.parametrize(
     "reason",
     ["invalid_4mica_credit_checkpoint_required", "invalid_4mica_credit_future_timestamp"],
 )
 def test_the_payment_signed_after_a_recovery_reuses_the_refused_ones_request_id(reason):
-    # Both refused payments become redeemable later, once checkpointed or once
-    # their timestamp passes; core issues one guarantee per request id.
     scheme = StubScheme("0x" + "1" * 64)
-    ctx = _paid(scheme, BASE_SEPOLIA)
-    refused = int(ctx.payment_payload.payload["payload"]["req_id"], 16)
-    ctx.settle_response = _refusal(reason)
+    requirements = BASE_SEPOLIA.model_copy()
+    ctx = _refused(scheme, requirements, reason)
+    refused = _req_id(ctx.payment_payload.payload)
 
     assert isinstance(scheme.scheme_hooks["on_payment_response"](ctx), RecoveredResponseResult)
-    retry = scheme.create_payment_payload(BASE_SEPOLIA.model_copy())
-    scheme.create_payment_payload(BASE_SEPOLIA)
+    retry = scheme.create_payment_payload(requirements)
 
-    assert int(retry["payload"]["req_id"], 16) == refused
-    # Once: the next payment for the same terms is a new one.
-    assert _flow(scheme).req_ids == [None, refused, None]
+    assert _req_id(retry) == refused
+    assert _flow(scheme).req_ids == [None, refused]
 
 
-def test_a_retry_request_id_is_only_reused_for_the_same_requirements():
+def test_keeps_the_request_ids_of_concurrent_payments_for_the_same_requirements_apart():
     scheme = StubScheme("0x" + "1" * 64)
-    ctx = _paid(scheme, BASE_SEPOLIA)
-    ctx.settle_response = _refusal("invalid_4mica_credit_checkpoint_required")
-    scheme.scheme_hooks["on_payment_response"](ctx)
+    first = BASE_SEPOLIA.model_copy()
+    second = BASE_SEPOLIA.model_copy()
+    first_ctx = _refused(scheme, first)
+    second_ctx = _refused(scheme, second)
 
-    scheme.create_payment_payload(BASE_SEPOLIA.model_copy(update={"amount": "2000"}))
+    scheme.scheme_hooks["on_payment_response"](first_ctx)
+    scheme.scheme_hooks["on_payment_response"](second_ctx)
+    scheme.create_payment_payload(second)
+    scheme.create_payment_payload(first)
 
+    assert _flow(scheme).req_ids == [None, None, 2, 1]
+
+
+def test_does_not_give_a_pending_retry_id_to_another_payment_or_keep_one_never_retried():
+    scheme = StubScheme("0x" + "1" * 64)
+    requirements = BASE_SEPOLIA.model_copy()
+    scheme.scheme_hooks["on_payment_response"](_refused(scheme, requirements))
+
+    other = scheme.create_payment_payload(BASE_SEPOLIA.model_copy())
+    del requirements
+    gc.collect()
+
+    assert _req_id(other) == 2
     assert _flow(scheme).req_ids == [None, None]
+    assert scheme._retry_req_ids == {}
 
 
-def test_does_not_retry_a_refused_payment_whose_request_id_it_cannot_read():
+def test_keeps_the_retry_id_when_signing_the_retry_fails():
     scheme = StubScheme("0x" + "1" * 64)
-    ctx = _paid(scheme, BASE_SEPOLIA)
-    ctx.payment_payload = PaymentPayload(x402_version=2, accepted=BASE_SEPOLIA, payload={})
-    ctx.settle_response = _refusal("invalid_4mica_credit_checkpoint_required")
+    requirements = BASE_SEPOLIA.model_copy()
+    scheme.scheme_hooks["on_payment_response"](_refused(scheme, requirements))
+
+    _flow(scheme).failing = True
+    with pytest.raises(RuntimeError, match="wallet unavailable"):
+        scheme.create_payment_payload(requirements)
+    _flow(scheme).failing = False
+    retry = scheme.create_payment_payload(requirements)
+
+    assert _req_id(retry) == 1
+    assert _flow(scheme).req_ids == [None, 1, 1]
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {},
+        {"payload": {"req_id": "-0x1"}},
+        {"payload": {"req_id": "12"}},
+        {"payload": {"req_id": "0x1" + "0" * 64}},
+    ],
+)
+def test_neither_recovers_nor_retries_a_refused_payment_without_a_valid_request_id(payload):
+    scheme = StubScheme("0x" + "1" * 64)
+    ctx = _refused(scheme, BASE_SEPOLIA.model_copy())
+    ctx.payment_payload = PaymentPayload(x402_version=2, accepted=ctx.requirements, payload=payload)
 
     assert scheme.scheme_hooks["on_payment_response"](ctx) is None
+    assert scheme.payment.calls == []
 
 
 def test_leaves_success_and_unrecoverable_refusals_alone():
@@ -298,6 +355,7 @@ def test_leaves_the_refusal_for_the_caller_when_the_checkpoint_fails():
 
 MAINNET_CORE = "https://base.api.4mica.io"
 SEPOLIA_CORE = "https://base.sepolia.api.4mica.io"
+ETHEREUM_SEPOLIA_CORE = "https://ethereum.sepolia.api.4mica.io"
 
 
 def _connect_failing_on(monkeypatch, failing_url):
@@ -319,7 +377,10 @@ def test_default_scheme_skips_a_default_network_whose_core_is_down(monkeypatch, 
     with caplog.at_level("WARNING"):
         create_default_client_scheme("0x" + "11" * 32)
 
-    assert [url.rstrip("/") for url in connected] == [SEPOLIA_CORE]
+    assert [url.rstrip("/") for url in connected] == [
+        SEPOLIA_CORE,
+        ETHEREUM_SEPOLIA_CORE,
+    ]
     assert "eip155:8453" in caplog.text
 
 

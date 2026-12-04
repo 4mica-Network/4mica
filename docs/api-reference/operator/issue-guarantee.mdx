@@ -1,50 +1,79 @@
 ---
 title: "Issue a guarantee"
-description: "Submit a signed V1 or V2 payment request for BLS certification."
+description: "Submit a payer's signed payment request and receive the guarantee receipt."
 ---
 
 `POST /core/guarantees`
 
-This endpoint verifies the payer signature, request identity, accepted version,
-policy, and collateral. V1 guarantees become payable after issuance. V2
-guarantees begin in `PENDING_VALIDATION`.
+Core checks the payer's signature, the settlement cycle, the request ID, and the payer's free collateral, reserves backing for the full amount, and returns a guarantee receipt signed by its guarantee signer.
+
+Most integrations never call this endpoint. The facilitator's [`POST /settle`](/api-reference/facilitator/settle) calls it for you and returns the same receipt.
+
+A guarantee with no validation requirement is `FINALIZED_PAYABLE` as soon as it is issued. A validated guarantee starts in `PENDING_VALIDATION`. See [transaction lifecycle](/core-concepts/transaction-lifecycle).
 
 ## Authorization
 
 <ParamField path="Authorization" type="string" required post={["header"]}>
-  Bearer token with guarantee issuance authority.
+  `Bearer <access_token>`. The token must carry the scope `guarantee:issue`, and either belong to the payment's recipient or have the `facilitator` role.
 </ParamField>
 
 ## Request body
 
-<ParamField path="claims" type="object" required />
-<ParamField path="claims.version" type="number" required post={["1|2"]} />
-<ParamField path="claims.user_address" type="string" required />
-<ParamField path="claims.recipient_address" type="string" required />
-<ParamField path="claims.req_id" type="string" required>
-  Unique request identifier selected before signing.
+<ParamField path="payload" type="object" required>
+  The fields the payer signed.
 </ParamField>
-<ParamField path="claims.amount" type="string" required>
-  Amount in token base units.
+<ParamField path="payload.version" type="string" required placeholder="v1" />
+<ParamField path="payload.user_address" type="string" required>
+  The payer.
 </ParamField>
-<ParamField path="claims.asset_address" type="string" required>
-  <Tooltip headline="ERC-20" tip="Ethereum's standard interface for fungible tokens. It defines common functions for balances, transfers, approvals, and allowances so wallets and applications can interact with tokens consistently.">ERC-20</Tooltip> address, or the zero address for ETH.
+<ParamField path="payload.recipient_address" type="string" required />
+<ParamField path="payload.cycle_id" type="string" required>
+  On-chain ID of the active settlement cycle for the asset, 32 bytes as hex. Read it from [`GET /core/cycles/active`](/api-reference/operator/active-cycle).
 </ParamField>
-<ParamField path="claims.timestamp" type="number" required />
-<ParamField path="claims.validation_policy" type="object" nullable>
-  Required for V2 guarantees.
+<ParamField path="payload.req_id" type="string" required>
+  Random `uint256` chosen by the payer, as a hex quantity. Unique per payer and cycle.
 </ParamField>
-<ParamField path="signature" type="string" required />
-<ParamField path="scheme" type="string" required post={["eip712|eip191"]} />
+<ParamField path="payload.amount" type="string" required>
+  Base units, as a hex quantity.
+</ParamField>
+<ParamField path="payload.asset_address" type="string" required>
+  Token address. The zero address means native ETH.
+</ParamField>
+<ParamField path="payload.timestamp" type="number" required>
+  Unix seconds. It must not be earlier than the start of the active cycle, must not be later than core's clock, and must be later than the payer's latest checkpoint cutoff.
+</ParamField>
+<ParamField path="payload.salt" type="string" required>
+  Random 32 bytes as hex.
+</ParamField>
+<ParamField path="payload.validation" type="object">
+  Present only for a validated guarantee.
+</ParamField>
+<ParamField path="payload.validation.validator" type="string" required>
+  A validator ID listed in `validators` by [`GET /core/public-params`](/api-reference/operator/public-params). For an ERC-8004 validation registry it has the form `eip155:<chainId>:<registryAddress>`.
+</ParamField>
+<ParamField path="payload.validation.subject" type="string" required>
+  What must be validated, 32 bytes as hex. Unique per guarantee.
+</ParamField>
+<ParamField path="payload.validation.deadline" type="number">
+  Latest time validation may take, in Unix seconds. Core may shorten it to fit the settlement cycle and never extends it.
+</ParamField>
+<ParamField path="payload.validation.params" type="string">
+  The validator's own settings as hex bytes. For the ERC-8004 adapter they carry the validator address, agent ID, minimum score, and tag.
+</ParamField>
+<ParamField path="signature" type="string" required>
+  The payer's EIP-712 signature over the payload under the `ClearingHouse` domain, as hex.
+</ParamField>
 
 ## Responses
 
-<ResponseField name="claims" type="string" required>
-  Hex-encoded BLS certificate claims.
+<ResponseField name="receipt" type="string" required>
+  The signed bytes as hex: the guarantee's EIP-712 type hash followed by the ABI-encoded guarantee.
 </ResponseField>
 <ResponseField name="signature" type="string" required>
-  Hex-encoded BLS signature.
+  ECDSA signature by core's guarantee signer over `receipt`, as hex.
 </ResponseField>
+
+An error response from core is `{ "error": "<message>" }`. Refusals a client can act on also carry `code` and `details`. A body that is not JSON, or does not match the request shape, is refused by the request parser before core sees it, with a plain-text body: `400` for invalid JSON, `415` without a JSON `Content-Type`, and `422` for a body of the wrong shape.
 
 <RequestExample>
 ```bash cURL
@@ -52,17 +81,18 @@ curl -X POST "https://base.sepolia.api.4mica.io/core/guarantees" \
   -H "Authorization: Bearer $ACCESS_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{
-    "claims": {
-      "version": 1,
+    "payload": {
+      "version": "v1",
       "user_address": "0x1111111111111111111111111111111111111111",
       "recipient_address": "0x2222222222222222222222222222222222222222",
-      "req_id": "0x1",
+      "cycle_id": "0x4444444444444444444444444444444444444444444444444444444444444444",
+      "req_id": "0x9f2c51b7a0e34d68",
       "amount": "0x186a0",
-      "asset_address": "0x3333333333333333333333333333333333333333",
-      "timestamp": 1782122400
+      "asset_address": "0xba50Cd2A20f6DA35D788639E581bca8d0B5d4D5f",
+      "timestamp": 1796292000,
+      "salt": "0x5555555555555555555555555555555555555555555555555555555555555555"
     },
-    "signature": "0xUserSignature",
-    "scheme": "eip712"
+    "signature": "0xPayerSignature"
   }'
 ```
 ```javascript title="Fetch"
@@ -74,7 +104,7 @@ const response = await fetch(
       Authorization: `Bearer ${process.env.ACCESS_TOKEN}`,
       "Content-Type": "application/json",
     },
-    body: JSON.stringify({ claims, signature, scheme: "eip712" }),
+    body: JSON.stringify({ payload, signature }),
   },
 );
 console.log(await response.json());
@@ -83,7 +113,7 @@ console.log(await response.json());
 import axios from "axios";
 const { data } = await axios.post(
   "https://base.sepolia.api.4mica.io/core/guarantees",
-  { claims, signature, scheme: "eip712" },
+  { payload, signature },
   { headers: { Authorization: `Bearer ${process.env.ACCESS_TOKEN}` } },
 );
 console.log(data);
@@ -91,7 +121,7 @@ console.log(data);
 ```python Python
 import os
 import requests
-body = {"claims": claims, "signature": signature, "scheme": "eip712"}
+body = {"payload": payload, "signature": signature}
 headers = {"Authorization": f"Bearer {os.environ['ACCESS_TOKEN']}"}
 url = "https://base.sepolia.api.4mica.io/core/guarantees"
 print(requests.post(url, json=body, headers=headers).json())
@@ -101,7 +131,7 @@ package main
 import ("bytes"; "encoding/json"; "fmt"; "io"; "net/http"; "os")
 func main() {
   body, _ := json.Marshal(map[string]any{
-    "claims": claims, "signature": signature, "scheme": "eip712",
+    "payload": payload, "signature": signature,
   })
   request, _ := http.NewRequest(
     "POST",
@@ -121,21 +151,42 @@ func main() {
 <ResponseExample>
 ```json 200 OK
 {
-  "claims": "0xEncodedCertificateClaims",
-  "signature": "0xBlsSignature"
+  "receipt": "0xEncodedGuarantee",
+  "signature": "0xGuaranteeSignerSignature"
 }
 ```
 ```json 400 Bad Request
-{ "error": "Invalid signed guarantee request" }
+{
+  "error": "Not enough free collateral",
+  "code": "INSUFFICIENT_COLLATERAL"
+}
 ```
 ```json 401 Unauthorized
-{ "error": "Missing or invalid access token" }
+{ "error": "missing scope" }
 ```
 ```json 403 Forbidden
-{ "error": "Token is not authorized to issue this guarantee" }
+{
+  "error": "user suspended",
+  "code": "USER_SUSPENDED",
+  "details": { "user": "0x1111111111111111111111111111111111111111" }
+}
 ```
 ```json 409 Conflict
-{ "error": "Guarantee identity has already been used" }
+{
+  "error": "payer must submit a checkpoint before more guarantees are accepted",
+  "code": "CHECKPOINT_REQUIRED",
+  "details": {
+    "cycle_id": "0x4444444444444444444444444444444444444444444444444444444444444444",
+    "cycle_id_text": "0xba50cd2a20f6da35d788639e581bca8d0b5d4d5f:1796256000",
+    "asset_address": "0xba50Cd2A20f6DA35D788639E581bca8d0B5d4D5f",
+    "payer": "0x1111111111111111111111111111111111111111",
+    "uncheckpointed": 64,
+    "max_uncheckpointed": 64
+  }
+}
+```
+```json 503 Service Unavailable
+{ "error": "guarantee issuance temporarily unavailable" }
 ```
 </ResponseExample>
 
@@ -143,12 +194,26 @@ func main() {
 
 | Code | Description |
 | --- | --- |
-| `200` | Guarantee accepted and BLS certificate issued. |
-| `400` | Claims, policy, signature, or collateral checks failed. |
-| `401` | The bearer token is missing or invalid. |
-| `403` | The token lacks issuance authority. |
-| `409` | The signed guarantee identity already exists. |
-| `500` | Core could not issue the guarantee. |
+| `200` | Guarantee issued. The body is the receipt. |
+| `400` | The request is malformed, the signature does not verify, the validator is not allowlisted, or core refused the payment. See the codes below. |
+| `401` | The bearer token is missing or invalid, lacks the scope `guarantee:issue`, or belongs to neither the recipient nor a facilitator. |
+| `403` | The payer is suspended (`USER_SUSPENDED`). |
+| `409` | The payment conflicts with the state of the cycle. See the codes below. Retry a `409` that carries no `code`. |
+| `500` | Core failed. The body is `{ "error": "internal server error" }`. |
+| `503` | Core has paused guarantee issuance. Retry later. |
 
-See [transaction lifecycle](/core-concepts/transaction-lifecycle) for V1 and V2
-states and signed fields.
+## Error codes
+
+| `code` | Status | Meaning | `details` |
+| --- | --- | --- | --- |
+| `USER_NOT_REGISTERED` | `400` | The payer has never deposited. | `user` |
+| `INSUFFICIENT_COLLATERAL` | `400` | The payer cannot back the amount in full. | none |
+| `FUTURE_TIMESTAMP` | `400` | The payment is stamped later than core's clock. | `timestamp`, `server_time` |
+| `STALE_TIMESTAMP` | `400` | The payment is stamped before the active cycle started. | `cycle_id`, `cycle_id_text`, `timestamp`, `period_start`, `period_end`, `server_time` |
+| `DUPLICATE_GUARANTEE` | `400` | The payer already used this `req_id` for a different payment. | `req_id` |
+| `USER_SUSPENDED` | `403` | The payer is suspended. | `user` |
+| `CYCLE_MISMATCH` | `409` | The payment was signed for a cycle other than the active one. | `signed_cycle_id`, `active_cycle_id`, `active_cycle_id_text`, `active_period_end`, `server_time` |
+| `CHECKPOINT_REQUIRED` | `409` | The payer must [submit a checkpoint](/api-reference/operator/submit-checkpoint) before core accepts more guarantees in this cycle. | `cycle_id`, `cycle_id_text`, `asset_address`, `payer`, `uncheckpointed`, `max_uncheckpointed` |
+| `TIMESTAMP_NOT_PAST_CUTOFF` | `409` | The payment is stamped at or before the payer's latest checkpoint cutoff. | `cycle_id`, `cycle_id_text`, `asset_address`, `payer`, `timestamp`, `timestamp_cutoff`, `cumulative_gross`, `server_time` |
+
+Sending the identical request again is safe: core returns the receipt it already issued.

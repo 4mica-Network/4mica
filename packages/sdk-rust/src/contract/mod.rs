@@ -36,8 +36,32 @@ sol! {
         error AuthorizationExpired(uint256 validBefore);
         error AuthorizationNotYetValid(uint256 validAfter);
         error AuthorizationAlreadyUsed(address user, bytes32 nonce);
+        error AccessManagedInvalidAuthority(address authority);
+        error AccessManagedRequiredDelay(address caller, uint32 delay);
+        error AccessManagedUnauthorized(address caller);
+        error ControllerMustCallDirectly();
+        error ControllerStillAuthorized(address controller);
+        error EscrowUnderflow(address controller, address asset, uint256 requested, uint256 available);
+        error EthReconciliationLoss(uint256 tracked, uint256 observed);
+        error ExpectedPause();
+        error GracePeriodBelowMinimum(uint256 provided, uint256 minimum);
+        error InvalidShortString();
+        error InvalidStrategy(address asset, address strategy);
+        error MinGracePeriodExceedsGrace(uint256 minimum, uint256 gracePeriod);
+        error NoSurplus(address asset);
+        error PoolEmpty(address asset);
+        error ReentrancyGuardReentrantCall();
+        error SafeERC20FailedOperation(address token);
+        error StablecoinAssetInUse(address asset);
+        error StrategyMigrationLoss(address asset, uint256 assetsBefore, uint256 assetsAfter);
+        error StringTooLong(string str);
 
         function withdrawalGracePeriod() external view returns (uint256);
+        function withdrawalRequests(address user, address asset) external view returns (
+            uint256 timestamp,
+            uint256 amount,
+            uint256 gracePeriod
+        );
         function yieldFeeBps() external view returns (uint256);
 
         event CollateralDeposited(address indexed user, address indexed asset, uint256 amount);
@@ -53,6 +77,7 @@ sol! {
         struct WithdrawalRequest {
             uint256 timestamp;
             uint256 amount;
+            uint256 gracePeriod;
         }
 
         struct UserAssetInfo {
@@ -259,6 +284,38 @@ sol! {
 sol! {
     #[sol(rpc)]
     contract ClearingHouse {
+        error AccessManagedInvalidAuthority(address authority);
+        error AccessManagedRequiredDelay(address caller, uint32 delay);
+        error AccessManagedUnauthorized(address caller);
+        error AlreadyClaimed(bytes32 cycleId, address creditor);
+        error AlreadyPaid(bytes32 cycleId, address debtor);
+        error AmountZero();
+        error AuthorizationCycleMismatch(bytes32 nonce, bytes32 cycleId);
+        error ClaimConversionShortfall(uint256 requested, uint256 got);
+        error ClaimExceedsFundedLiquidity(uint256 available, uint256 requested);
+        error ClaimedCreditExceedsCommitted(uint256 attempted, uint256 total);
+        error CycleAlreadyCommitted(bytes32 cycleId);
+        error CycleClaimsUnresolved(uint256 claimed, uint256 required);
+        error CycleDebtUnresolved(uint256 resolved, uint256 required);
+        error CycleFullyFunded(uint256 funded, uint256 required);
+        error CycleNotFound(bytes32 cycleId);
+        error CycleNotZeroSum(uint256 totalNetDebit, uint256 totalNetCredit);
+        error CycleUnderfunded(uint256 available, uint256 required);
+        error ExactPaymentRequired(uint256 expected, uint256 actual);
+        error InvalidCycleStatus(bytes32 cycleId, uint8 status);
+        error InvalidDeadline();
+        error InvalidProof();
+        error InvalidShortString();
+        error NativeAssetUnsupported();
+        error NoExcessEscrow(address asset);
+        error PaymentFinalityPending(uint64 deadline);
+        error PaymentWindowElapsed(uint64 deadline);
+        error ReentrancyGuardReentrantCall();
+        error ResolvedDebitExceedsCommitted(uint256 attempted, uint256 total);
+        error SafeERC20FailedOperation(address token);
+        error StringTooLong(string str);
+        error ZeroAddress();
+
         /// Same shape as [`Core4Mica::ReceiveAuthorization`]; redeclared because `sol!` blocks
         /// cannot share types.
         #[derive(Debug, serde::Serialize, serde::Deserialize)]

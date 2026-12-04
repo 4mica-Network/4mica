@@ -5,16 +5,20 @@ description: "Use 4Mica backend SDKs and middleware."
 
 # Backend
 
-Backend integrations protect resources and coordinate settlement. Use backend middleware when you are the seller, and direct SDK operations when you need wallet, collateral, or operator-facing actions.
+Backend integrations protect resources and coordinate settlement. Use backend middleware when you are the seller, and direct SDK operations when you need wallet, collateral, guarantee, or settlement actions.
 
 ## TypeScript
 
-Use <code>@4mica/x402</code> for Express middleware and server-side 4Mica x402 support. It wires protected routes, guarantee verification, facilitator calls, and scheme registration.
+Use `@4mica/x402` for Express middleware and server-side 4Mica x402 support. It wires protected routes, facilitator calls, and scheme registration. Use [`@4mica/sdk`](/sdks/typescript/overview) for collateral, payments, and settlement.
 
 ## Python
 
-Use <code>4mica-x402</code> for FastAPI or Flask middleware. Use <code>sdk-4mica</code> for collateral management, balances, and on-chain operations.
+Use `4mica-x402` for FastAPI or Flask middleware. Use [`sdk-4mica`](/sdks/python/overview) for collateral, payments, and settlement; its `FourMica` session mirrors the TypeScript one.
 
 ## Rust
 
-Use <code>sdk-4mica</code> for collateral and wallet operations. HTTP server middleware is planned, so use TypeScript or Python when you need production x402 middleware today.
+Use [`sdk-4mica`](/sdks/rust/overview) for collateral, payments, settlement, and signing x402 payments. There is no Rust server middleware; sell from TypeScript or Python.
+
+## Terminal
+
+Use the [CLI](/sdks/cli) to do the same wallet, collateral, payment, and settlement operations without writing code, by hand or from a script.

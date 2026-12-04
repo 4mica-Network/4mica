@@ -1,6 +1,7 @@
 import { mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { RecipientGuaranteesPage } from "@4mica/sdk";
 import { privateKeyToAccount } from "viem/accounts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { runScript } from "../core/runner.js";
@@ -36,26 +37,32 @@ const usdc = {
   available: "7.5",
   raw: { total: 10_000_000n, locked: 2_500_000n, available: 7_500_000n },
 };
-const received = [
-  {
-    userAddress: "0x00000000000000000000000000000000000000B1",
-    amount: 100_000n,
-    verified: true,
-    finalized: false,
-    failed: false,
-    createdAt: 1_767_225_600_000,
-    txHash: "0xolder",
-  },
-  {
-    userAddress: "0x00000000000000000000000000000000000000B2",
-    amount: 250_000n,
-    verified: true,
-    finalized: true,
-    failed: false,
-    createdAt: 1_767_229_200_000,
-    txHash: "0xnewer",
-  },
-];
+const OPEN_CYCLE = `0x${"ab".repeat(32)}`;
+const receivedWire = (nextCursor?: string) => ({
+  cycle_id: OPEN_CYCLE,
+  cycle_id_text: `${USDC.address.toLowerCase()}:1767225600`,
+  asset_address: USDC.address.toLowerCase(),
+  recipient: WALLET.toLowerCase(),
+  guarantees: [
+    {
+      guarantee_id: "g-1",
+      payer: "0x00000000000000000000000000000000000000b1",
+      req_id: "1",
+      amount: "100000",
+      timestamp: 1_767_225_700,
+      status: "SETTLED",
+    },
+    {
+      guarantee_id: "g-2",
+      payer: "0x00000000000000000000000000000000000000b2",
+      req_id: "2",
+      amount: "250000",
+      timestamp: 1_767_229_200,
+      status: "FINALIZED_PAYABLE",
+    },
+  ],
+  ...(nextCursor ? { next_cursor: nextCursor } : {}),
+});
 
 const held = { native: 10n ** 18n, usdc: 5_000_000n };
 const payment = {
@@ -132,10 +139,12 @@ beforeEach(() => {
   client.balance.mockImplementation(async (asset?: string) =>
     asset ? usdc : { USDC: usdc },
   );
-  payment.listReceived.mockResolvedValue(received);
+  payment.listReceived.mockResolvedValue(
+    RecipientGuaranteesPage.fromRpc(receivedWire()),
+  );
   payment.activeCycle.mockResolvedValue({
     cycleIdText: `${USDC.address.toLowerCase()}:1767225600`,
-    cycleId: `0x${"ab".repeat(32)}`,
+    cycleId: OPEN_CYCLE,
     periodStart: 1_767_225_600,
     periodEnd: 1_767_312_000,
   });
@@ -222,41 +231,83 @@ describe("balance", () => {
 });
 
 describe("payments", () => {
-  it("lists what the wallet was paid, newest first", async () => {
-    const { json: payments } = await runCommand(Payments, ["--json"]);
-    expect((payments as { txHash: string }[]).map((p) => p.txHash)).toEqual([
-      "0xnewer",
-      "0xolder",
-    ]);
-    expect(payments).toMatchObject([
-      // Core's time is in milliseconds: this is 2026, not the year 57983.
-      {
-        state: "finalized",
-        amountRaw: "250000",
-        createdAt: "2026-01-01T01:00:00.000Z",
-      },
-      { state: "verified", amountRaw: "100000" },
-    ]);
-    pinJson("payments", payments);
-  });
-
-  it("filters by state and keeps the newest n", async () => {
-    const verified = await runCommand(Payments, [
-      "--state",
-      "verified",
+  it("lists what the wallet was paid in the asset's open cycle", async () => {
+    const { stderr, json } = await runCommand(Payments, [
+      "--asset",
+      "USDC",
       "--json",
     ]);
-    expect(verified.json).toMatchObject([{ txHash: "0xolder" }]);
-    const one = await runCommand(Payments, ["--limit", "1", "--json"]);
-    expect(one.json).toMatchObject([{ txHash: "0xnewer" }]);
+    expect(payment.activeCycle).toHaveBeenCalledWith(USDC.address);
+    expect(payment.listReceived).toHaveBeenCalledWith(OPEN_CYCLE, {
+      limit: undefined,
+      after: undefined,
+    });
+    expect(json).toMatchObject({
+      cycle: `${USDC.address.toLowerCase()}:1767225600`,
+      cycleId: OPEN_CYCLE,
+      guarantees: [
+        {
+          from: "0x00000000000000000000000000000000000000B1",
+          amount: "0.1",
+          asset: "USDC",
+          amountRaw: "100000",
+          status: "SETTLED",
+          signedAt: "2026-01-01T00:01:40.000Z",
+          reqId: "1",
+          guaranteeId: "g-1",
+        },
+        { amount: "0.25", status: "FINALIZED_PAYABLE" },
+      ],
+      nextCursor: null,
+    });
+    pinJson("payments", json);
+    expect(stderr).toContain("cycle: ");
+    const table = await runCommand(Payments, ["--asset", "USDC"]);
+    expect(table.stdout).toMatch(/0\.25 USDC\s+FINALIZED_PAYABLE/);
   });
 
-  it("refuses a state there is no such thing as", async () => {
-    const { error } = await runCommand(Payments, ["--state", "paid"]);
-    expect(error).toMatchObject({
-      code: "BAD_FLAG_VALUE",
-      oclif: { exit: EXIT.usage },
+  it("lists another cycle by the on-chain id of the text id it is given", async () => {
+    await runCommand(Payments, [
+      "--cycle",
+      "0x833589FCD6EDB6E08F4C7C32D4F71B54BDA02913:1767225600",
+      "--json",
+    ]);
+    expect(payment.listReceived).toHaveBeenCalledWith(
+      "0x6f6646f5e1962f22c7b79ff31f622a4cd7f6f96115d8988f132545f35217bba8",
+      { limit: undefined, after: undefined },
+    );
+    expect(payment.activeCycle).not.toHaveBeenCalled();
+  });
+
+  it("pages, and says where the next page starts", async () => {
+    payment.listReceived.mockResolvedValue(
+      RecipientGuaranteesPage.fromRpc(receivedWire("cursor-1")),
+    );
+    const { stderr, json } = await runCommand(Payments, [
+      "--asset",
+      "USDC",
+      "--limit",
+      "2",
+      "--after",
+      "cursor-0",
+      "--json",
+    ]);
+    expect(payment.listReceived).toHaveBeenCalledWith(OPEN_CYCLE, {
+      limit: 2,
+      after: "cursor-0",
     });
+    expect(json).toMatchObject({ nextCursor: "cursor-1" });
+    expect(stderr).toContain("--after cursor-1");
+  });
+
+  it.each([
+    [["--cycle", "nope"], "BAD_CYCLE_ID"],
+    [["--limit", "501", "--asset", "USDC"], undefined],
+    [[], "NO_ASSET"],
+  ])("refuses %j before asking core", async (argv, code) => {
+    const { error } = await runCommand(Payments, argv);
+    expect(error).toMatchObject({ oclif: { exit: EXIT.usage } });
+    if (code) expect(error?.code).toBe(code);
     expect(payment.listReceived).not.toHaveBeenCalled();
   });
 });

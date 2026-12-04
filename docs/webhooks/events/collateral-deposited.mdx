@@ -3,9 +3,19 @@ title: "Collateral deposited"
 description: "Handle the collateral.deposited webhook event."
 ---
 
+<Warning>
+  Webhooks are under construction. You can register an endpoint in the 4Mica
+  dashboard today, but 4Mica does not send deliveries yet and has not published
+  the signature scheme. Do not rely on webhooks in production. We will announce
+  when webhook support is ready.
+</Warning>
+
+This page describes a planned event. It is not in the dashboard's event list
+yet, and its name and payload may change before deliveries start.
+
 `collateral.deposited`
 
-Sent after a collateral deposit has been observed and finalized for a payer.
+Planned to be sent after core counts a collateral deposit for a payer.
 Use it to refresh available collateral, enable payment features, or update a
 wallet dashboard.
 
@@ -35,6 +45,12 @@ wallet dashboard.
 <ResponseField name="data.status" type="string" required post={["finalized"]} />
 
 ## Event examples
+
+<Note>
+  `verifyWebhookSignature` and `verify_webhook_signature` in these samples are
+  placeholders for a function you write. 4Mica has not published the header
+  names or the signing algorithm yet.
+</Note>
 
 <RequestExample dropdown>
 ```json Payload
@@ -98,10 +114,11 @@ async def handle_webhook(request: Request):
 
 ## Recommended handling
 
-- Verify the signature against the raw request body before parsing.
+- Verify the delivery against the raw request body before parsing, once the
+  signature scheme is published.
 - Return `2xx` only after the event is durably queued or processed.
-- Refresh collateral from the authoritative API instead of treating the event
-  as the complete wallet state.
+- Refresh collateral from core (`client.balance()` in the SDKs) instead of
+  treating the event as the complete wallet state.
 - Display amounts using the asset decimals returned by
   [`GET /core/tokens`](/api-reference/operator/tokens).
 - Ignore duplicate deliveries with the same event `id`.

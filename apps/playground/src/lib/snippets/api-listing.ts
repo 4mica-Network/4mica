@@ -1,4 +1,5 @@
 import { formatPrice, PAYMENT_NETWORKS } from "@4mica/rules";
+import { listingGaps } from "@/lib/payable";
 import type { PublicApiListing } from "@/schema/api-listing";
 import {
   buildCurlHandshake,
@@ -15,18 +16,14 @@ export interface ApiListingSnippets {
   receipt: string;
 }
 
-/**
- * A listing can only produce runnable code once its owner has published where
- * payment goes and on which chain. Everything else (url, price) degrades to a
- * placeholder; these two cannot, because a guarantee signed against the wrong
- * chain or recipient is not a near-miss — it is unpayable.
- */
 export const isPayable = (
   listing: PublicApiListing,
 ): listing is PublicApiListing & {
   network: NonNullable<PublicApiListing["network"]>;
   payToAddress: string;
-} => listing.network !== null && listing.payToAddress !== null;
+  url: string;
+  priceAmount: string;
+} => listingGaps(listing).length === 0;
 
 /**
  * Build the copyable integration snippets for one API listing.
@@ -43,7 +40,7 @@ export const buildApiListingSnippets = (
   }
 
   const { caip2, sdkName } = PAYMENT_NETWORKS[listing.network];
-  const url = listing.url ?? PLACEHOLDER.baseUrl;
+  const url = sellerText ? listing.url : PLACEHOLDER.endpointUrl;
   const price = formatPrice(
     listing.priceAmount,
     listing.priceCurrency,
@@ -116,24 +113,20 @@ ${commentLine(paidToParts, "#")}
 ${pythonCall}
 data = response.json()`;
 
-  // The wire amount is the raw number, not the "$0.01" display form, and it is
-  // denominated in the asset's base units. Omitted entirely when the seller
-  // published only a display label, rather than guessed at.
-  const wireAmount = listing.priceAmount;
-
   const curl = buildCurlHandshake({
     method: listing.method,
     url,
+    network: listing.network,
     caip2,
     payTo: listing.payToAddress,
     assetAddress: listing.assetAddress,
-    wireAmount,
+    priceAmount: listing.priceAmount,
   });
 
   const receipt = `import { Client, ConfigBuilder } from "@4mica/sdk";
 
 // Every paid response carries its settled payment on this header.
-const receipt = response.headers.get("X-PAYMENT-RESPONSE");
+const receipt = response.headers.get("PAYMENT-RESPONSE");
 
 const client = await Client.connect(
   new ConfigBuilder()

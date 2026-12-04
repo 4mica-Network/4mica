@@ -64,7 +64,9 @@ class ConfigBuilder:
         self._auth_url: str | None = None
         self._auth_refresh_margin_secs: int | str | None = 60
         self._facilitator_url: str | None = None
-        self._network_facilitator_url: str | None = None
+        self._network_facilitator_url: str | None = NETWORKS[
+            DEFAULT_NETWORK
+        ].facilitator_url
 
     def rpc_url(self, value: str) -> ConfigBuilder:
         self._rpc_url = value

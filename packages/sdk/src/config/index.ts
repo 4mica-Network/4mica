@@ -38,9 +38,10 @@ export class ConfigBuilder {
   private _authUrl?: string;
   private _authRefreshMarginSecs?: number;
   private _facilitatorUrl?: string;
-  private _networkFacilitatorUrl?: string;
+  private _networkFacilitatorUrl?: string =
+    NETWORKS[DEFAULT_NETWORK].facilitatorUrl;
 
-  /** Set the 4Mica core RPC URL directly. Use {@link network} to select a hosted network by name instead. Defaults to Base Sepolia, `https://base.sepolia.api.4mica.io/`. */
+  /** Set the 4Mica core RPC URL directly. Use {@link network} to select a hosted network by name instead. Defaults to Base, `https://base.api.4mica.io/`. */
   rpcUrl(value: string): ConfigBuilder {
     this._rpcUrl = value;
     this._networkFacilitatorUrl = undefined;
@@ -52,8 +53,8 @@ export class ConfigBuilder {
    * Resolves to the corresponding core API URL and hosted facilitator.
    * Mutually exclusive with {@link rpcUrl} — last call wins.
    *
-   * Supported values: `"base"` / `"eip155:8453"`, `"base-sepolia"` / `"eip155:84532"`,
-   * `"ethereum-sepolia"` / `"eip155:11155111"`.
+   * Supported values: `"base"` / `"eip155:8453"`, `"ethereum"` / `"eip155:1"`,
+   * `"base-sepolia"` / `"eip155:84532"`, `"ethereum-sepolia"` / `"eip155:11155111"`.
    *
    * @throws {@link ConfigError} if the network is not recognised.
    */

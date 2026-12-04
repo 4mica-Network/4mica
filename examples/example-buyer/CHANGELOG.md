@@ -1,5 +1,26 @@
 # @4mica/example-buyer
 
+## 0.0.3
+
+### Patch Changes
+
+- Updated dependencies [6e02c2d]
+- Updated dependencies [d401de7]
+- Updated dependencies [e6a3302]
+- Updated dependencies [e6a3302]
+- Updated dependencies [f13fffc]
+- Updated dependencies [6e02c2d]
+- Updated dependencies [fac2a02]
+- Updated dependencies [e6a3302]
+- Updated dependencies [6e02c2d]
+- Updated dependencies [c60bf35]
+- Updated dependencies [fac2a02]
+- Updated dependencies [fac2a02]
+- Updated dependencies [e6a3302]
+- Updated dependencies [a539a28]
+  - @4mica/sdk@2.1.0
+  - @4mica/x402@2.2.0
+
 ## 0.0.2
 
 ### Patch Changes

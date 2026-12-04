@@ -80,3 +80,48 @@ describe("Facilitator transport classification", () => {
     expect(receiver).toBeUndefined();
   });
 });
+
+describe("Facilitator network routing", () => {
+  function capturing(bodies: unknown[]): FetchFn {
+    return async (_url, init) => {
+      bodies.push(JSON.parse(String(init?.body)));
+      return new Response(JSON.stringify({ success: true }), { status: 200 });
+    };
+  }
+
+  it("sends its network with every request", async () => {
+    const bodies: unknown[] = [];
+    const facilitator = new Facilitator(
+      "https://facilitator.example",
+      capturing(bodies),
+      "eip155:11155111",
+    );
+    await facilitator.post("deposit", { asset: "0x1", amount: "1" });
+    await facilitator.post("clearing/claim", {});
+    expect(bodies).toEqual([
+      { asset: "0x1", amount: "1", network: "eip155:11155111" },
+      { network: "eip155:11155111" },
+    ]);
+  });
+
+  it("keeps a network the request already names", async () => {
+    const bodies: unknown[] = [];
+    const facilitator = new Facilitator(
+      "https://facilitator.example",
+      capturing(bodies),
+      "eip155:11155111",
+    );
+    await facilitator.post("deposit", { network: "eip155:84532" });
+    expect(bodies).toEqual([{ network: "eip155:84532" }]);
+  });
+
+  it("adds nothing when it has no network", async () => {
+    const bodies: unknown[] = [];
+    const facilitator = new Facilitator(
+      "https://facilitator.example",
+      capturing(bodies),
+    );
+    await facilitator.post("deposit", { amount: "1" });
+    expect(bodies).toEqual([{ amount: "1" }]);
+  });
+});

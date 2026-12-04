@@ -70,7 +70,7 @@ Most payment systems assumed human buyers: accounts, cards, invoices, fraud team
 
 - **Portable identity:** a service needs to know which agent is acting, who controls it, and what permissions it has.
 - **Programmable payment:** an agent must be able to pay inside the workflow, not after a human opens an account or approves an invoice.
-- **Trust:** sellers need confidence before serving paid work, buyers need confidence that they will recieve what they paid for.
+- **Trust:** sellers need confidence before serving paid work, buyers need confidence that they will receive what they paid for.
 - **Efficient settlement:** the system cannot afford an on-chain transaction, card authorization, or manual invoice cycle for every API call.
 - **Open access:** new services should be reachable by protocol, not only through closed platform integrations.
 
@@ -108,7 +108,7 @@ Filling the infrastructure gap agents expose requires more than a single new pro
 | **Transaction coordination**   | How agents discover prices, negotiate terms, and structure payments | ACP, UCP, MPP, x402, AXTP             |
 | **Transaction authentication** | How payment requests are validated and fraud is prevented           | 4Mica, VIC, MAP, stablecoins          |
 | **Payment rails**              | How funds move at final settlement                                  | ACH, wire, card networks, stablecoins |
-| **Clearing**                   | How obligations net across agents, providers, and chains            | 4Mica                                 |
+| **Clearing**                   | How obligations net across agents and providers                     | 4Mica                                 |
 
 Each layer solves a problem the others don't address. The protocols listed are competing proposals, not settled standards. Some will be absorbed into adjacent layers; others will lose adoption entirely. The layered structure itself reflects requirements that persist regardless of which protocol wins.
 

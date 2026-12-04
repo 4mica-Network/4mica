@@ -15,7 +15,7 @@ for (const route of ["/this-page-does-not-exist", "/blog/no-such-post"]) {
     await expect(
       page.getByRole("heading", {
         level: 2,
-        name: "This page has not been generated",
+        name: "Page not found",
       }),
     ).toBeVisible();
   });

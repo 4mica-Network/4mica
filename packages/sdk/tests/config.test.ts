@@ -149,7 +149,13 @@ describe("ConfigBuilder env prefixes and facilitator defaults", () => {
       .network("base")
       .walletPrivateKey(KEY)
       .build();
-    expect(base.facilitatorUrl).toBeUndefined();
+    expect(base.facilitatorUrl).toBe("https://payment.4mica.io/");
+
+    const ethereum = new ConfigBuilder()
+      .network("ethereum")
+      .walletPrivateKey(KEY)
+      .build();
+    expect(ethereum.facilitatorUrl).toBeUndefined();
 
     const fromEnv = new ConfigBuilder()
       .fromEnv({
@@ -184,9 +190,9 @@ describe("ConfigBuilder env prefixes and facilitator defaults", () => {
     expect(cfg.facilitatorUrl).toBeUndefined();
   });
 
-  it("leaves the facilitator unset when no network was chosen", () => {
+  it("uses Base mainnet and its facilitator when no network was chosen", () => {
     const cfg = new ConfigBuilder().walletPrivateKey(KEY).build();
-    expect(cfg.rpcUrl).toBe("https://base.sepolia.api.4mica.io/");
-    expect(cfg.facilitatorUrl).toBeUndefined();
+    expect(cfg.rpcUrl).toBe("https://base.api.4mica.io/");
+    expect(cfg.facilitatorUrl).toBe("https://payment.4mica.io/");
   });
 });
