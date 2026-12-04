@@ -272,10 +272,13 @@ class ContractGateway:
         if self._mined is not None:
             block, mined_at = self._mined
             if time.monotonic() - mined_at <= _PINNED_READ_WINDOW_SECS:
-                for _ in range(_PINNED_READ_ATTEMPTS):
-                    with contextlib.suppress(_NodeLacksBlockError):
-                        return await self._read_at(read, block)
-                    await asyncio.sleep(_PINNED_READ_RETRY_SECS)
+                # That block predates whatever others changed since, such as collateral
+                # the facilitator credited, so a revert there is checked at latest.
+                with contextlib.suppress(ContractLogicError):
+                    for _ in range(_PINNED_READ_ATTEMPTS):
+                        with contextlib.suppress(_NodeLacksBlockError):
+                            return await self._read_at(read, block)
+                        await asyncio.sleep(_PINNED_READ_RETRY_SECS)
         return await read()
 
     async def _read_at(self, read: Callable[..., Awaitable[_T]], block: int) -> _T:

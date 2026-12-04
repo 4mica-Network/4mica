@@ -196,7 +196,8 @@ import {
 import { ExactEvmScheme } from "@x402/evm/exact/server";
 import { HTTPFacilitatorClient } from "@x402/core/server";
 
-// Create 4mica facilitator
+// Create 4mica facilitator. With no `url` it is the hosted testnet facilitator
+// (Base Sepolia and Ethereum Sepolia); pass { url: "https://payment.4mica.io" } for Base.
 const fourMicaFacilitator = new FourMicaFacilitatorClient();
 
 // Optionally add other facilitators/schemes for additional payment methods
@@ -225,7 +226,7 @@ import {
   FourMicaFacilitatorClient,
 } from "@4mica/x402/server";
 
-// Create 4mica facilitator
+// Create 4mica facilitator (the hosted testnet one, as above)
 const fourMicaFacilitator = new FourMicaFacilitatorClient();
 
 // The middleware will auto-register FourMicaEvmScheme

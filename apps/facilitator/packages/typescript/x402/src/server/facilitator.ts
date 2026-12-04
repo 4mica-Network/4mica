@@ -47,7 +47,7 @@ export type FourMicaSettleResponse = SettleResponse & {
 export class FourMicaFacilitatorClient extends HTTPFacilitatorClient {
   private readonly networks?: ReadonlySet<string>
 
-  /** Defaults to the hosted Base Sepolia facilitator. */
+  /** Defaults to the hosted testnet facilitator, which serves Base Sepolia and Ethereum Sepolia. */
   constructor(config: FourMicaFacilitatorConfig = {}) {
     const { networks, ...facilitatorConfig } = config
     super({ ...facilitatorConfig, url: facilitatorConfig.url ?? TESTNET_FACILITATOR_URL })

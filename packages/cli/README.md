@@ -195,6 +195,10 @@ not ask at all when that check found a problem: it stops with `NOT_READY` and
 names it. Without a terminal and without `--yes` it exits instead of
 waiting.
 
+`--gas auto` (the default) on `deposit`, `cycles pay` and `cycles claim` uses a
+sponsored transaction when the network's facilitator offers one; `--gas self`
+always sends the wallet's own transaction, which needs gas money.
+
 Once the transaction is out its hash is printed, before the wait for it to be
 mined. A failure or Ctrl-C after that point says the transaction may still
 land (`OUTCOME_UNKNOWN`), never "try again".

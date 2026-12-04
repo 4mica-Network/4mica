@@ -16,6 +16,9 @@ use crate::verifier::{ReceiptValidator, ReceiptVerifier};
 
 const REFRESH_INTERVAL: Duration = Duration::from_secs(300);
 const RETRY_INTERVAL: Duration = Duration::from_secs(30);
+/// Caps one network's refresh — reading core's parameters and connecting its relayer — so an RPC
+/// that accepts connections but never answers cannot hold up startup or the other networks.
+const REFRESH_TIMEOUT: Duration = Duration::from_secs(20);
 
 pub struct Network {
     config: NetworkConfig,
@@ -78,6 +81,19 @@ impl Network {
         self.loaded.is_some()
     }
 
+    /// Configures a relayer but has none connected, so sponsorship on it is down.
+    fn relayer_missing(&self) -> bool {
+        self.config.relayer.is_some()
+            && self
+                .loaded
+                .as_ref()
+                .is_none_or(|loaded| loaded.relayer.is_none())
+    }
+
+    fn is_ready(&self) -> bool {
+        self.is_loaded() && !self.relayer_missing()
+    }
+
     pub async fn refresh(&mut self) -> anyhow::Result<bool> {
         let params = load_public_params(&self.config.core_api_base_url)
             .await
@@ -87,21 +103,30 @@ impl Network {
                     self.config.id
                 )
             })?;
-        self.apply(params).await
+        Ok(self.apply(params).await)
     }
 
-    pub async fn apply(&mut self, params: PublicParameters) -> anyhow::Result<bool> {
-        if self
+    /// Serves `params`, returning whether anything changed. A relayer that fails to connect leaves
+    /// the network serving `/verify` and `/settle` without sponsorship; the next refresh retries it.
+    pub async fn apply(&mut self, params: PublicParameters) -> bool {
+        let same_params = self
             .loaded
             .as_ref()
-            .is_some_and(|loaded| loaded.params == params)
-        {
-            return Ok(false);
+            .is_some_and(|loaded| loaded.params == params);
+        if same_params && !self.relayer_missing() {
+            return false;
         }
         let relayer = match &self.loaded {
-            Some(loaded) if same_deployment(&loaded.params, &params) => loaded.relayer.clone(),
-            _ => connect_relayer(&self.config, &params).await?,
+            Some(loaded)
+                if loaded.relayer.is_some() && same_deployment(&loaded.params, &params) =>
+            {
+                loaded.relayer.clone()
+            }
+            _ => connect_relayer(&self.config, &params).await,
         };
+        if same_params && relayer.is_none() {
+            return false;
+        }
         let verifier = Arc::new(ReceiptVerifier::new(
             params.guarantee_domain.clone(),
             params.guarantee_signer,
@@ -119,7 +144,7 @@ impl Network {
             handler,
             relayer,
         });
-        Ok(true)
+        true
     }
 }
 
@@ -138,7 +163,11 @@ pub fn snapshot(
     let mut clearing = Vec::new();
     let mut tokens = Vec::new();
     let mut unavailable = Vec::new();
+    let mut relayers_down = Vec::new();
     for network in networks {
+        if network.relayer_missing() {
+            relayers_down.push(network.config.id.clone());
+        }
         let Some(loaded) = &network.loaded else {
             unavailable.push(network.config.id.clone());
             continue;
@@ -151,6 +180,7 @@ pub fn snapshot(
     AppState::new(handlers, exact, relayers, clearing, guards.clone())
         .with_accepted_tokens(tokens)
         .with_unavailable_networks(unavailable)
+        .with_relayers_down(relayers_down)
 }
 
 pub fn keep_fresh(
@@ -161,7 +191,7 @@ pub fn keep_fresh(
 ) {
     tokio::spawn(async move {
         loop {
-            let pause = if networks.iter().all(Network::is_loaded) {
+            let pause = if networks.iter().all(Network::is_ready) {
                 REFRESH_INTERVAL
             } else {
                 RETRY_INTERVAL
@@ -178,7 +208,10 @@ pub async fn refresh_all(networks: &mut [Network]) -> bool {
     let mut changed = false;
     for network in networks {
         let was_loaded = network.is_loaded();
-        match network.refresh().await {
+        let outcome = tokio::time::timeout(REFRESH_TIMEOUT, network.refresh())
+            .await
+            .unwrap_or_else(|_| Err(anyhow::anyhow!("no answer within {REFRESH_TIMEOUT:?}")));
+        match outcome {
             Ok(false) => {}
             Ok(true) => {
                 info!(
@@ -203,23 +236,33 @@ pub async fn refresh_all(networks: &mut [Network]) -> bool {
     changed
 }
 
-/// Connects this network's relayer, or `None` when it did not configure one.
+/// Connects this network's relayer, or `None` when it configures none or it could not connect.
 ///
-/// A relayer that cannot reach its chain, or sits on the wrong one, leaves its network unserved
-/// until it can — those are misconfigurations that would otherwise surface as failed deposits. A
-/// balance that cannot be *read* is only a warning: `/health` already models that as
-/// degraded-but-running, and a transient RPC hiccup should not stop the network from serving
-/// `/verify` and `/settle`.
+/// A relayer that cannot reach its chain, or sits on the wrong one, is logged at `error` and the
+/// network goes on serving `/verify` and `/settle`, which need only core: sponsored actions there
+/// answer `chain_unavailable` and `/health` reports degraded until a refresh connects it. A balance
+/// that cannot be *read* is only a warning: `/health` already models that as degraded-but-running.
 async fn connect_relayer(
     network: &NetworkConfig,
     public_params: &PublicParameters,
-) -> anyhow::Result<Option<Relayer>> {
-    let Some(relayer) = Relayer::try_new(network, public_params).await? else {
-        info!(
-            network = %network.id,
-            "no relayer configured; gas sponsorship disabled for this network"
-        );
-        return Ok(None);
+) -> Option<Relayer> {
+    let relayer = match Relayer::try_new(network, public_params).await {
+        Ok(Some(relayer)) => relayer,
+        Ok(None) => {
+            info!(
+                network = %network.id,
+                "no relayer configured; gas sponsorship disabled for this network"
+            );
+            return None;
+        }
+        Err(err) => {
+            error!(
+                network = %network.id,
+                error = ?err,
+                "relayer could not connect; serving the network without gas sponsorship until it does"
+            );
+            return None;
+        }
     };
 
     match relayer.balance().await {
@@ -242,14 +285,15 @@ async fn connect_relayer(
         ),
     }
 
-    Ok(Some(relayer))
+    Some(relayer)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::config::NetworkAuthConfig;
+    use crate::config::{NetworkAuthConfig, NetworkRelayerConfig};
     use crate::limits::{SponsorGuard, SponsorLimits};
+    use crate::relayer::NoRelayer;
     use reqwest::Url;
     use sdk_4mica::Address;
 
@@ -257,19 +301,33 @@ mod tests {
     const BASE_SEPOLIA: &str = "eip155:84532";
     const UNREACHABLE_CORE: &str = "http://127.0.0.1:1/";
 
+    const KEY: &str = "0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80";
+
     fn network(id: &str) -> Network {
-        let config = NetworkConfig {
+        Network::try_new("4mica-credit", &config(id)).unwrap()
+    }
+
+    /// A network that sponsors gas through a relayer whose RPC refuses every connection.
+    fn sponsoring(id: &str) -> Network {
+        let mut config = config(id);
+        config.relayer = Some(NetworkRelayerConfig {
+            signer: KEY.parse().unwrap(),
+            rpc_url: Some(Url::parse(UNREACHABLE_CORE).unwrap()),
+        });
+        Network::try_new("4mica-credit", &config).unwrap()
+    }
+
+    fn config(id: &str) -> NetworkConfig {
+        NetworkConfig {
             id: id.into(),
             core_api_base_url: Url::parse(UNREACHABLE_CORE).unwrap(),
             auth: NetworkAuthConfig {
-                wallet_private_key:
-                    "0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80".into(),
+                wallet_private_key: KEY.into(),
                 auth_url: Url::parse(UNREACHABLE_CORE).unwrap(),
                 refresh_margin_secs: 60,
             },
             relayer: None,
-        };
-        Network::try_new("4mica-credit", &config).unwrap()
+        }
     }
 
     fn params(validators: &[&str]) -> PublicParameters {
@@ -307,10 +365,10 @@ mod tests {
     async fn parameters_are_applied_once_and_again_only_when_core_changes_them() {
         let mut network = network(SEPOLIA);
         assert!(!network.is_loaded());
-        assert!(network.apply(params(&["https://a.example"])).await.unwrap());
+        assert!(network.apply(params(&["https://a.example"])).await);
         assert!(network.is_loaded());
-        assert!(!network.apply(params(&["https://a.example"])).await.unwrap());
-        assert!(network.apply(params(&["https://b.example"])).await.unwrap());
+        assert!(!network.apply(params(&["https://a.example"])).await);
+        assert!(network.apply(params(&["https://b.example"])).await);
         let loaded = network.loaded.as_ref().unwrap();
         assert_eq!(loaded.params.validators, vec!["https://b.example"]);
     }
@@ -318,7 +376,7 @@ mod tests {
     #[tokio::test]
     async fn a_network_whose_core_does_not_answer_is_left_out_and_reported() {
         let mut networks = vec![network(SEPOLIA), network(BASE_SEPOLIA)];
-        networks[1].apply(params(&[])).await.unwrap();
+        networks[1].apply(params(&[])).await;
 
         assert!(!refresh_all(&mut networks).await);
         assert!(!networks[0].is_loaded());
@@ -336,8 +394,8 @@ mod tests {
     #[tokio::test]
     async fn a_network_that_comes_back_is_served_in_its_configured_order() {
         let mut networks = vec![network(SEPOLIA), network(BASE_SEPOLIA)];
-        networks[1].apply(params(&[])).await.unwrap();
-        networks[0].apply(params(&[])).await.unwrap();
+        networks[1].apply(params(&[])).await;
+        networks[0].apply(params(&[])).await;
 
         let state = snapshot(&networks, None, &guards());
         assert_eq!(served(&state).await, vec![SEPOLIA, BASE_SEPOLIA]);
@@ -349,10 +407,42 @@ mod tests {
     #[tokio::test]
     async fn a_failed_refresh_keeps_the_parameters_in_use() {
         let mut network = network(SEPOLIA);
-        network.apply(params(&["https://a.example"])).await.unwrap();
+        network.apply(params(&["https://a.example"])).await;
         assert!(network.refresh().await.is_err());
         let loaded = network.loaded.as_ref().unwrap();
         assert_eq!(loaded.params.validators, vec!["https://a.example"]);
+    }
+
+    #[tokio::test]
+    async fn a_relayer_that_cannot_connect_leaves_its_network_served_without_sponsorship() {
+        let mut networks = vec![sponsoring(SEPOLIA), sponsoring(BASE_SEPOLIA)];
+        assert!(networks[0].apply(params(&[])).await);
+        assert!(networks[0].is_loaded());
+        assert!(!networks[0].is_ready());
+        assert!(
+            !networks[0].apply(params(&[])).await,
+            "a retry that fails again changes nothing"
+        );
+
+        let state = snapshot(&networks, None, &guards());
+        assert_eq!(served(&state).await, vec![SEPOLIA]);
+        let unavailable = |network: Option<&str>| {
+            matches!(state.relayer_for(network), Err(NoRelayer::Unavailable(_)))
+        };
+        assert!(unavailable(Some(SEPOLIA)));
+        assert!(unavailable(Some(BASE_SEPOLIA)), "configured but not loaded");
+        assert!(unavailable(None));
+        assert!(matches!(
+            state.relayer_for(Some("eip155:1")),
+            Err(NoRelayer::Network(_))
+        ));
+
+        let health = state.health().await;
+        assert_eq!(health.status, "degraded");
+        assert_eq!(health.unavailable_networks, vec![BASE_SEPOLIA]);
+        assert_eq!(health.relayers.len(), 1);
+        assert_eq!(health.relayers[0].network, SEPOLIA);
+        assert!(health.relayers[0].below_floor);
     }
 
     #[test]

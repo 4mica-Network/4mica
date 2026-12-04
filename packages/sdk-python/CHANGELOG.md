@@ -145,6 +145,9 @@
     Before, a deposit could be refused with `transfer amount exceeds
     allowance` by a node that had not caught up with the approval. A node that
     does not have that block yet is asked three times, then read at its latest.
+    A revert at that block is checked once more at the latest block, so a
+    change someone else made since, such as collateral credited by the
+    facilitator, does not refuse the send.
 - A revert that carries a reason is a `ContractError` that says it:
   `reverted: ERC20: transfer amount exceeds allowance`, where it was the
   exception's raw tuple. Aave's numeric reasons are spelled out, e.g.

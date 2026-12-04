@@ -104,6 +104,7 @@ impl From<NoRelayer> for ClaimError {
         match err {
             NoRelayer::NotConfigured => Self::NoRelayerConfigured,
             NoRelayer::Network(network) => Self::NoRelayer(network),
+            unavailable @ NoRelayer::Unavailable(_) => Self::Chain(unavailable.into()),
         }
     }
 }
@@ -295,6 +296,7 @@ impl From<NoRelayer> for PayError {
         match err {
             NoRelayer::NotConfigured => Self::NoRelayerConfigured,
             NoRelayer::Network(network) => Self::NoRelayer(network),
+            unavailable @ NoRelayer::Unavailable(_) => Self::Chain(unavailable.into()),
         }
     }
 }

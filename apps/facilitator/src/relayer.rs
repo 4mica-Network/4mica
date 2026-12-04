@@ -122,6 +122,9 @@ pub enum NoRelayer {
     NotConfigured,
     #[error("no relayer is configured for network {0}")]
     Network(String),
+    /// Configured, but its core or relayer is not answering right now. Retryable, unlike the others.
+    #[error("network {0} is configured but not being served right now")]
+    Unavailable(String),
 }
 
 /// A funded signer bound to one network's chain, able to submit Core4Mica transactions.

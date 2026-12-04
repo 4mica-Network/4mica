@@ -234,8 +234,9 @@ pub enum DepositError {
         allowance: U256,
         needed: U256,
     },
-    /// No facilitator URL was configured, so gasless deposits are unavailable. Deposit over the
-    /// self-funded route instead.
+    /// No facilitator URL was configured, or the configured one answered `sponsorship_unavailable`
+    /// (it is not set up to sponsor gas on this network). Deposit over the self-funded route
+    /// instead.
     #[error(
         "no facilitator configured; set 4MICA_FACILITATOR_URL or ClientBuilder::facilitator_url"
     )]

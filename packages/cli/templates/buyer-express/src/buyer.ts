@@ -74,7 +74,7 @@ function demoPaymentHeader(required: X402PaymentRequired) {
  */
 async function payLive() {
   const { FourMica } = await import("@4mica/sdk");
-  const client = await FourMica.connect();
+  const client = await FourMica.connect(networkOption());
   try {
     console.log(`[buyer] paying as ${client.address} on ${client.network}`);
     const paid = await client.fetch(SELLER_URL);
@@ -133,3 +133,13 @@ main().catch((err) => {
   console.error("[buyer] failed:", err);
   process.exitCode = 1;
 });
+
+/**
+ * The SDK defaults to Base mainnet, where payments move real funds. Stay on
+ * Base Sepolia unless the env names a network or a self-hosted core.
+ */
+function networkOption(): { network?: string } {
+  const { FOURMICA_NETWORK, FOURMICA_RPC_URL } = process.env;
+  const named = FOURMICA_NETWORK || FOURMICA_RPC_URL;
+  return named ? {} : { network: "base-sepolia" };
+}

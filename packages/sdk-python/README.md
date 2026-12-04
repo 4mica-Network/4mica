@@ -335,8 +335,10 @@ With a facilitator configured (`.network(...)` on a network that hosts one,
 `.facilitator_url(...)` or `FOURMICA_FACILITATOR_URL`), token-moving
 operations can run without the signer
 paying gas: the payer signs an authorization and the facilitator submits it.
-Unpinned `send()` prefers gasless and falls back to self-funding when nothing
-will sponsor it; a pin makes the route explicit:
+Unpinned `send()` prefers gasless. A deposit falls back to self-funding only
+when no facilitator is configured, the asset is native, or Permit2 still needs
+an approval; withdrawals and settlement also fall back when the facilitator
+declines to sponsor. A pin makes the route explicit:
 
 ```python
 await (
@@ -418,7 +420,9 @@ exceptions (`InsufficientAvailableError`, `GracePeriodNotElapsedError`, …);
 missing allowances surface as `Erc20AllowanceRequiredError` *before* gas is
 spent; facilitator rejections carry their reason (such as
 `simulation_reverted`) verbatim as `FacilitatorRejectedError.code`, so callers
-can branch on codes this SDK predates.
+can branch on codes this SDK predates, except `sponsorship_unavailable`
+(`FacilitatorNotConfiguredError`) and `permit2_allowance_required`
+(`Permit2AllowanceRequiredError`).
 Core's own coded refusals carry `code` and `details` on `RpcError`, and the
 payment ones arrive typed (see [Refusals](#refusals)).
 

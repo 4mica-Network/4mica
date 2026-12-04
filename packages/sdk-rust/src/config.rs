@@ -54,8 +54,9 @@ impl Network {
 impl FromStr for Network {
     type Err = ConfigError;
 
+    /// A shorthand or CAIP-2 id, ignoring case and surrounding whitespace, as the other SDKs do.
     fn from_str(value: &str) -> Result<Self, Self::Err> {
-        match value {
+        match value.trim().to_ascii_lowercase().as_str() {
             "base" | "eip155:8453" => Ok(Self::Base),
             "ethereum" | "eip155:1" => Ok(Self::Ethereum),
             "base-sepolia" | "eip155:84532" => Ok(Self::BaseSepolia),
@@ -344,6 +345,16 @@ mod tests {
 
     fn valid_signer() -> PrivateKeySigner {
         PrivateKeySigner::from_str(VALID_PRIVATE_KEY).expect("Invalid private key")
+    }
+
+    #[test]
+    fn network_names_ignore_case_and_surrounding_whitespace() {
+        assert_eq!(
+            Network::from_str(" Base-Sepolia\n").unwrap(),
+            Network::BaseSepolia
+        );
+        assert_eq!(Network::from_str("EIP155:8453").unwrap(), Network::Base);
+        assert!(Network::from_str("base sepolia").is_err());
     }
 
     #[test]

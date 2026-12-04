@@ -921,14 +921,25 @@ async def test_the_send_after_a_mined_one_simulates_at_the_block_that_mined_it()
     assert tx["gas"] == 1_200
 
 
-async def test_a_revert_at_the_block_that_mined_our_transaction_is_final():
+async def test_a_revert_at_the_block_that_mined_our_transaction_is_checked_at_latest():
     gateway = make_gateway()
     wire(gateway, FakeEth(receipt={"status": 1, "blockNumber": 90}))
     await gateway._send(FakeFunc())
-    func = FakeFunc(pinned_error=custom_error("AmountZero", [], []))
+    func = FakeFunc(estimate=1_000, pinned_error=custom_error("AmountZero", [], []))
+    tx = await gateway._prepare_tx(func)
+    assert func.call_blocks == [90, None]
+    assert func.estimate_blocks == [90, None]
+    assert tx["gas"] == 1_200
+
+
+async def test_a_revert_at_both_the_mined_block_and_latest_is_reported():
+    gateway = make_gateway()
+    wire(gateway, FakeEth(receipt={"status": 1, "blockNumber": 90}))
+    await gateway._send(FakeFunc())
+    func = FakeFunc(call_error=custom_error("AmountZero", [], []))
     with pytest.raises(AmountZeroError):
         await gateway._prepare_tx(func)
-    assert func.call_blocks == [90]
+    assert func.call_blocks == [90, None]
 
 
 async def test_a_node_without_that_block_is_retried_then_read_at_its_latest(

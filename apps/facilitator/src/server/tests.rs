@@ -2472,6 +2472,17 @@ async fn a_request_no_network_resolves_keeps_the_first_networks_refusal() {
 }
 
 #[tokio::test]
+async fn an_answer_beats_an_earlier_failure_when_no_network_is_accepted() {
+    let chosen = first_accepted(
+        &[0, 1],
+        answering(&[Err("core down"), Ok(0)]),
+        |outcome| matches!(outcome, Ok(n) if *n > 0),
+    )
+    .await;
+    assert_eq!(chosen, Some((1, Ok(0))));
+}
+
+#[tokio::test]
 async fn later_networks_are_not_asked_once_one_is_accepted() {
     let asked = AtomicUsize::new(0);
     let chosen = first_accepted(

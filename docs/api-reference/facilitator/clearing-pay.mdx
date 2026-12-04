@@ -127,12 +127,12 @@ print(requests.post("https://testnet.payment.4mica.io/clearing/pay", json=body).
 | `insufficient_funds` | The debtor does not hold the amount. |
 | `permit2_allowance_required` | The debtor has not approved Permit2 for the token. |
 | `simulation_reverted` | The payment would revert, for example after the payment deadline. |
-| `sponsorship_unavailable` | The facilitator does not sponsor gas on this network. |
+| `sponsorship_unavailable` | The facilitator is not set up to sponsor gas on this network. |
 | `relayer_underfunded` | The relayer cannot pay for gas right now. |
 | `gas_ceiling_exceeded` | The payment needs more gas than the facilitator sponsors. |
 | `rate_limited` | Too many requests. Retry shortly. |
 | `duplicate_in_flight` | The same authorization is already being submitted. |
-| `chain_unavailable` | The chain could not be reached. |
+| `chain_unavailable` | The chain, or this network's core or gas relayer, could not be reached. Retry shortly. |
 | `broadcast_failed` | The transaction could not be broadcast. |
 | `settlement_pending` | The transaction was broadcast but its receipt could not be read. `transaction` carries the hash. |
 | `invalid_transaction_state` | The transaction was mined and reverted. |

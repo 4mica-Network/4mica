@@ -78,6 +78,9 @@ pub(crate) struct AppState {
     clearing: Vec<(String, Arc<ClearingActions>)>,
     accepted_tokens: Vec<(String, Arc<AcceptedTokens>)>,
     unavailable: Vec<String>,
+    /// Networks that configure a relayer but have none connected right now: they did not load, or
+    /// their relayer could not reach its chain. Sponsorship there is down, not absent.
+    relayers_down: Vec<String>,
     /// Throttling shared across networks: the relayer's gas budget and this process's capacity are
     /// global resources, so limiting per-network would let N networks multiply the exposure.
     guards: SponsorGuards,
@@ -107,12 +110,18 @@ impl AppState {
             clearing,
             accepted_tokens: Vec::new(),
             unavailable: Vec::new(),
+            relayers_down: Vec::new(),
             guards,
         }
     }
 
     pub fn with_unavailable_networks(mut self, unavailable: Vec<String>) -> Self {
         self.unavailable = unavailable;
+        self
+    }
+
+    pub fn with_relayers_down(mut self, relayers_down: Vec<String>) -> Self {
+        self.relayers_down = relayers_down;
         self
     }
 
@@ -180,6 +189,17 @@ impl AppState {
                 below_floor,
             });
         }
+        // A loaded network whose relayer did not connect; unloaded ones are already reported in
+        // `unavailable_networks`.
+        for network in &self.relayers_down {
+            if !self.unavailable.contains(network) {
+                degraded = true;
+                relayers.push(RelayerHealth {
+                    network: network.clone(),
+                    below_floor: true,
+                });
+            }
+        }
 
         HealthResponse {
             status: if degraded { "degraded" } else { "ok" },
@@ -196,11 +216,28 @@ impl AppState {
                 .relayers
                 .iter()
                 .find(|relayer| relayer.network() == network)
-                .ok_or_else(|| NoRelayer::Network(network.to_string())),
-            None => self.relayers.first().ok_or(NoRelayer::NotConfigured),
+                .ok_or_else(|| {
+                    if self.relayers_down.iter().any(|down| down == network) {
+                        NoRelayer::Unavailable(network.to_string())
+                    } else {
+                        NoRelayer::Network(network.to_string())
+                    }
+                }),
+            None => self.relayers.first().ok_or_else(|| self.no_relayer()),
         }
     }
 
+    /// Why no relayer serves a request that named no network.
+    fn no_relayer(&self) -> NoRelayer {
+        match self.relayers_down.first() {
+            Some(network) => NoRelayer::Unavailable(network.clone()),
+            None => NoRelayer::NotConfigured,
+        }
+    }
+
+    /// The relayer for an action on `asset`: the named network's, or else the first network whose
+    /// core accepts the asset. Stops at that network, so a core that is not answering further down
+    /// the list costs nothing.
     pub async fn route_asset(
         &self,
         network: Option<&str>,
@@ -209,16 +246,33 @@ impl AppState {
         let candidates = self.relayers_for(network)?;
         let mut accepted = Vec::with_capacity(candidates.len());
         for relayer in &candidates {
-            accepted.push(self.accepts(relayer.network(), asset).await);
+            let accepts = self.accepts(relayer.network(), asset).await;
+            if accepts == Some(true) {
+                return Ok((relayer, Acceptance::Accepted));
+            }
+            accepted.push(accepts);
         }
         let (index, acceptance) = choose(&accepted);
         Ok((candidates[index], acceptance))
     }
 
+    /// Like [`Self::route_asset`], for a caller that does not refuse unaccepted assets: with only
+    /// one candidate there is nothing to choose, so core's token list is not read.
+    pub async fn relayer_for_asset(
+        &self,
+        network: Option<&str>,
+        asset: Address,
+    ) -> Result<&Relayer, NoRelayer> {
+        if let [only] = self.relayers_for(network)?[..] {
+            return Ok(only);
+        }
+        Ok(self.route_asset(network, asset).await?.0)
+    }
+
     pub fn relayers_for(&self, network: Option<&str>) -> Result<Vec<&Relayer>, NoRelayer> {
         match network {
             Some(_) => Ok(vec![self.relayer_for(network)?]),
-            None if self.relayers.is_empty() => Err(NoRelayer::NotConfigured),
+            None if self.relayers.is_empty() => Err(self.no_relayer()),
             None => Ok(self.relayers.iter().collect()),
         }
     }

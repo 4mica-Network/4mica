@@ -163,7 +163,8 @@ its own expense. Every route credits the authorization's signer — the choice o
 pays — and the receipt's `route` field reports which one ran.
 
 ```ts
-// Auto route: EIP-3009, then Permit2 with the approval sponsored, then self-funded.
+// Auto route: EIP-3009, then Permit2 with the approval sponsored, then self-funded
+// only if Permit2 still needs an approval. Other facilitator refusals are thrown.
 await client.deposit.of(usdc, 1_000_000n).send();
 
 // Pin a scheme; a pinned route fails rather than trying another one.
@@ -186,7 +187,8 @@ await client.settlement.pay(cycleId).gasless().send();
   `client.deposit.isGaslessAvailable()` reports whether a facilitator is
   configured at all. A rejection surfaces as `FacilitatorRejectedError`
   carrying the facilitator's snake_case reason (such as `rate_limited`) as
-  `code`; an `OutcomeUnknownError` means the facilitator
+  `code`, except `sponsorship_unavailable` (`FacilitatorNotConfiguredError`)
+  and `permit2_allowance_required` (`Permit2AllowanceRequiredError`); an `OutcomeUnknownError` means the facilitator
   may already have submitted — do not blindly retry it.
 </Note>
 

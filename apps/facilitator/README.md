@@ -315,7 +315,7 @@ Reasons for the sponsored endpoints:
 
 | Reason | Meaning |
 | --- | --- |
-| `sponsorship_unavailable` | No relayer for this facilitator or the requested network |
+| `sponsorship_unavailable` | No relayer is configured for this facilitator or the requested network |
 | `unsupported_transfer_method` | `assetTransferMethod` is neither `eip3009` nor `permit2` |
 | `permit2_allowance_required` | Payer must approve Permit2 first; see [Gasless deposits](#gasless-deposits) |
 | `authorization_expired` / `authorization_not_yet_valid` | Outside the authorization's validity window |
@@ -324,7 +324,7 @@ Reasons for the sponsored endpoints:
 | `simulation_reverted` | The transaction would revert; the message carries the decoded contract error |
 | `gas_ceiling_exceeded` | Estimated gas above the sponsored ceiling |
 | `clearing_action_unavailable` / `clearing_action_mismatch` | Core could not supply the cycle's terms |
-| `chain_unavailable` / `broadcast_failed` | The chain could not be reached; nothing was submitted |
+| `chain_unavailable` / `broadcast_failed` | The chain, or a configured network's core or relayer, could not be reached; nothing was submitted |
 | `rate_limited` / `duplicate_in_flight` / `relayer_underfunded` | Throttled; retry later |
 
 Messages for failures on the facilitator's side — `chain_unavailable`, `broadcast_failed`,
@@ -876,10 +876,14 @@ there are no defaults for either. A missing value fails configuration loading wi
 the variable, so a misconfigured deployment cannot start up pointed at production or running
 unauthenticated.
 
-A network whose core API or relayer RPC does not answer at startup does not stop the others: the
-process starts without it, logs the reason at `error`, lists it under `unavailableNetworks` on
-`/health`, and tries it again every 30 seconds until it loads. Only when no configured network can
-be reached does the process exit. Each network's public parameters are read again every five
+A network whose core API does not answer at startup does not stop the others: the process starts
+without it, logs the reason at `error`, lists it under `unavailableNetworks` on `/health`, and tries
+it again every 30 seconds until it loads. A relayer whose RPC does not answer, or is on the wrong
+chain, does not take its network down: the network still serves `/verify` and `/settle`, its
+sponsored endpoints answer `chain_unavailable`, `/health` lists its relayer with `belowFloor: true`,
+and the relayer is retried every 30 seconds. Each network gets 20 seconds per attempt, so an RPC
+that accepts connections but never replies cannot hold up the others. Only when no configured
+network can be reached does the process exit. Each network's public parameters are read again every five
 minutes, so a rotated guarantee signer, a changed validator list or a redeployed contract is picked
 up without a restart; a refresh that fails keeps the parameters already in use.
 

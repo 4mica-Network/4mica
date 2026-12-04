@@ -209,7 +209,7 @@ export function rejectionError(
     return new Permit2AllowanceRequiredError(text, eip2612NonceFrom(payload));
   }
   if (code === "sponsorship_unavailable") {
-    return new FacilitatorNotConfiguredError();
+    return new FacilitatorNotConfiguredError(message ? text : undefined);
   }
   return new FacilitatorRejectedError(
     code,

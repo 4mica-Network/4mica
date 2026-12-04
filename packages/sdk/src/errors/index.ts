@@ -625,12 +625,17 @@ export class Erc20AllowanceRequiredError extends FourMicaError {
 /** A sponsored action the facilitator declined, or could not be asked to perform at all. */
 export class SponsorshipError extends FourMicaError {}
 
-/** No facilitator URL was configured, so there is nobody to pay the gas. */
+/**
+ * No facilitator URL was configured, or the configured one answered
+ * `sponsorship_unavailable`: it is not set up to sponsor gas on this network.
+ */
 export class FacilitatorNotConfiguredError extends SponsorshipError {
-  constructor() {
+  constructor(message?: string) {
     super(
-      "no facilitator configured; set 4MICA_FACILITATOR_URL or " +
-        "ConfigBuilder.facilitatorUrl",
+      message
+        ? `the facilitator sponsors no gas: ${message}`
+        : "no facilitator configured; set FOURMICA_FACILITATOR_URL or " +
+            "ConfigBuilder.facilitatorUrl",
     );
   }
 }

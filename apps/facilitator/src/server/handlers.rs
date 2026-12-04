@@ -176,8 +176,8 @@ async fn run_withdraw_verify(
     state.withdraw_guard().check_global()?;
     let network = request.network.clone();
     let intent = request.parse()?;
-    let (relayer, _) = state
-        .route_asset(network.as_deref(), intent.asset())
+    let relayer = state
+        .relayer_for_asset(network.as_deref(), intent.asset())
         .await?;
     withdraw::verify(
         relayer,
@@ -222,8 +222,8 @@ async fn run_withdraw(
     state.withdraw_guard().check_global()?;
     let network = request.network.clone();
     let intent: WithdrawIntent = request.parse()?;
-    let (relayer, _) = state
-        .route_asset(network.as_deref(), intent.asset())
+    let relayer = state
+        .relayer_for_asset(network.as_deref(), intent.asset())
         .await?;
 
     let tx_hash = withdraw::submit(relayer, state.withdraw_guard(), &intent, now_secs()).await?;
@@ -517,15 +517,22 @@ pub(super) async fn first_accepted<'a, C: Copy, T, E>(
     attempt: impl Fn(C) -> Attempt<'a, T, E>,
     accept: impl Fn(&Result<T, E>) -> bool,
 ) -> Option<(C, Result<T, E>)> {
-    let mut first = None;
+    let mut fallback: Option<(C, Result<T, E>)> = None;
     for candidate in candidates {
         let outcome = attempt(*candidate).await;
         if accept(&outcome) {
             return Some((*candidate, outcome));
         }
-        first.get_or_insert((*candidate, outcome));
+        // Keep the first answer, but let a later success replace an earlier failure: one
+        // network's core being down should not hide another's "nothing to do".
+        if fallback
+            .as_ref()
+            .is_none_or(|(_, kept)| kept.is_err() && outcome.is_ok())
+        {
+            fallback = Some((*candidate, outcome));
+        }
     }
-    first
+    fallback
 }
 
 fn clearing_actions<'a>(

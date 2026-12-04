@@ -11,4 +11,3 @@ build/
 .coverage
 htmlcov/
 uv.lock
-uv.lock

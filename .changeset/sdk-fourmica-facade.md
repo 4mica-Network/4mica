@@ -48,8 +48,7 @@ Behaviour changes:
 - `ConfigBuilder.network(...)` now also selects the network's hosted
   facilitator (Base Sepolia's `https://testnet.payment.4mica.io/`) unless
   `facilitatorUrl(...)` sets one, so deposits and withdrawals on Base Sepolia go
-  gasless by default. `rpcUrl(...)` drops it again; a builder that never calls
-  `network(...)` is unchanged.
+  gasless by default. `rpcUrl(...)` drops it again.
 - `fromEnv` also reads `FOURMICA_*` (a shell cannot `export` a name starting
   with a digit). The `4MICA_*` names still work; setting both prefixes of one
   variable to different values is a `ConfigError`.

@@ -11,13 +11,22 @@ use tracing::warn;
 
 const TTL: Duration = Duration::from_secs(300);
 const FETCH_TIMEOUT: Duration = Duration::from_secs(5);
+/// How long a failed fetch is trusted before core is asked again. Without it every deposit to a
+/// network whose core is down would wait out [`FETCH_TIMEOUT`] once more.
+const RETRY_AFTER_FAILURE: Duration = Duration::from_secs(30);
 
 type TokenSet = Arc<HashSet<Address>>;
 
 pub struct AcceptedTokens {
     client: reqwest::Client,
     url: Url,
-    cached: RwLock<Option<(TokenSet, Instant)>>,
+    cached: RwLock<Cache>,
+}
+
+#[derive(Default)]
+struct Cache {
+    tokens: Option<(TokenSet, Instant)>,
+    failed_at: Option<Instant>,
 }
 
 impl AcceptedTokens {
@@ -27,7 +36,7 @@ impl AcceptedTokens {
         Self {
             client: reqwest::Client::new(),
             url,
-            cached: RwLock::new(None),
+            cached: RwLock::new(Cache::default()),
         }
     }
 
@@ -37,7 +46,10 @@ impl AcceptedTokens {
         Self {
             client: reqwest::Client::new(),
             url: Url::parse("http://core.invalid/core/tokens").expect("static url"),
-            cached: RwLock::new(Some((tokens, Instant::now()))),
+            cached: RwLock::new(Cache {
+                tokens: Some((tokens, Instant::now())),
+                failed_at: None,
+            }),
         }
     }
 
@@ -45,25 +57,39 @@ impl AcceptedTokens {
         self.load().await.map(|tokens| tokens.contains(&asset))
     }
 
+    /// The accepted tokens, or `None` when core has never answered. A list past its TTL is still
+    /// served while core is failing, since core rarely changes it.
     async fn load(&self) -> Option<TokenSet> {
-        if let Some((tokens, fetched_at)) = &*self.cached.read().await
-            && fetched_at.elapsed() < TTL
-        {
-            return Some(tokens.clone());
-        }
+        let stale = {
+            let cache = self.cached.read().await;
+            let tokens = cache.tokens.as_ref();
+            if let Some((tokens, fetched_at)) = tokens
+                && fetched_at.elapsed() < TTL
+            {
+                return Some(tokens.clone());
+            }
+            let stale = tokens.map(|(tokens, _)| tokens.clone());
+            if cache
+                .failed_at
+                .is_some_and(|failed_at| failed_at.elapsed() < RETRY_AFTER_FAILURE)
+            {
+                return stale;
+            }
+            stale
+        };
         match self.fetch().await {
             Ok(tokens) => {
                 let tokens = Arc::new(tokens);
-                *self.cached.write().await = Some((tokens.clone(), Instant::now()));
+                *self.cached.write().await = Cache {
+                    tokens: Some((tokens.clone(), Instant::now())),
+                    failed_at: None,
+                };
                 Some(tokens)
             }
             Err(err) => {
-                warn!(error = %err, "could not read core's accepted tokens");
-                self.cached
-                    .read()
-                    .await
-                    .as_ref()
-                    .map(|(tokens, _)| tokens.clone())
+                warn!(url = %self.url, error = %err, "could not read core's accepted tokens");
+                self.cached.write().await.failed_at = Some(Instant::now());
+                stale
             }
         }
     }
@@ -150,6 +176,25 @@ mod tests {
         let tokens = AcceptedTokens::fixed([USDC]);
         assert_eq!(tokens.contains(USDC).await, Some(true));
         assert_eq!(tokens.contains(OTHER).await, Some(false));
+    }
+
+    #[tokio::test]
+    async fn a_failed_fetch_is_not_repeated_on_every_request() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = Url::parse(&format!("http://{}/", listener.local_addr().unwrap())).unwrap();
+        let attempts = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let counted = attempts.clone();
+        tokio::spawn(async move {
+            while let Ok((stream, _)) = listener.accept().await {
+                counted.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                drop(stream);
+            }
+        });
+
+        let tokens = AcceptedTokens::new(&base);
+        assert_eq!(tokens.contains(USDC).await, None);
+        assert_eq!(tokens.contains(USDC).await, None);
+        assert_eq!(attempts.load(std::sync::atomic::Ordering::SeqCst), 1);
     }
 
     #[test]

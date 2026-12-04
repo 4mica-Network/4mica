@@ -198,10 +198,11 @@ Because these variable names start with a digit, use a `.env` file (or set proce
 Example `.env`:
 
 ```ini
-4MICA_WALLET_PRIVATE_KEY=0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80
-4MICA_NETWORK=base
-4MICA_ETHEREUM_HTTP_RPC_URL=http://localhost:8545
-4MICA_CONTRACT_ADDRESS=0x9fe46736679d2d9a65f0992f2272de9f3c7fa6e0
+4MICA_WALLET_PRIVATE_KEY=0x...
+4MICA_NETWORK=base-sepolia    # base for mainnet, where funds are real
+# Optional, normally from core: an Ethereum RPC and the Core4Mica address.
+# 4MICA_ETHEREUM_HTTP_RPC_URL=http://localhost:8545
+# 4MICA_CONTRACT_ADDRESS=0x...
 ```
 
 Then in your code:
