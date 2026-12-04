@@ -1,5 +1,252 @@
 # @4mica/sdk
 
+## 2.1.0
+
+### Minor Changes
+
+- 6e02c2d: `resource()` now returns `assetDecimals` on the listing or agent: the decimals of the token its price is in, or `null` before it has a network. Sellers price x402 routes with `toBaseUnits(priceAmount, assetDecimals)`, since `priceAmount` is in display units and x402 prices in base units, and pass `assetDecimals` to `paymentFromHeader`.
+- d401de7: `@coinbase/cdp-sdk` is now an optional peer dependency. It used to be an
+  optional dependency, so every install of `@4mica/sdk`, and of `@4mica/cli`,
+  brought it and its own dependencies along, although only `createCdpAccount`
+  uses it. Those include `zod` 3, which has an open advisory
+  (GHSA-mrhx-c7xc-m3w5) and no fixed 3.x release.
+
+  If you call `createCdpAccount`, add the package to your project:
+
+  ```bash
+  npm install @coinbase/cdp-sdk
+  ```
+
+  Without it, `createCdpAccount` throws a `ConfigError` that says so. Nothing
+  else in the SDK changes.
+
+- e6a3302: **The default network is Base mainnet.** `FourMica.connect()` and
+  `ConfigBuilder` with no network named now connect to `base`
+  (`https://base.api.4mica.io/`) and its facilitator,
+  `https://payment.4mica.io/`, so funds are real. Name `base-sepolia` or
+  `ethereum-sepolia` to stay on a testnet. `DEFAULT_NETWORK` is now `"base"`.
+
+  - New `ethereum` preset: Ethereum mainnet (`eip155:1`), core at
+    `https://ethereum.api.4mica.io/`. It has no hosted facilitator yet, so
+    everything on it is self-funded.
+  - The `base` preset now brings the hosted mainnet facilitator,
+    `https://payment.4mica.io/`, as the Sepolia presets bring
+    `https://testnet.payment.4mica.io/`. Passing `facilitatorUrl`, or `rpcUrl`
+    for a self-hosted core, still overrides it.
+
+- f13fffc: `FourMica`: a short way in. Connect once, then deposit, pay and withdraw with
+  amounts written the way people write them.
+
+  ```ts
+  await using client = await FourMica.connect({
+    privateKey,
+    network: "base-sepolia",
+  });
+  await client.deposit("5 USDC");
+  const res = await client.fetch("https://api.example.com/data");
+  ```
+
+  - `FourMica.connect({ privateKey | signer | env, network?, rpcUrl?,
+facilitatorUrl?, spend?, protocols? })`. Each network the session touches gets
+    its own `Client`, connected on first use; `close()` (or `await using`) closes
+    them all. `await client.lowLevel(network?)` hands over the `Client` for
+    anything the facade does not cover.
+  - `deposit("5 USDC")` resolves the asset against core's token list, checks the
+    wallet before anything is signed, goes gasless where it can, and resolves once
+    core counts the collateral. After `timeoutMs` it returns `status: "pending"`
+    rather than throwing, since the money has moved; `wait: "mined"` skips the
+    wait, `gas: "self"` approves and sends the wallet's own transaction.
+  - `balance()`, `withdraw()`, `withdrawals()`, `finalizeWithdrawal()` (checked
+    against the grace period first) and `cancelWithdrawal()`.
+  - `fetch()` pays a 4Mica x402 402 within spend limits (default `perPayment:
+"1 USDC"`; a payment is only allowed in an asset a `perPayment` entry names)
+    and retries once. `paymentFor(response)` says what was paid.
+  - Amounts are decimal strings only, `"5 USDC"` or `{ amount, asset }`: numbers
+    and bigints are refused, and more decimals than the token has is an error,
+    never rounded.
+
+  Shared pieces, also usable without the facade:
+
+  - `@4mica/sdk/amounts` (`parseAmount`, `toBaseUnits`, `formatUnits`,
+    `resolveToken`) and `@4mica/sdk/networks` (`NETWORKS`, `resolveNetwork`,
+    `DEFAULT_NETWORK`) import nothing, so they can be used without bundling viem.
+    `networks.json` is the single network list; `NetworkInfo` gains `chainId`,
+    `label`, `facilitatorUrl`, `explorerUrl`, `nativeSymbol` and `testnet`.
+  - New errors: `TokenNotSupportedError`, `AmbiguousTokenError`,
+    `AmountPrecisionError`, `InsufficientBalanceError`, `GasRequiredError`,
+    `SpendLimitError`.
+  - `ContractGateway` gains `erc20Balance`, `nativeBalance` and
+    `withdrawalGracePeriod`.
+
+  Behaviour changes:
+
+  - `ConfigBuilder.network(...)` now also selects the network's hosted
+    facilitator (Base Sepolia's `https://testnet.payment.4mica.io/`) unless
+    `facilitatorUrl(...)` sets one, so deposits and withdrawals on Base Sepolia go
+    gasless by default. `rpcUrl(...)` drops it again.
+  - `fromEnv` also reads `FOURMICA_*` (a shell cannot `export` a name starting
+    with a digit). The `4MICA_*` names still work; setting both prefixes of one
+    variable to different values is a `ConfigError`.
+  - `SupportedTokenInfo.decimals` is required, and a token list missing a token's
+    `symbol` or `decimals` is an `InvalidParamsError` instead of being passed on
+    half-filled. Core always sends both.
+  - The build now splits shared code into chunks, so an error thrown through one
+    entry point (`@4mica/sdk/amounts`) is `instanceof` the class exported by
+    another (`@4mica/sdk`).
+
+- 6e02c2d: `parseSettlement(settlement)` in `@4mica/sdk/app` reads an x402
+  `onAfterSettle` context into what `reportPayment` takes: `reqId`,
+  `payerAddress`, the amount in the asset's base units, and the guarantee
+  receipt as `guaranteeClaims` and `guaranteeSignature`. Sellers no longer cast
+  the payment payload or the settle result themselves.
+- fac2a02: **`payment.listReceived` reads what core records now.** It called core's
+  `GET /core/recipients/{r}/payments`, which core has deprecated: nothing
+  records the payments it lists any more, so it only returned old rows. It now
+  reads `GET /core/recipients/{r}/guarantees` and takes the cycle to list, the
+  same way `listIssued` does:
+
+  ```ts
+  const page = await client.payment.listReceived(cycleId, { limit, after });
+  ```
+
+  `cycleId` is the cycle's on-chain `bytes32` id (`cycleId` on a position or on
+  `payment.activeCycle(asset)`), and the page is a `RecipientGuaranteesPage`:
+  `cycleId`, `cycleIdText`, `assetAddress`, `recipient`, `guarantees`
+  (`RecipientGuaranteeInfo`: `guaranteeId`, `payer`, `reqId`, `amount`,
+  `timestamp`, `status`) and `nextCursor`. **This changes the signature on
+  purpose**: a call with no arguments is now a type error rather than a list
+  that silently stopped growing.
+
+  On `RpcProxy`, `listRecipientGuarantees(recipient, cycleId, page?)` is new.
+  `listRecipientPayments` and `RecipientPaymentInfo` stay, as core still serves
+  the route, and are marked `@deprecated`.
+
+  `cycleIdFromText(text)` derives a cycle's on-chain id from its text id
+  (`<asset address>:<period start>`), as core does: keccak256 of the text. It
+  throws a `ValidationError` for anything core does not write: an asset that is
+  not 40 lowercase hex digits, or a start with a sign, a leading zero, or past
+  an i64. `isCycleIdText(text)` checks the same.
+
+  **Migrating from 2.0:** replace `client.payment.listReceived()` with
+  `client.payment.listReceived(cycleId, { limit, after })` and read
+  `page.guarantees`, following `page.nextCursor`. `cycleId` is a position's
+  `cycleId` or `(await client.payment.activeCycle(asset)).cycleId`. Code that
+  calls `rpc.listRecipientPayments` keeps working, with a deprecation warning
+  from your editor.
+
+  `X402Flow.signPayment` and `signPaymentV2` take `{ reqId }`, to sign a retry
+  of a refused payment under the refused one's request id, as the Python SDK's
+  `sign_payment(req_id=)` does.
+
+- 6e02c2d: `toCaip2(network)` resolves a shorthand (`"base-sepolia"`), the app API's enum
+  (`"BASE_SEPOLIA"`, as `resource()` returns it) or a CAIP-2 id to the CAIP-2 id
+  x402 middleware takes, and throws `InvalidParamsError` for an unknown network.
+  It replaces `NETWORKS[fromAppNetwork(network)].caip2` and its type cast.
+- c60bf35: **A transaction the wallet sends itself is no longer reported as failed when
+  its outcome is unknown.** Until now a deposit, withdrawal, approval, cycle
+  payment or claim whose broadcast got no answer from the chain's node came
+  back as a `ContractError` ("deposit failed: the request took too long"), and
+  one whose receipt did not arrive in time as a raw viem error. Both read as
+  "nothing happened", and running the call again could send it twice.
+
+  They now throw `TransactionOutcomeUnknownError`, which extends
+  `OutcomeUnknownError`, so one `instanceof OutcomeUnknownError` check covers a
+  sponsored action and a self-funded one:
+
+  - `stage: "broadcast"`: handed to the node, and no usable answer came back (a
+    timeout, a dropped connection, a gateway's 5xx, an HTTP 408, a JSON-RPC
+    internal error). There is no hash.
+  - `stage: "receipt"`: accepted by the node, as `txHash`, and its receipt was
+    not seen in time.
+
+  A refusal is still a `ContractError`: any other JSON-RPC error from the node,
+  any other HTTP 4xx, or a failure before the broadcast means nothing was sent.
+  `approveErc20` no longer follows an approval that may be out with a reset and
+  a second approval.
+
+  **A cycle payment or claim that would revert is no longer sent.** Both carry
+  a fixed gas limit, so nothing estimated them, and a claim on a cycle that was
+  not funded yet was mined as a revert at the wallet's expense. The wallet's
+  own `payNetDebit` and `claimNetCreditFor` are now run against the chain
+  first, and a revert comes back as its typed `ContractError` with nothing
+  sent.
+
+  If you matched these cases as `ContractError`, or by viem's
+  `WaitForTransactionReceiptTimeoutError`, match `OutcomeUnknownError` instead.
+
+  **Positions and settling.** Core now lists what a wallet can still settle
+  (4mica-core #185), so a cycle id no longer has to be known in advance:
+
+  - `client.positions()` lists what the wallet still owes and is still owed:
+    one entry per asset and settlement cycle, with the amount and both
+    deadlines.
+  - `client.settle()` pays every open debit and claims every open credit, and
+    returns one result per position (`"settled"`, `"skipped"`, `"failed"` or
+    `"unknown"`). One that fails does not stop the others. `{ only: "pay" }` or
+    `{ only: "claim" }` settles one side. A debit the wallet pays with its own
+    transaction is approved first when the ClearingHouse may not pull the token
+    yet, as a deposit is.
+  - On the low-level `Client`: `settlement.positions()`, and
+    `payment.listIssued(cycleId, { limit, after })` for the guarantees the
+    wallet issued in a cycle, a page at a time.
+  - On `RpcProxy`: `listParticipantPositions` and `listPayerGuarantees`, with
+    the models `ClearingPosition`, `PayerGuaranteesPage`, `PayerGuaranteeInfo`
+    and `GuaranteeStatus`.
+
+  These need a core that serves the two routes; an older one answers 404.
+
+### Patch Changes
+
+- e6a3302: Every request to the facilitator now names the client's network
+  (`network: "eip155:<chainId>"`). A facilitator that serves several networks
+  routes on it; before, it fell back to its first configured network, so a
+  gasless deposit, withdrawal, payment or claim on any other network was sent to
+  the wrong chain and failed with `chain_unavailable`.
+
+  The `ethereum-sepolia` preset now brings the hosted testnet facilitator,
+  `https://testnet.payment.4mica.io/`, so deposits, withdrawals and settlement
+  there are gasless by default, as on Base Sepolia.
+
+- e6a3302: Self-funded transactions hold up behind an RPC endpoint whose nodes do not all
+  see the same block, as a load-balanced public one does.
+
+  - A transaction's nonce moves on from the last one the node accepted, even if
+    the node that answers the next count has not seen it yet. Before, a deposit
+    sent right after its approval could be refused with `nonce too low`. A send
+    that fails before the broadcast gives its nonce back, and after a receipt
+    that never came the count is read from the node again.
+  - A send that would revert is tried again, up to three times over a second,
+    when one of the wallet's own transactions was mined in the last 15 seconds.
+    Before, a deposit could be refused with `transfer amount exceeds allowance`
+    by a node that had not caught up with the approval. Nothing is broadcast
+    until a try passes, and a revert at any other time is reported at once.
+  - A revert that carries a reason now says it: `deposit failed: reverted:
+ERC20: transfer amount exceeds allowance`, where it read `reverted with
+Error`. Aave's numeric reasons are spelled out, e.g. `reverted: 51 (Aave:
+supply cap exceeded)`.
+
+- fac2a02: **`withdrawals()` says when a withdrawal can really be finalized.** `readyAt`
+  was the request's time plus the Treasury's current grace period, but the
+  Treasury stores the grace period with each request and finalizes against that
+  one. After the grace period changed, `readyAt` and `ready` were wrong, and
+  `finalizeWithdrawal` either refused a withdrawal that was ready or tried one
+  the Treasury refused with `GracePeriodNotElapsed`. Both now read the stored request
+  (`withdrawalRequests(user, asset)`), also exposed as
+  `gateway.withdrawalRequest(asset)`.
+
+  **More reverts are typed.** A claim on a cycle that is not fully funded yet,
+  the usual reason a claim is early, now throws `CycleUnderfundedError` (with
+  `.available` and `.required`) instead of a plain `ContractError`. Also new:
+  `ClaimedCreditExceedsCommittedError`, `ResolvedDebitExceedsCommittedError`,
+  `ClaimConversionShortfallError`, `NativeAssetUnsupportedError`,
+  `InvalidSignatureError`, `ReconciliationLossError`,
+  `EthReconciliationLossError` and `UserShareUnderflowError`. Each extends
+  `ContractError`.
+
+  A payment or claim moves escrow through the Treasury, and a Treasury error
+  raised inside it, such as `EnforcedPause` or `EscrowUnderflow`, used to come
+  back as `UnknownRevertError`. It now decodes to its typed error too.
+
 ## 2.0.0
 
 ### Major Changes
