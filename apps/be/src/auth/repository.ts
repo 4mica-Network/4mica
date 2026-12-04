@@ -80,6 +80,7 @@ export const findApiKeyByHash = (hashedKey: string) =>
     select: {
       id: true,
       ownerId: true,
+      environment: true,
       listingId: true,
       agentId: true,
       revokedAt: true,

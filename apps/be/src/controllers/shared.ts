@@ -1,3 +1,4 @@
+import type { Environment } from "@4mica/db";
 import type { SellerWalletResult } from "@controllers/wallets/repository";
 import type { FastifyReply, FastifyRequest } from "fastify";
 import * as v from "valibot";
@@ -28,6 +29,19 @@ export const requireUserId = (
   }
 
   return request.user.id;
+};
+
+export interface OwnerScope {
+  ownerId: string;
+  environment: Environment;
+}
+
+export const requireScope = (
+  request: FastifyRequest,
+  reply: FastifyReply,
+): OwnerScope | null => {
+  const ownerId = requireUserId(request, reply);
+  return ownerId ? { ownerId, environment: request.environment } : null;
 };
 
 export const notFound = (reply: FastifyReply, what: string) =>

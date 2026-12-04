@@ -1,17 +1,21 @@
+import type { Environment } from "@4mica/db";
 import { appLogger } from "@logger/index";
 import { hashSecret } from "@utils/secrets";
 import type { FastifyReply, FastifyRequest } from "fastify";
+import { ENVIRONMENT_HEADER, requestedEnvironment } from "./environment";
 import { findApiKeyByHash, touchApiKey } from "./repository";
 
 export interface ApiKeyContext {
   id: string;
   ownerId: string;
+  environment: Environment;
   listingId: string | null;
   agentId: string | null;
 }
 
 export interface ResourceKeyContext {
   ownerId: string;
+  environment: Environment;
   kind: "listing" | "agent";
   id: string;
 }
@@ -94,9 +98,22 @@ export const authenticateApiKey = async (
     return;
   }
 
+  if (
+    request.headers[ENVIRONMENT_HEADER] !== undefined &&
+    requestedEnvironment(request) !== record.environment
+  ) {
+    reply.code(403).send({
+      error: "environment_mismatch",
+      message: `This key belongs to the ${record.environment.toLowerCase()} environment.`,
+    });
+    return;
+  }
+
+  request.environment = record.environment;
   request.apiKey = {
     id: record.id,
     ownerId: record.ownerId,
+    environment: record.environment,
     listingId: record.listingId,
     agentId: record.agentId,
   };
@@ -125,13 +142,13 @@ export const requireResourceKey = (
     return null;
   }
 
-  const { ownerId, listingId, agentId } = request.apiKey;
+  const { ownerId, environment, listingId, agentId } = request.apiKey;
 
   if (listingId) {
-    return { ownerId, kind: "listing", id: listingId };
+    return { ownerId, environment, kind: "listing", id: listingId };
   }
   if (agentId) {
-    return { ownerId, kind: "agent", id: agentId };
+    return { ownerId, environment, kind: "agent", id: agentId };
   }
 
   reply.code(403).send({

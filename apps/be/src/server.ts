@@ -3,6 +3,7 @@ import cors from "@fastify/cors";
 import swagger from "@fastify/swagger";
 import swaggerUi from "@fastify/swagger-ui";
 import Fastify, { type FastifyInstance } from "fastify";
+import { resolveEnvironment } from "./auth/environment";
 import { loadUser } from "./auth/user-store";
 import { config, productionWarnings } from "./config/index";
 import {
@@ -113,6 +114,9 @@ export const initApp = async (
   if (config.rateLimit.enabled) {
     await registerRateLimit(app);
   }
+
+  app.decorateRequest("environment", "PRODUCTION");
+  app.addHook("onRequest", resolveEnvironment);
 
   await app.register(clerkAuth, {
     secretKey: config.env.CLERK_SECRET_KEY,
