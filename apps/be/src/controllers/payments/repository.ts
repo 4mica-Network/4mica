@@ -535,7 +535,17 @@ export const reportPayment = async (
     ) {
       update.amount = data.amount;
     }
-    if (verified && existing.guaranteeVerifiedAt === null) {
+    const storedClaims =
+      "guaranteeClaims" in update
+        ? update.guaranteeClaims
+        : existing.guaranteeClaims;
+    if (!verified && "guaranteeClaims" in update) {
+      update.guaranteeVerifiedAt = null;
+    } else if (
+      verified &&
+      existing.guaranteeVerifiedAt === null &&
+      storedClaims === data.guaranteeClaims
+    ) {
       update.guaranteeVerifiedAt = new Date();
     }
 

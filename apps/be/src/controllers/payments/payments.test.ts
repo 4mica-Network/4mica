@@ -862,6 +862,35 @@ describe("payment routes", () => {
       await instance.close();
     });
 
+    it("clears verification when an unverified report replaces a pending payment's receipt", async () => {
+      payment.findUnique.mockResolvedValueOnce(
+        existingPayment({
+          status: "PENDING",
+          settledAt: null,
+          guaranteeClaims: "0xaaaa",
+          guaranteeVerifiedAt: new Date(),
+        }),
+      );
+      const instance = await app();
+
+      await instance.inject({
+        method: "POST",
+        url: "/v1/payments",
+        headers: KEY_AUTH,
+        payload: validReport({
+          status: "PENDING",
+          guaranteeClaims: "0xbbbb",
+          guaranteeSignature: "0xcccc",
+        }),
+      });
+
+      expect(payment.updateMany.mock.calls[0][0].data).toMatchObject({
+        guaranteeClaims: "0xbbbb",
+        guaranteeVerifiedAt: null,
+      });
+      await instance.close();
+    });
+
     it("marks a report accepted without a core as unverified", async () => {
       const instance = await app();
 
@@ -1419,6 +1448,48 @@ describe("payment routes", () => {
       getSupportedTokens.mockResolvedValue({
         chainId: 84532,
         tokens: [{ symbol: "USDC", address: CHECKSUMMED, decimals: 6 }],
+      });
+    });
+
+    it("does not mark a settled payment verified for a receipt other than the one it stores", async () => {
+      const receipt = await signedReceipt();
+      payment.findUnique.mockReset();
+      payment.findUnique.mockResolvedValue(storedPayment());
+      payment.findUnique.mockResolvedValueOnce(
+        existingPayment({
+          guaranteeClaims: "0xdeadbeef",
+          guaranteeVerifiedAt: null,
+          amount: { toFixed: () => "0.000000000000010000" },
+        }),
+      );
+
+      expect((await report(receipt)).statusCode).toBe(200);
+
+      for (const [call] of payment.updateMany.mock.calls) {
+        expect(call.data).not.toHaveProperty("guaranteeVerifiedAt");
+      }
+    });
+
+    it("marks a pending payment verified once it stores the receipt core verified", async () => {
+      const receipt = await signedReceipt();
+      payment.findUnique.mockReset();
+      payment.findUnique.mockResolvedValue(storedPayment());
+      payment.findUnique.mockResolvedValueOnce(
+        existingPayment({
+          status: "PENDING",
+          settledAt: null,
+          guaranteeClaims: null,
+          guaranteeVerifiedAt: null,
+          amount: { toFixed: () => "0.000000000000010000" },
+        }),
+      );
+
+      const res = await report({ ...receipt, status: "SETTLED" });
+      expect(res.statusCode).toBe(200);
+
+      expect(payment.updateMany.mock.calls[0][0].data).toMatchObject({
+        guaranteeClaims: receipt.guaranteeClaims,
+        guaranteeVerifiedAt: expect.any(Date),
       });
     });
 
