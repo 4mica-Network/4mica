@@ -16,6 +16,7 @@ export interface MockPlatform extends MockServer {
   environments: (string | undefined)[];
   tunnelCalls: string[];
   tunnelStatus: Record<string, number>;
+  tunnelHangs: Set<string>;
   agents: Record<string, Record<string, unknown>[]>;
   challenge?: string;
   clientName?: string;
@@ -79,6 +80,7 @@ export async function mockPlatform(): Promise<MockPlatform> {
     environments: [],
     tunnelCalls: [],
     tunnelStatus: {},
+    tunnelHangs: new Set(),
     agents: { sandbox: [], production: [] },
   } as unknown as MockPlatform;
   let issued = "";
@@ -193,6 +195,7 @@ export async function mockPlatform(): Promise<MockPlatform> {
           ? "close"
           : (url.pathname.split("/")[4] ?? "create");
       state.tunnelCalls.push(action);
+      if (state.tunnelHangs.has(action)) return;
       if (action === "create" && environment !== "sandbox") {
         return send(res, 422, {
           error: "tunnel_environment_not_supported",

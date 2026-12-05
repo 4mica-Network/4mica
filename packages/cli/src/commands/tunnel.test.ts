@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resolvePlatform, withEnvironment } from "../core/platform.js";
-import { openTunnel } from "../core/tunnel/session.js";
+import { ngrokConnect, openTunnel } from "../core/tunnel/session.js";
 import { GRANTED, type MockPlatform, mockPlatform } from "../test/platform.js";
 import { runCommand } from "../test/run.js";
 import { pinJson } from "../test/shape.js";
@@ -17,6 +17,7 @@ const { ngrokSdk } = vi.hoisted(() => {
     forwardsTo: "",
     stop: undefined as undefined | (() => void),
     closed: 0,
+    listenFails: undefined as undefined | Error,
   };
   class SessionBuilder {
     authtoken(token: string) {
@@ -35,6 +36,7 @@ const { ngrokSdk } = vi.hoisted(() => {
             return this;
           },
           async listenAndForward(to: string) {
+            if (state.listenFails) throw state.listenFails;
             state.forwardsTo = to;
             return {};
           },
@@ -65,6 +67,7 @@ beforeEach(async () => {
     forwardsTo: "",
     stop: undefined,
     closed: 0,
+    listenFails: undefined,
   });
 });
 
@@ -243,6 +246,69 @@ describe("4mica tunnel", () => {
       platform.tunnelCalls.filter((call) => call === "close"),
     ).toHaveLength(1);
     expect(close).toHaveBeenCalledTimes(1);
+  });
+
+  it("closes a half-open ngrok session when the endpoint cannot listen", async () => {
+    const original = new Error("ERR_NGROK_8012: domain is not reserved");
+    ngrokSdk.state.listenFails = original;
+
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      await expect(
+        ngrokConnect({
+          addr: "127.0.0.1:1",
+          authtoken: "t",
+          domain: "d.ngrok.app",
+          onStopped: () => {},
+        }),
+      ).rejects.toBe(original);
+    }
+    expect(ngrokSdk.state.closed).toBe(3);
+  });
+
+  it("stops forwarding locally before it waits on the platform", async () => {
+    const order: string[] = [];
+    platform.tunnelHangs.add("close");
+    const tunnel = await openTunnel({
+      ...options(
+        vi.fn(async () => ({
+          close: vi.fn(async () => {
+            order.push("listener");
+          }),
+        })),
+      ),
+      closeDeadlineMs: 300,
+      onWarning: (message) => order.push(`warn:${message}`),
+    });
+
+    const started = Date.now();
+    const closing = tunnel.close();
+    await vi.waitFor(() => expect(order[0]).toBe("listener"));
+    await closing;
+
+    expect(Date.now() - started).toBeLessThan(5_000);
+    expect(order[0]).toBe("listener");
+    expect(order[1]).toContain("lease runs out");
+    expect(await tunnel.ended).toBe("stopped");
+  });
+
+  it("releases the local forward before telling the platform when activation fails", async () => {
+    const order: string[] = [];
+    platform.tunnelStatus.activate = 409;
+    platform.tunnelHangs.add("close");
+
+    await expect(
+      openTunnel({
+        ...options(
+          vi.fn(async () => ({
+            close: vi.fn(async () => {
+              order.push("listener");
+            }),
+          })),
+        ),
+        closeDeadlineMs: 300,
+      }),
+    ).rejects.toMatchObject({ code: "TUNNEL_ACTIVATE" });
+    expect(order).toEqual(["listener"]);
   });
 
   it("asks for exactly one of --agent or --api", async () => {

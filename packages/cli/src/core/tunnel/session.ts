@@ -53,10 +53,15 @@ export const ngrokConnect: Connect = async ({
     })
     .connect();
   holder.session = session;
-  await session
-    .httpEndpoint()
-    .domain(domain)
-    .listenAndForward(`http://${addr}`);
+  try {
+    await session
+      .httpEndpoint()
+      .domain(domain)
+      .listenAndForward(`http://${addr}`);
+  } catch (error) {
+    await session.close().catch(() => {});
+    throw error;
+  }
   return { close: () => session.close() };
 };
 
@@ -84,9 +89,11 @@ export interface OpenTunnelOptions {
   onRequest?: (entry: ProxiedRequest) => void;
   onWarning?: (message: string) => void;
   connect?: Connect;
+  closeDeadlineMs?: number;
 }
 
 const CLOSE_ATTEMPTS = 3;
+export const CLOSE_DEADLINE_MS = 10_000;
 
 export async function openTunnel(
   options: OpenTunnelOptions,
@@ -115,10 +122,21 @@ export async function openTunnel(
   };
 
   const closeRemote = async () => {
+    const deadline = AbortSignal.timeout(
+      options.closeDeadlineMs ?? CLOSE_DEADLINE_MS,
+    );
     let last: ApiResponse | undefined;
-    for (let attempt = 0; attempt < CLOSE_ATTEMPTS; attempt += 1) {
+    for (
+      let attempt = 0;
+      attempt < CLOSE_ATTEMPTS && !deadline.aborted;
+      attempt += 1
+    ) {
       try {
-        last = await request(platform, path, { method: "DELETE", token });
+        last = await request(platform, path, {
+          method: "DELETE",
+          token,
+          signal: deadline,
+        });
         if (last.status === 204 || last.status === 404) return;
         if (last.status < 500) break;
       } catch {}
@@ -149,8 +167,8 @@ export async function openTunnel(
       body: { probeToken: created.probeToken },
     });
   } catch (error) {
-    await closeRemote();
     await releaseLocals();
+    await closeRemote();
     throw error;
   }
 
@@ -178,8 +196,8 @@ export async function openTunnel(
   const close = () => {
     closing ??= (async () => {
       clearInterval(timer);
-      await closeRemote();
       await releaseLocals();
+      await closeRemote();
       finish("stopped");
     })();
     return closing;
