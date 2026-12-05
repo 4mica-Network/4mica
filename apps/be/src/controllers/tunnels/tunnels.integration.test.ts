@@ -24,6 +24,7 @@ import {
   extendLease,
   findTunnel,
   finishCleanup,
+  finishedTunnels,
   recordProviderIds,
   requeueAbandonedCleanups,
   reserveTunnel,
@@ -440,6 +441,11 @@ describe("provisioning and closing on a real database", () => {
     provider.findDomain.mockResolvedValueOnce("rd_orphan");
 
     await sweepTunnels();
+    expect(await findTunnel(row.id)).toMatchObject({
+      providerCredentialId: "cr_orphan",
+      providerDomainId: "rd_orphan",
+    });
+    await sweepTunnels(new Date(Date.now() + 1_000));
 
     expect(provider.findDomain).toHaveBeenCalledWith(row.domain);
     expect(provider.revokeCredential).toHaveBeenCalledWith("cr_orphan");
@@ -629,5 +635,48 @@ describe("one live tunnel per target on a real database", () => {
 
     const second = await pendingRow(owner, "agent-0");
     expect(second.row.status).toBe("PENDING");
+  });
+});
+
+describe("orphan reconciliation on a real database", () => {
+  it("treats only fully finished, settled tunnels closed long enough ago as owning nothing", async () => {
+    const owner = await makeOwner(6);
+    const rows = await Promise.all(
+      owner.slugs.map(async (slug) => (await pendingRow(owner, slug)).row),
+    );
+    const longAgo = new Date(Date.now() - 60 * 60_000);
+    const finished = {
+      status: "CLOSED" as const,
+      closedAt: longAgo,
+      provisionedAt: longAgo,
+    };
+    await prisma.tunnel.update({ where: { id: rows[0].id }, data: finished });
+    await prisma.tunnel.update({
+      where: { id: rows[1].id },
+      data: { ...finished, closedAt: new Date() },
+    });
+    await prisma.tunnel.update({
+      where: { id: rows[2].id },
+      data: { ...finished, providerCredentialId: "cr_owed" },
+    });
+    await prisma.tunnel.update({
+      where: { id: rows[3].id },
+      data: { ...finished, provisionedAt: null },
+    });
+    await prisma.tunnel.update({
+      where: { id: rows[4].id },
+      data: {
+        ...finished,
+        provisionedAt: null,
+        provisionSettledAt: longAgo,
+      },
+    });
+
+    const found = await finishedTunnels(
+      [...rows.map((row) => row.id), randomUUID()],
+      new Date(Date.now() - 15 * 60_000),
+    );
+
+    expect(found).toEqual(new Set([rows[0].id, rows[4].id]));
   });
 });

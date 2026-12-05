@@ -505,6 +505,31 @@ export const abandonCleanup = async (
   return count > 0;
 };
 
+export const finishedTunnels = async (
+  ids: string[],
+  closedBefore: Date,
+): Promise<Set<string>> =>
+  new Set(
+    (
+      await prisma.tunnel.findMany({
+        where: {
+          id: { in: ids },
+          status: { in: TERMINAL_STATUSES },
+          providerCredentialId: null,
+          providerDomainId: null,
+          nextCleanupAt: null,
+          cleanupAbandonedAt: null,
+          closedAt: { lte: closedBefore },
+          OR: [
+            { provisionedAt: { not: null } },
+            { provisionSettledAt: { not: null } },
+          ],
+        },
+        select: { id: true },
+      })
+    ).map((row) => row.id),
+  );
+
 export const abandonedCleanups = () =>
   prisma.tunnel.findMany({
     where: { cleanupAbandonedAt: { not: null } },

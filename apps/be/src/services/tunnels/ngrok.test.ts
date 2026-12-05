@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { ngrokProvider } from "./ngrok";
+import { isDefinitiveRejection, TunnelProviderError } from "./provider";
 
 const json = (status: number, body?: unknown) =>
   new Response(body === undefined ? null : JSON.stringify(body), {
@@ -260,5 +261,64 @@ describe("ngrokProvider", () => {
     await expect(
       ngrokProvider("key", send).revokeCredential("cr_1"),
     ).rejects.toThrow(/503/);
+  });
+
+  it("lists only resources whose description marks them as 4mica's", async () => {
+    const { send } = fakeFetch({
+      "GET /credentials?limit=100": () =>
+        json(200, {
+          credentials: [
+            { id: "cr_1", description: "4mica tunnel t1" },
+            { id: "cr_mine", description: "my laptop" },
+            { id: "cr_none" },
+          ],
+        }),
+      "GET /reserved_domains?limit=100": () =>
+        json(200, {
+          reserved_domains: [
+            {
+              id: "rd_1",
+              domain: "a.ngrok.app",
+              description: "4mica tunnel t1",
+            },
+            { id: "rd_free", domain: "free.ngrok-free.dev", description: "" },
+          ],
+        }),
+    });
+
+    expect(await ngrokProvider("key", send).listOwned("4mica tunnel ")).toEqual(
+      {
+        credentials: [{ id: "cr_1", description: "4mica tunnel t1" }],
+        domains: [{ id: "rd_1", description: "4mica tunnel t1" }],
+      },
+    );
+  });
+});
+
+describe("isDefinitiveRejection", () => {
+  it.each([
+    400, 401, 402, 403, 404, 422,
+  ])("treats %i as nothing created", (status) => {
+    expect(isDefinitiveRejection(new TunnelProviderError("x", status))).toBe(
+      true,
+    );
+  });
+
+  it.each([
+    408, 409, 425, 429, 500, 502, 503,
+  ])("treats %i as possibly created", (status) => {
+    expect(isDefinitiveRejection(new TunnelProviderError("x", status))).toBe(
+      false,
+    );
+  });
+
+  it("treats timeouts and network errors as possibly created", () => {
+    expect(isDefinitiveRejection(new DOMException("t", "TimeoutError"))).toBe(
+      false,
+    );
+    expect(isDefinitiveRejection(new TypeError("fetch failed"))).toBe(false);
+    expect(isDefinitiveRejection(new TunnelProviderError("no status"))).toBe(
+      false,
+    );
   });
 });

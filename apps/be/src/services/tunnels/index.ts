@@ -12,5 +12,9 @@ export const getTunnelProvider = (): TunnelProvider | null => {
   return provider;
 };
 
-export type { SessionStop, TunnelProvider } from "./provider";
+export type {
+  OwnedResources,
+  SessionStop,
+  TunnelProvider,
+} from "./provider";
 export { isDefinitiveRejection, TunnelProviderError } from "./provider";

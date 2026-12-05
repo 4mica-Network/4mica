@@ -11,6 +11,7 @@ const NOT_REMOTELY_STOPPABLE = "ERR_NGROK_805";
 interface NgrokDomain {
   id: string;
   domain: string;
+  description?: string;
 }
 
 interface NgrokCredential {
@@ -191,6 +192,26 @@ export const ngrokProvider = (
         sessions = await connected();
       }
       return { requested, refused, remaining: sessions.length };
+    },
+
+    async listOwned(descriptionPrefix) {
+      const owned = (items: { id: string; description?: string }[]) =>
+        items.flatMap((item) =>
+          item.description?.startsWith(descriptionPrefix)
+            ? [{ id: item.id, description: item.description }]
+            : [],
+        );
+      const [credentials, domains] = await Promise.all([
+        everything<"credentials", NgrokCredential>(
+          "/credentials",
+          "credentials",
+        ),
+        everything<"reserved_domains", NgrokDomain>(
+          "/reserved_domains",
+          "reserved_domains",
+        ),
+      ]);
+      return { credentials: owned(credentials), domains: owned(domains) };
     },
 
     async revokeCredential(credentialId) {

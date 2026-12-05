@@ -2,6 +2,7 @@ import { config } from "@config/index";
 import {
   cleanupDueTunnels,
   expireTunnels,
+  reconcileProvider,
 } from "@controllers/tunnels/lifecycle";
 import { createScopedLogger } from "@logger/index";
 
@@ -12,7 +13,13 @@ interface Loop {
   running?: Promise<unknown>;
 }
 
-const loops: Record<"expire" | "cleanup", Loop> = { expire: {}, cleanup: {} };
+const RECONCILE_MS = 60 * 60_000;
+
+const loops: Record<"expire" | "cleanup" | "reconcile", Loop> = {
+  expire: {},
+  cleanup: {},
+  reconcile: {},
+};
 
 const tick = (name: keyof typeof loops, work: () => Promise<unknown>) => {
   const loop = loops[name];
@@ -30,19 +37,31 @@ const tick = (name: keyof typeof loops, work: () => Promise<unknown>) => {
     });
 };
 
-const start = (name: keyof typeof loops, work: () => Promise<unknown>) => {
+const start = (
+  name: keyof typeof loops,
+  work: () => Promise<unknown>,
+  everyMs: number,
+  { now }: { now: boolean },
+) => {
   const loop = loops[name];
   if (loop.timer) {
     return;
   }
-  tick(name, work);
-  loop.timer = setInterval(() => tick(name, work), config.tunnels.sweepMs);
+  if (now) {
+    tick(name, work);
+  }
+  loop.timer = setInterval(() => tick(name, work), everyMs);
   loop.timer.unref();
 };
 
 export const startTunnelSweeper = (): void => {
-  start("expire", () => expireTunnels());
-  start("cleanup", () => cleanupDueTunnels());
+  start("expire", () => expireTunnels(), config.tunnels.sweepMs, { now: true });
+  start("cleanup", () => cleanupDueTunnels(), config.tunnels.sweepMs, {
+    now: true,
+  });
+  start("reconcile", () => reconcileProvider({ apply: true }), RECONCILE_MS, {
+    now: false,
+  });
 };
 
 export const stopTunnelSweeper = async (): Promise<void> => {

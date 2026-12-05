@@ -10,6 +10,7 @@ import {
   cleanupTunnel,
   closeTunnelsWhere,
   MAX_CLEANUP_ATTEMPTS,
+  reconcileProvider,
   sweepTunnels,
 } from "./lifecycle";
 import { requeueAbandonedCleanups } from "./repository";
@@ -30,6 +31,7 @@ const { db, provider, probe } = vi.hoisted(() => ({
       createCredential: ReturnType<typeof vi.fn>;
       findDomain: ReturnType<typeof vi.fn>;
       findCredentials: ReturnType<typeof vi.fn>;
+      listOwned: ReturnType<typeof vi.fn>;
       stopSessions: ReturnType<typeof vi.fn>;
       revokeCredential: ReturnType<typeof vi.fn>;
       releaseDomain: ReturnType<typeof vi.fn>;
@@ -318,6 +320,7 @@ const fakeProvider = () => ({
   })),
   findDomain: vi.fn(async () => null),
   findCredentials: vi.fn(async () => []),
+  listOwned: vi.fn(async () => ({ credentials: [], domains: [] })),
   stopSessions: vi.fn(async () => ({ requested: 0, refused: 0, remaining: 0 })),
   revokeCredential: vi.fn(async () => {}),
   releaseDomain: vi.fn(async () => {}),
@@ -999,6 +1002,12 @@ describe("provider resources", () => {
     provider.current?.findDomain.mockResolvedValueOnce("rd_orphan");
 
     await sweepTunnels();
+    expect(tunnelRow("crashed")).toMatchObject({
+      providerCredentialId: "cr_orphan",
+      providerDomainId: "rd_orphan",
+    });
+    expect(provider.current?.revokeCredential).not.toHaveBeenCalled();
+    await sweepTunnels(new Date(Date.now() + 1_000));
 
     expect(provider.current?.findCredentials).toHaveBeenCalledWith(
       "4mica tunnel crashed",
@@ -1149,6 +1158,8 @@ describe("second-round provider guarantees", () => {
 
     provider.current?.findDomain.mockResolvedValue("rd_appeared_later");
     await sweepTunnels(new Date(Date.now() + 2 * MINUTE));
+    expect(row.providerDomainId).toBe("rd_appeared_later");
+    await sweepTunnels(new Date(Date.now() + 2 * MINUTE + 1_000));
     expect(provider.current?.releaseDomain).toHaveBeenCalledWith(
       "rd_appeared_later",
     );
@@ -1194,6 +1205,10 @@ describe("second-round provider guarantees", () => {
     );
 
     await sweepTunnels();
+    expect(tunnelRow("recovered").providerCredentialId).toBe("cr_found");
+    expect(provider.current?.revokeCredential).not.toHaveBeenCalled();
+
+    await sweepTunnels(new Date(Date.now() + 1_000));
 
     expect(provider.current?.revokeCredential).toHaveBeenCalledWith("cr_found");
     expect(tunnelRow("recovered")).toMatchObject({
@@ -1221,6 +1236,7 @@ describe("second-round provider guarantees", () => {
 
     await sweepTunnels();
     await sweepTunnels(new Date(Date.now() + 1_000));
+    await sweepTunnels(new Date(Date.now() + 2_000));
 
     const revoked = provider.current?.revokeCredential.mock.calls.map(
       ([id]) => id,
@@ -1265,13 +1281,17 @@ describe("second-round provider guarantees", () => {
     };
     expect((await activate(second.id, second.probeToken)).statusCode).toBe(200);
     const firstCredential = `cr_${tunnelRow(first.id).domain}`;
+    let unhang: () => void = () => {};
+    const hung = new Promise<void>((resolve) => {
+      unhang = resolve;
+    });
     provider.current?.revokeCredential.mockImplementation(
       async (id: string) => {
-        if (id === firstCredential) await new Promise(() => {});
+        if (id === firstCredential) await hung;
       },
     );
 
-    void sweepTunnels(new Date(Date.now() + 2 * MINUTE));
+    const sweeping = sweepTunnels(new Date(Date.now() + 2 * MINUTE));
 
     await vi.waitFor(() => {
       expect(agentRow(SANDBOX_AGENT).endpointUrl).toBe(LOCAL);
@@ -1281,6 +1301,9 @@ describe("second-round provider guarantees", () => {
       expect(tunnelRow(second.id).status).toBe("EXPIRED");
     });
     expect(tunnelRow(first.id).status).toBe("CLOSING");
+
+    unhang();
+    await sweeping;
   });
 
   it("answers a stop within seconds even while ngrok hangs, and finishes cleanup later", async () => {
@@ -1304,4 +1327,201 @@ describe("second-round provider guarantees", () => {
     release();
     await vi.waitFor(() => expect(tunnelRow(opened.id).status).toBe("CLOSED"));
   });
+
+  it("never settles while a discovered credential is left, even after a failure past the window", async () => {
+    db.tunnels.push({
+      ...plantedRow("pair"),
+      leaseExpiresAt: new Date(Date.now() - 1_000),
+    });
+    const atNgrok = new Set(["cr_a", "cr_b"]);
+    provider.current?.findCredentials.mockImplementation(async () => [
+      ...atNgrok,
+    ]);
+    provider.current?.revokeCredential.mockImplementation(async (id) => {
+      atNgrok.delete(id as string);
+    });
+    provider.current?.revokeCredential.mockRejectedValueOnce(
+      new Error("ngrok 503"),
+    );
+
+    await sweepTunnels();
+    expect(tunnelRow("pair").providerCredentialId).toBe("cr_a");
+
+    await sweepTunnels(new Date(Date.now() + 1_000));
+    expect(tunnelRow("pair")).toMatchObject({
+      providerCredentialId: "cr_a",
+      cleanupAttempts: 1,
+    });
+
+    await sweepTunnels(new Date(Date.now() + 20 * MINUTE));
+    expect(atNgrok).toEqual(new Set(["cr_b"]));
+    expect(tunnelRow("pair")).toMatchObject({
+      providerCredentialId: "cr_b",
+      provisionSettledAt: null,
+    });
+
+    await sweepTunnels(new Date(Date.now() + 30 * MINUTE));
+
+    expect(atNgrok.size).toBe(0);
+    expect(tunnelRow("pair")).toMatchObject({
+      providerCredentialId: null,
+      nextCleanupAt: null,
+    });
+    expect(tunnelRow("pair").provisionSettledAt).toBeInstanceOf(Date);
+  });
+});
+
+describe("account-level reconciliation", () => {
+  const HOUR = 60 * 60_000;
+  const finished = (id: string, over: Row = {}) => ({
+    ...plantedRow(id),
+    status: "CLOSED",
+    closedAt: new Date(Date.now() - 2 * HOUR),
+    provisionedAt: new Date(Date.now() - 3 * HOUR),
+    ...over,
+  });
+  const owned = (ids: string[]) =>
+    ids.map((id) => ({ id: `cr_${id}`, description: `4mica tunnel ${id}` }));
+
+  it("releases only resources left by this deployment's finished tunnels", async () => {
+    db.tunnels.push(
+      finished("done"),
+      finished("recent", { closedAt: new Date(Date.now() - 60_000) }),
+      finished("still-owes", { providerCredentialId: "cr_x" }),
+      finished("unsettled", { provisionedAt: null }),
+      { ...plantedRow("live"), status: "ACTIVE" },
+    );
+    provider.current?.listOwned.mockResolvedValue({
+      credentials: owned([
+        "done",
+        "recent",
+        "still-owes",
+        "unsettled",
+        "live",
+        "other-deployment",
+      ]),
+      domains: [{ id: "rd_done", description: "4mica tunnel done" }],
+    });
+
+    const dry = await reconcileProvider({ apply: false });
+    expect(dry?.orphaned).toEqual([
+      "credential cr_done (tunnel done)",
+      "domain rd_done (tunnel done)",
+    ]);
+    expect(provider.current?.revokeCredential).not.toHaveBeenCalled();
+
+    const report = await reconcileProvider({ apply: true });
+
+    expect(provider.current?.listOwned).toHaveBeenCalledWith("4mica tunnel ");
+    expect(provider.current?.revokeCredential.mock.calls).toEqual([
+      ["cr_done"],
+    ]);
+    expect(provider.current?.releaseDomain.mock.calls).toEqual([["rd_done"]]);
+    expect(report).toMatchObject({
+      owned: 7,
+      released: 2,
+      failed: 0,
+      skipped: 5,
+    });
+  });
+
+  it("releases at most one batch per run and reports the rest", async () => {
+    const ids = Array.from({ length: 60 }, (_, index) => `t${index}`);
+    db.tunnels.push(...ids.map((id) => finished(id)));
+    provider.current?.listOwned.mockResolvedValue({
+      credentials: owned(ids),
+      domains: [],
+    });
+
+    const report = await reconcileProvider({ apply: true });
+
+    expect(report).toMatchObject({ released: 50, deferred: 10 });
+    expect(provider.current?.revokeCredential).toHaveBeenCalledTimes(50);
+  });
+
+  it("counts a credential whose session will not leave as failed, not released", async () => {
+    db.tunnels.push(finished("stuck"));
+    provider.current?.listOwned.mockResolvedValue({
+      credentials: owned(["stuck"]),
+      domains: [],
+    });
+    provider.current?.stopSessions.mockResolvedValue({
+      requested: 1,
+      refused: 1,
+      remaining: 1,
+    });
+
+    expect(await reconcileProvider({ apply: true })).toMatchObject({
+      released: 0,
+      failed: 1,
+    });
+  });
+
+  it("does nothing without a provider", async () => {
+    provider.current = null;
+
+    expect(await reconcileProvider({ apply: true })).toBeNull();
+  });
+});
+
+describe("shared provider cleanup bound", () => {
+  it("never runs more than four provider cleanups at once, whoever starts them, and restores every endpoint first", async () => {
+    const ids = Array.from({ length: 9 }, (_, index) => `bound-${index}`);
+    db.tunnels.push(
+      ...ids.map((id, index) => ({
+        ...plantedRow(id),
+        agentId: `agent-${id}`,
+        status: "ACTIVE",
+        previousValue: LOCAL,
+        providerCredentialId: `cr_${id}`,
+        provisionedAt: new Date(),
+        leaseExpiresAt: new Date(Date.now() + (index >= 6 ? -1_000 : 60_000)),
+      })),
+    );
+    let inFlight = 0;
+    let most = 0;
+    let open: () => void = () => {};
+    const gate = new Promise<void>((resolve) => {
+      open = resolve;
+    });
+    provider.current?.revokeCredential.mockImplementation(async () => {
+      inFlight += 1;
+      most = Math.max(most, inFlight);
+      await gate;
+      inFlight -= 1;
+    });
+
+    const explicit = ids
+      .slice(0, 3)
+      .map((id) => call("DELETE", `/v1/tunnels/${id}`));
+    const bulk = closeTunnelsWhere({ id: { in: ids.slice(3, 6) } }, "closed");
+    const swept = sweepTunnels();
+
+    await vi.waitFor(() => {
+      for (const id of ids) {
+        expect(tunnelRow(id).status).toBe("CLOSING");
+      }
+    });
+    expect((await Promise.all(explicit)).map((res) => res.statusCode)).toEqual([
+      204, 204, 204,
+    ]);
+    await bulk;
+    await vi.waitFor(() => expect(inFlight).toBe(4));
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    expect(most).toBe(4);
+
+    open();
+    await swept;
+    for (let round = 1; round <= 3; round += 1) {
+      await sweepTunnels(new Date(Date.now() + round * 2 * 60_000));
+    }
+
+    expect(most).toBe(4);
+    for (const id of ids) {
+      expect(tunnelRow(id)).toMatchObject({
+        status: expect.stringMatching(/^(CLOSED|EXPIRED)$/),
+        providerCredentialId: null,
+      });
+    }
+  }, 20_000);
 });

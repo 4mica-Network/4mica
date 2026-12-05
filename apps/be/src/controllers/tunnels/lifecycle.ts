@@ -13,6 +13,7 @@ import {
   dueToClose,
   findTunnel,
   finishCleanup,
+  finishedTunnels,
   forgetProviderId,
   liveTunnelIds,
   retryCleanupLater,
@@ -39,7 +40,9 @@ const finalStatus = (reason: string | null): TunnelStatus =>
 const describe = (error: unknown): string =>
   (error instanceof Error ? error.message : String(error)).slice(0, 500);
 
-export const providerDescription = (id: string): string => `4mica tunnel ${id}`;
+const DESCRIPTION_PREFIX = "4mica tunnel ";
+export const providerDescription = (id: string): string =>
+  `${DESCRIPTION_PREFIX}${id}`;
 
 export const PROVISION_SETTLE_MS = 15 * 60_000;
 const RECHECK_MS = 60_000;
@@ -73,24 +76,8 @@ const releaseProvider = async (
     throw new Error("NGROK_API_KEY is unset; provider resources remain");
   }
 
-  let credentialId = row.providerCredentialId;
-  let domainId = row.providerDomainId;
-  let moreFound = false;
-  if (uncertain && !credentialId) {
-    const found = await provider.findCredentials(providerDescription(row.id));
-    if (found.length > 0) {
-      await adopt(row, claim, { providerCredentialId: found[0] });
-      credentialId = found[0];
-      moreFound = found.length > 1;
-    }
-  }
-  if (uncertain && !domainId) {
-    const found = await provider.findDomain(row.domain);
-    if (found) {
-      await adopt(row, claim, { providerDomainId: found });
-      domainId = found;
-    }
-  }
+  const credentialId = row.providerCredentialId;
+  const domainId = row.providerDomainId;
 
   let stillConnected: string | null = null;
   if (credentialId) {
@@ -116,8 +103,26 @@ const releaseProvider = async (
   if (!uncertain) {
     return { recheckAt: null, settled: false };
   }
+
+  const leftCredentials = (
+    await provider.findCredentials(providerDescription(row.id))
+  ).filter((id) => id !== credentialId);
+  const found = await provider.findDomain(row.domain);
+  const leftDomain = found && found !== domainId ? found : null;
   const settlesAt = row.createdAt.getTime() + PROVISION_SETTLE_MS;
-  if (moreFound) {
+
+  if (leftCredentials.length > 0 || leftDomain) {
+    if (leftCredentials.length > 0) {
+      await adopt(row, claim, { providerCredentialId: leftCredentials[0] });
+    }
+    if (leftDomain) {
+      await adopt(row, claim, { providerDomainId: leftDomain });
+    }
+    if (now.getTime() >= settlesAt) {
+      throw new Error(
+        `ngrok still holds ${leftCredentials.length} credential(s) and ${leftDomain ? 1 : 0} domain(s) for this tunnel; releasing them before it settles`,
+      );
+    }
     return { recheckAt: now, settled: false };
   }
   if (now.getTime() < settlesAt) {
@@ -129,10 +134,50 @@ const releaseProvider = async (
   return { recheckAt: null, settled: true };
 };
 
+const slots = { busy: 0, waiting: [] as (() => void)[] };
+
+const takeSlot = (): boolean => {
+  if (slots.busy >= CLEANUP_CONCURRENCY) {
+    return false;
+  }
+  slots.busy += 1;
+  return true;
+};
+
+const waitForSlot = (): Promise<void> =>
+  takeSlot()
+    ? Promise.resolve()
+    : new Promise((resolve) => {
+        slots.waiting.push(resolve);
+      });
+
+const freeSlot = () => {
+  const next = slots.waiting.shift();
+  if (next) {
+    next();
+  } else {
+    slots.busy -= 1;
+  }
+};
+
 export const cleanupTunnel = async (
   id: string,
   now = new Date(),
+  { wait = false }: { wait?: boolean } = {},
 ): Promise<boolean> => {
+  if (wait) {
+    await waitForSlot();
+  } else if (!takeSlot()) {
+    return false;
+  }
+  try {
+    return await claimAndRelease(id, now);
+  } finally {
+    freeSlot();
+  }
+};
+
+const claimAndRelease = async (id: string, now: Date): Promise<boolean> => {
   const claim = randomUUID();
   if (
     !(await claimCleanup(id, claim, now, new Date(now.getTime() + CLAIM_MS)))
@@ -203,6 +248,12 @@ export const cleanupTunnel = async (
   }
 };
 
+const atMost = (ms: number, work: Promise<unknown>) =>
+  Promise.race([
+    work,
+    new Promise((resolve) => setTimeout(resolve, ms).unref()),
+  ]);
+
 const quietly = <T>(
   work: Promise<T>,
   fallback: T,
@@ -227,10 +278,7 @@ export const closeTunnel = async (
       "Tunnel cleanup deferred to the sweeper",
       id,
     );
-    await Promise.race([
-      cleanup,
-      new Promise((resolve) => setTimeout(resolve, CLOSE_WAIT_MS).unref()),
-    ]);
+    await atMost(CLOSE_WAIT_MS, cleanup);
   }
   return begun;
 };
@@ -252,13 +300,16 @@ export const closeTunnelsWhere = async (
       closing.push(id);
     }
   }
-  await Promise.all(
-    closing.map((id) =>
-      quietly(
-        cleanupTunnel(id),
-        false,
-        "Tunnel cleanup deferred to the sweeper",
-        id,
+  await atMost(
+    CLOSE_WAIT_MS,
+    Promise.all(
+      closing.map((id) =>
+        quietly(
+          cleanupTunnel(id),
+          false,
+          "Tunnel cleanup deferred to the sweeper",
+          id,
+        ),
       ),
     ),
   );
@@ -299,7 +350,7 @@ export const cleanupDueTunnels = async (at?: Date): Promise<void> => {
   const worker = async () => {
     for (let id = queue.shift(); id; id = queue.shift()) {
       await quietly(
-        cleanupTunnel(id, at ?? new Date()),
+        cleanupTunnel(id, at ?? new Date(), { wait: true }),
         false,
         "Tunnel cleanup failed; will retry",
         id,
@@ -312,4 +363,99 @@ export const cleanupDueTunnels = async (at?: Date): Promise<void> => {
 export const sweepTunnels = async (at?: Date): Promise<void> => {
   await expireTunnels(at);
   await cleanupDueTunnels(at);
+};
+
+const RECONCILE_BATCH = 50;
+
+export interface ReconcileReport {
+  owned: number;
+  orphaned: string[];
+  released: number;
+  failed: number;
+  deferred: number;
+  skipped: number;
+}
+
+export const reconcileProvider = async ({
+  apply,
+  now = new Date(),
+}: {
+  apply: boolean;
+  now?: Date;
+}): Promise<ReconcileReport | null> => {
+  const provider = getTunnelProvider();
+  if (!provider) {
+    return null;
+  }
+  const { credentials, domains } = await provider.listOwned(DESCRIPTION_PREFIX);
+  const resources = [
+    ...credentials.map((item) => ({ ...item, kind: "credential" as const })),
+    ...domains.map((item) => ({ ...item, kind: "domain" as const })),
+  ].map((item) => ({
+    ...item,
+    tunnelId: item.description.slice(DESCRIPTION_PREFIX.length).trim(),
+  }));
+  const finished = await finishedTunnels(
+    [...new Set(resources.map((item) => item.tunnelId))],
+    new Date(now.getTime() - PROVISION_SETTLE_MS),
+  );
+
+  const report: ReconcileReport = {
+    owned: resources.length,
+    orphaned: [],
+    released: 0,
+    failed: 0,
+    deferred: 0,
+    skipped: 0,
+  };
+  for (const item of resources) {
+    if (!finished.has(item.tunnelId)) {
+      continue;
+    }
+    report.orphaned.push(`${item.kind} ${item.id} (tunnel ${item.tunnelId})`);
+    if (!apply) {
+      continue;
+    }
+    if (report.released + report.failed >= RECONCILE_BATCH) {
+      report.deferred += 1;
+      continue;
+    }
+    try {
+      if (item.kind === "credential") {
+        await provider.revokeCredential(item.id);
+        const stop = await provider.stopSessions(item.id);
+        if (stop.remaining > 0) {
+          throw new Error(
+            `${stop.remaining} session(s) still connected after stop was requested`,
+          );
+        }
+      } else {
+        await provider.releaseDomain(item.id);
+      }
+      report.released += 1;
+    } catch (error) {
+      report.failed += 1;
+      logger.error("Could not release an orphaned ngrok resource", {
+        kind: item.kind,
+        resourceId: item.id,
+        tunnelId: item.tunnelId,
+        error: describe(error),
+      });
+    }
+  }
+  report.skipped = resources.length - report.orphaned.length;
+
+  const summary = {
+    owned: report.owned,
+    orphaned: report.orphaned.length,
+    released: report.released,
+    failed: report.failed,
+    deferred: report.deferred,
+  };
+  if (report.orphaned.length > 0) {
+    logger.warn("Reconciled ngrok resources left by finished tunnels", summary);
+  } else {
+    logger.info("ngrok resources reconciled", summary);
+  }
+  return report;
 };

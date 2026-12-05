@@ -14,6 +14,16 @@ export interface SessionStop {
   remaining: number;
 }
 
+export interface OwnedResource {
+  id: string;
+  description: string;
+}
+
+export interface OwnedResources {
+  credentials: OwnedResource[];
+  domains: OwnedResource[];
+}
+
 export interface TunnelProvider {
   reserveDomain(domain: string, description: string): Promise<ReservedDomain>;
   createCredential(
@@ -23,15 +33,17 @@ export interface TunnelProvider {
   findDomain(domain: string): Promise<string | null>;
   findCredentials(description: string): Promise<string[]>;
   stopSessions(credentialId: string): Promise<SessionStop>;
+  listOwned(descriptionPrefix: string): Promise<OwnedResources>;
   revokeCredential(credentialId: string): Promise<void>;
   releaseDomain(domainId: string): Promise<void>;
 }
 
+const NOTHING_CREATED = new Set([400, 401, 402, 403, 404, 422]);
+
 export const isDefinitiveRejection = (error: unknown): boolean =>
   error instanceof TunnelProviderError &&
   error.status !== null &&
-  error.status >= 400 &&
-  error.status < 500;
+  NOTHING_CREATED.has(error.status);
 
 export class TunnelProviderError extends Error {
   constructor(
