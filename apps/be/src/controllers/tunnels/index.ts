@@ -6,7 +6,10 @@ import {
   requireScope,
 } from "@controllers/shared";
 import { appLogger } from "@logger/index";
-import { getTunnelProvider } from "@services/tunnels/index";
+import {
+  getTunnelProvider,
+  type TunnelProvider,
+} from "@services/tunnels/index";
 import { isUniqueViolation } from "@utils/prisma-errors";
 import {
   generateTunnelLabel,
@@ -16,15 +19,14 @@ import {
 } from "@utils/secrets";
 import { probeTunnel } from "@utils/tunnel-probe";
 import type { FastifyReply, FastifyRequest, RouteHandler } from "fastify";
-import { closeTunnel } from "./lifecycle";
+import { cleanupTunnel, closeTunnel, providerDescription } from "./lifecycle";
 import {
   activateTunnel,
-  countLiveTunnels,
   extendLease,
   findSandboxTarget,
   findSessionTunnel,
-  insertTunnel,
-  recordProvision,
+  recordProviderIds,
+  reserveTunnel,
   type TunnelRow,
 } from "./repository";
 import { ActivateTunnelSchema, CreateTunnelSchema } from "./schema";
@@ -79,6 +81,48 @@ const view = (row: TunnelRow) => ({
   activatedAt: row.activatedAt,
 });
 
+const recordOrRelease = async (
+  id: string,
+  ids: Parameters<typeof recordProviderIds>[1],
+  release: () => Promise<void>,
+) => {
+  try {
+    return await recordProviderIds(id, ids, new Date());
+  } catch (error) {
+    await release().catch(() => {});
+    throw error;
+  }
+};
+
+const provision = async (
+  provider: TunnelProvider,
+  row: TunnelRow,
+): Promise<{ authtoken: string } | "closed"> => {
+  const description = providerDescription(row.id);
+  const reserved = await provider.reserveDomain(row.domain, description);
+  const afterDomain = await recordOrRelease(
+    row.id,
+    { providerDomainId: reserved.id },
+    () => provider.releaseDomain(reserved.id),
+  );
+  if (afterDomain !== "PENDING") {
+    return "closed";
+  }
+
+  const credential = await provider.createCredential(
+    reserved.domain,
+    description,
+  );
+  const afterCredential = await recordOrRelease(
+    row.id,
+    { providerCredentialId: credential.id, provisionedAt: new Date() },
+    () => provider.revokeCredential(credential.id),
+  );
+  return afterCredential === "PENDING"
+    ? { authtoken: credential.authtoken }
+    : "closed";
+};
+
 export const createTunnelHandler: RouteHandler = async (request, reply) => {
   const scope = requireCliScope(request, reply, { creating: true });
   if (!scope) {
@@ -105,31 +149,29 @@ export const createTunnelHandler: RouteHandler = async (request, reply) => {
     return notFound(reply, kind === "agent" ? "sandbox agent" : "sandbox API");
   }
 
-  if ((await countLiveTunnels(scope.ownerId)) >= config.tunnels.maxActive) {
-    return reply.code(429).send({
-      error: "tunnel_quota_exceeded",
-      message: `You already have ${config.tunnels.maxActive} tunnels open. Stop one first.`,
-    });
-  }
-
   const now = Date.now();
   const domain = `${generateTunnelLabel()}.${config.tunnels.domainSuffix}`;
   const probeToken = generateTunnelProbeToken();
 
-  let row: TunnelRow;
+  let row: TunnelRow | null;
   try {
-    row = await insertTunnel({
-      ownerId: scope.ownerId,
-      cliSessionId: scope.sessionId,
-      environment: "SANDBOX",
-      ...(kind === "agent" ? { agentId: target.id } : { listingId: target.id }),
-      field: parsed.data.field,
-      domain,
-      tunnelUrl: `https://${domain}`,
-      probeTokenHash: hashSecret(probeToken),
-      leaseExpiresAt: new Date(now + seconds(config.tunnels.leaseSeconds)),
-      expiresAt: new Date(now + seconds(config.tunnels.maxSeconds)),
-    });
+    row = await reserveTunnel(
+      {
+        ownerId: scope.ownerId,
+        cliSessionId: scope.sessionId,
+        environment: "SANDBOX",
+        ...(kind === "agent"
+          ? { agentId: target.id }
+          : { listingId: target.id }),
+        field: parsed.data.field,
+        domain,
+        tunnelUrl: `https://${domain}`,
+        probeTokenHash: hashSecret(probeToken),
+        leaseExpiresAt: new Date(now + seconds(config.tunnels.leaseSeconds)),
+        expiresAt: new Date(now + seconds(config.tunnels.maxSeconds)),
+      },
+      config.tunnels.maxActive,
+    );
   } catch (error) {
     if (isUniqueViolation(error)) {
       return reply.code(409).send({
@@ -139,18 +181,16 @@ export const createTunnelHandler: RouteHandler = async (request, reply) => {
     }
     throw error;
   }
-
-  let authtoken: string;
-  try {
-    const provisioned = await provider.provision(
-      domain,
-      `4mica tunnel ${row.id}`,
-    );
-    authtoken = provisioned.authtoken;
-    row = await recordProvision(row.id, {
-      providerCredentialId: provisioned.credentialId,
-      providerDomainId: provisioned.domainId,
+  if (!row) {
+    return reply.code(429).send({
+      error: "tunnel_quota_exceeded",
+      message: `You already have ${config.tunnels.maxActive} tunnels open. Stop one first.`,
     });
+  }
+
+  let provisioned: { authtoken: string } | "closed";
+  try {
+    provisioned = await provision(provider, row);
   } catch (error) {
     appLogger.error("Tunnel provisioning failed", {
       userId: scope.ownerId,
@@ -164,10 +204,11 @@ export const createTunnelHandler: RouteHandler = async (request, reply) => {
     });
   }
 
-  if (row.status !== "PENDING") {
-    await closeTunnel(row.id, "closed");
+  if (provisioned === "closed") {
+    await cleanupTunnel(row.id).catch(() => false);
     return expired(reply);
   }
+  const { authtoken } = provisioned;
 
   appLogger.info("Tunnel created", {
     userId: scope.ownerId,
@@ -246,6 +287,13 @@ export const activateTunnelHandler: RouteHandler = async (request, reply) => {
     if (activation.reason === "target_gone") {
       await closeTunnel(row.id, "target_deleted");
       return notFound(reply, "sandbox target");
+    }
+    if (activation.reason === "target_changed") {
+      return reply.code(409).send({
+        error: "tunnel_target_changed",
+        message:
+          "The endpoint changed while the tunnel was starting. Nothing was swapped; try again.",
+      });
     }
     return expired(reply);
   }

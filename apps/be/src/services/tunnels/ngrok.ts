@@ -1,13 +1,25 @@
-import {
-  type ProvisionedTunnel,
-  type TunnelProvider,
-  TunnelProviderError,
-} from "./provider";
+import { type TunnelProvider, TunnelProviderError } from "./provider";
 
 const API = "https://api.ngrok.com";
 const TIMEOUT_MS = 10_000;
 const MAX_PAGES = 20;
+const PAGE_SIZE = 100;
 const NOT_REMOTELY_STOPPABLE = "ERR_NGROK_805";
+
+interface NgrokDomain {
+  id: string;
+  domain: string;
+}
+
+interface NgrokCredential {
+  id: string;
+  description?: string;
+}
+
+interface NgrokSession {
+  id: string;
+  credential?: { id?: string } | null;
+}
 
 const failureOf = async (
   response: Response,
@@ -32,10 +44,9 @@ const failureOf = async (
   }
 };
 
-interface TunnelSessionPage {
-  tunnel_sessions?: { id: string; credential?: { id?: string } | null }[];
+type Page<K extends string, T> = { [key in K]?: T[] } & {
   next_page_uri?: string | null;
-}
+};
 
 export const ngrokProvider = (
   apiKey: string,
@@ -71,73 +82,105 @@ export const ngrokProvider = (
     return response.status === 204 ? null : ((await response.json()) as T);
   };
 
-  const releaseDomain = async (domainId: string) => {
-    await call("DELETE", `/reserved_domains/${encodeURIComponent(domainId)}`);
+  const everything = async <K extends string, T>(
+    path: string,
+    key: K,
+  ): Promise<T[]> => {
+    const items: T[] = [];
+    let next: string | null = `${path}?limit=${PAGE_SIZE}`;
+    for (let page = 0; next; page += 1) {
+      if (page === MAX_PAGES) {
+        throw new TunnelProviderError(
+          `ngrok listed more than ${MAX_PAGES * PAGE_SIZE} ${key}; refusing to treat a partial list as complete`,
+        );
+      }
+      const listed: Page<K, T> | null = await call<Page<K, T>>("GET", next);
+      items.push(...((listed?.[key] as T[] | undefined) ?? []));
+      next = listed?.next_page_uri ?? null;
+    }
+    return items;
   };
 
   return {
-    async provision(domain, description): Promise<ProvisionedTunnel> {
+    async reserveDomain(domain, description) {
       const reserved = await call<{ id: string; domain: string }>(
         "POST",
         "/reserved_domains",
         { domain, description },
       );
-      if (!reserved) {
+      if (!reserved?.id) {
         throw new TunnelProviderError("ngrok reserved no domain");
       }
+      return { id: reserved.id, domain: reserved.domain };
+    },
 
-      try {
-        const credential = await call<{ id: string; token: string }>(
-          "POST",
-          "/credentials",
-          { description, acl: [`bind:${reserved.domain}`] },
-        );
-        if (!credential?.token) {
-          throw new TunnelProviderError("ngrok returned no authtoken");
-        }
-        return {
-          domain: reserved.domain,
-          domainId: reserved.id,
-          credentialId: credential.id,
-          authtoken: credential.token,
-        };
-      } catch (error) {
-        await releaseDomain(reserved.id).catch(() => {});
-        throw error;
+    async createCredential(domain, description) {
+      const credential = await call<{ id: string; token: string }>(
+        "POST",
+        "/credentials",
+        { description, acl: [`bind:${domain}`] },
+      );
+      if (!credential?.id || !credential.token) {
+        throw new TunnelProviderError("ngrok returned no authtoken");
       }
+      return { id: credential.id, authtoken: credential.token };
+    },
+
+    async findDomain(domain) {
+      const domains = await everything<"reserved_domains", NgrokDomain>(
+        "/reserved_domains",
+        "reserved_domains",
+      );
+      return (
+        domains.find((candidate) => candidate.domain === domain)?.id ?? null
+      );
+    },
+
+    async findCredentials(description) {
+      const credentials = await everything<"credentials", NgrokCredential>(
+        "/credentials",
+        "credentials",
+      );
+      return credentials
+        .filter((candidate) => candidate.description === description)
+        .map((candidate) => candidate.id);
     },
 
     async stopSessions(credentialId) {
-      let next: string | null = "/tunnel_sessions?limit=100";
-      for (let page = 0; next && page < MAX_PAGES; page += 1) {
-        const listed: TunnelSessionPage | null = await call<TunnelSessionPage>(
-          "GET",
-          next,
-        );
-        for (const session of listed?.tunnel_sessions ?? []) {
-          if (session.credential?.id === credentialId) {
-            await call(
-              "POST",
-              `/tunnel_sessions/${encodeURIComponent(session.id)}/stop`,
-              {},
-            ).catch((error: unknown) => {
-              if (
-                !(error instanceof TunnelProviderError) ||
-                error.code !== NOT_REMOTELY_STOPPABLE
-              ) {
-                throw error;
-              }
-            });
-          }
+      const sessions = await everything<"tunnel_sessions", NgrokSession>(
+        "/tunnel_sessions",
+        "tunnel_sessions",
+      );
+      let stillConnected = 0;
+      for (const session of sessions) {
+        if (session.credential?.id !== credentialId) {
+          continue;
         }
-        next = listed?.next_page_uri ?? null;
+        try {
+          await call(
+            "POST",
+            `/tunnel_sessions/${encodeURIComponent(session.id)}/stop`,
+            {},
+          );
+        } catch (error) {
+          if (
+            !(error instanceof TunnelProviderError) ||
+            error.code !== NOT_REMOTELY_STOPPABLE
+          ) {
+            throw error;
+          }
+          stillConnected += 1;
+        }
       }
+      return { stillConnected };
     },
 
     async revokeCredential(credentialId) {
       await call("DELETE", `/credentials/${encodeURIComponent(credentialId)}`);
     },
 
-    releaseDomain,
+    async releaseDomain(domainId) {
+      await call("DELETE", `/reserved_domains/${encodeURIComponent(domainId)}`);
+    },
   };
 };

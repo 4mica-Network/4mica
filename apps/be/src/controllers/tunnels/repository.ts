@@ -29,6 +29,14 @@ export const activeTunnelsOf = (
   }));
 
 export const LIVE_STATUSES: TunnelStatus[] = ["PENDING", "ACTIVE", "CLOSING"];
+const CLEANABLE_STATUSES: TunnelStatus[] = [
+  "CLOSING",
+  "CLOSED",
+  "EXPIRED",
+  "FAILED",
+];
+const TERMINAL_STATUSES: TunnelStatus[] = ["CLOSED", "EXPIRED", "FAILED"];
+const QUOTA_LOCK = 1_953_393_664;
 
 export type CloseReason =
   | "closed"
@@ -66,6 +74,7 @@ export const TUNNEL_SELECT = {
   closeReason: true,
   cleanupAttempts: true,
   nextCleanupAt: true,
+  provisionedAt: true,
 } satisfies Prisma.TunnelSelect;
 
 export type TunnelRow = Prisma.TunnelGetPayload<{
@@ -93,22 +102,41 @@ export const findSandboxTarget = async (
     : prisma.apiListing.findFirst({ where, select: { id: true, slug: true } });
 };
 
-export const countLiveTunnels = (ownerId: string) =>
-  prisma.tunnel.count({
-    where: { ownerId, status: { in: LIVE_STATUSES } },
+export const reserveTunnel = (
+  data: Prisma.TunnelUncheckedCreateInput,
+  maxLive: number,
+): Promise<TunnelRow | null> =>
+  prisma.$transaction(async (tx) => {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(${QUOTA_LOCK}::int4, hashtext(${data.ownerId}))`;
+    const live = await tx.tunnel.count({
+      where: { ownerId: data.ownerId, status: { in: LIVE_STATUSES } },
+    });
+    if (live >= maxLive) {
+      return null;
+    }
+    return tx.tunnel.create({ data, select: TUNNEL_SELECT });
   });
 
-export const insertTunnel = (data: Prisma.TunnelUncheckedCreateInput) =>
-  prisma.tunnel.create({ data, select: TUNNEL_SELECT });
-
-export const recordProvision = (
+export const recordProviderIds = (
   id: string,
-  ids: { providerCredentialId: string; providerDomainId: string },
-) =>
-  prisma.tunnel.update({
-    where: { id },
-    data: ids,
-    select: TUNNEL_SELECT,
+  ids:
+    | { providerDomainId: string }
+    | { providerCredentialId: string; provisionedAt: Date },
+  now: Date,
+): Promise<TunnelStatus> =>
+  prisma.$transaction(async (tx) => {
+    const { status } = await tx.tunnel.update({
+      where: { id },
+      data: ids,
+      select: { status: true },
+    });
+    if (TERMINAL_STATUSES.includes(status)) {
+      await tx.tunnel.update({
+        where: { id },
+        data: { nextCleanupAt: now, cleanupAbandonedAt: null },
+      });
+    }
+    return status;
   });
 
 export const findTunnel = (id: string) =>
@@ -124,16 +152,20 @@ export const findSessionTunnel = (
     select: TUNNEL_SELECT,
   });
 
+const lockTunnel = (tx: Tx, id: string) =>
+  tx.$executeRaw`SELECT 1 FROM tunnels WHERE id = ${id} FOR UPDATE`;
+
+const targetWhere = (row: TunnelRow) => ({
+  id: (row.agentId ?? row.listingId) as string,
+  environment: "SANDBOX" as const,
+});
+
 const readTarget = async (
   tx: Tx,
   row: TunnelRow,
 ): Promise<Record<string, string | null> | null> => {
   const column = columnFor(kindOf(row), row.field);
-  const where = {
-    id: (row.agentId ?? row.listingId) as string,
-    environment: "SANDBOX" as const,
-    deletedAt: null,
-  };
+  const where = { ...targetWhere(row), deletedAt: null };
   const select = { [column]: true };
   return (
     row.agentId
@@ -142,17 +174,18 @@ const readTarget = async (
   ) as Record<string, string | null> | null;
 };
 
-const writeTarget = async (
+const swapTarget = async (
   tx: Tx,
   row: TunnelRow,
-  from: string | null | undefined,
+  from: string | null,
   to: string | null,
+  { live }: { live: boolean },
 ): Promise<number> => {
   const column = columnFor(kindOf(row), row.field);
   const where = {
-    id: (row.agentId ?? row.listingId) as string,
-    environment: "SANDBOX" as const,
-    ...(from === undefined ? {} : { [column]: from }),
+    ...targetWhere(row),
+    ...(live ? { deletedAt: null } : {}),
+    [column]: from,
   };
   const data = { [column]: to };
   const { count } = row.agentId
@@ -169,52 +202,79 @@ const writeTarget = async (
 
 export type Activation =
   | { ok: true; row: TunnelRow }
-  | { ok: false; reason: "not_pending" | "expired" | "target_gone" };
+  | {
+      ok: false;
+      reason: "not_pending" | "expired" | "target_gone" | "target_changed";
+    };
 
-export const activateTunnel = (
+class ActivationAborted extends Error {
+  constructor(readonly reason: "target_gone" | "target_changed") {
+    super(reason);
+  }
+}
+
+export const activateTunnel = async (
   row: TunnelRow,
   now: Date,
   leaseExpiresAt: Date,
-): Promise<Activation> =>
-  prisma.$transaction(async (tx) => {
-    const target = await readTarget(tx, row);
-    if (!target) {
-      return { ok: false, reason: "target_gone" };
-    }
-    const previousValue = target[columnFor(kindOf(row), row.field)] ?? null;
+): Promise<Activation> => {
+  try {
+    return await prisma.$transaction(async (tx): Promise<Activation> => {
+      await lockTunnel(tx, row.id);
+      const target = await readTarget(tx, row);
+      if (!target) {
+        return { ok: false, reason: "target_gone" };
+      }
+      const previousValue = target[columnFor(kindOf(row), row.field)] ?? null;
 
-    const { count } = await tx.tunnel.updateMany({
-      where: {
-        id: row.id,
-        status: "PENDING",
-        expiresAt: { gt: now },
-        leaseExpiresAt: { gt: now },
-      },
-      data: {
-        status: "ACTIVE",
-        activatedAt: now,
-        leaseExpiresAt,
-        previousValue,
-      },
-    });
-    if (count === 0) {
-      const current = await tx.tunnel.findUnique({
-        where: { id: row.id },
-        select: { status: true },
+      const { count } = await tx.tunnel.updateMany({
+        where: {
+          id: row.id,
+          status: "PENDING",
+          expiresAt: { gt: now },
+          leaseExpiresAt: { gt: now },
+        },
+        data: {
+          status: "ACTIVE",
+          activatedAt: now,
+          leaseExpiresAt,
+          previousValue,
+        },
       });
-      return {
-        ok: false,
-        reason: current?.status === "PENDING" ? "expired" : "not_pending",
-      };
-    }
+      if (count === 0) {
+        const current = await tx.tunnel.findUnique({
+          where: { id: row.id },
+          select: { status: true },
+        });
+        return {
+          ok: false,
+          reason: current?.status === "PENDING" ? "expired" : "not_pending",
+        };
+      }
 
-    await writeTarget(tx, row, undefined, row.tunnelUrl);
-    const updated = await tx.tunnel.findUniqueOrThrow({
-      where: { id: row.id },
-      select: TUNNEL_SELECT,
+      if (
+        (await swapTarget(tx, row, previousValue, row.tunnelUrl, {
+          live: true,
+        })) !== 1
+      ) {
+        const stillThere = await readTarget(tx, row);
+        throw new ActivationAborted(
+          stillThere ? "target_changed" : "target_gone",
+        );
+      }
+      const updated = await tx.tunnel.findUniqueOrThrow({
+        where: { id: row.id },
+        select: TUNNEL_SELECT,
+      });
+      return { ok: true, row: updated };
     });
-    return { ok: true, row: updated };
-  });
+  } catch (error) {
+    if (error instanceof ActivationAborted) {
+      return { ok: false, reason: error.reason };
+    }
+    throw error;
+  }
+};
 
 export const extendLease = async (
   id: string,
@@ -244,6 +304,7 @@ export const beginClose = (
   now: Date,
 ): Promise<"closing" | "already" | "missing"> =>
   prisma.$transaction(async (tx) => {
+    await lockTunnel(tx, id);
     const row = await tx.tunnel.findUnique({
       where: { id },
       select: TUNNEL_SELECT,
@@ -262,6 +323,7 @@ export const beginClose = (
         closedAt: now,
         closeReason: reason,
         nextCleanupAt: now,
+        cleanupClaim: null,
       },
     });
     if (count === 0) {
@@ -269,43 +331,147 @@ export const beginClose = (
     }
 
     if (row.status === "ACTIVE") {
-      await writeTarget(tx, row, row.tunnelUrl, row.previousValue);
+      await swapTarget(tx, row, row.tunnelUrl, row.previousValue, {
+        live: false,
+      });
     }
     return "closing";
   });
 
 export const claimCleanup = async (
   id: string,
+  claim: string,
   now: Date,
   until: Date,
 ): Promise<boolean> => {
   const { count } = await prisma.tunnel.updateMany({
-    where: { id, status: "CLOSING", nextCleanupAt: { lte: now } },
-    data: { nextCleanupAt: until },
+    where: {
+      id,
+      status: { in: CLEANABLE_STATUSES },
+      nextCleanupAt: { lte: now },
+    },
+    data: { nextCleanupAt: until, cleanupClaim: claim },
   });
   return count > 0;
 };
 
-export const finishCleanup = (
+export const forgetProviderId = async (
   id: string,
-  status: TunnelStatus,
-  lastError: string | null = null,
-) =>
-  prisma.tunnel.updateMany({
-    where: { id, status: "CLOSING" },
-    data: { status, nextCleanupAt: null, lastError },
+  claim: string,
+  ids: { providerCredentialId: string } | { providerDomainId: string },
+): Promise<boolean> => {
+  const [column, value] = Object.entries(ids)[0];
+  const { count } = await prisma.tunnel.updateMany({
+    where: { id, cleanupClaim: claim, [column]: value },
+    data: { [column]: null },
   });
+  return count > 0;
+};
 
-export const retryCleanupLater = (
+export const finishCleanup = async (
   id: string,
+  claim: string,
+  status: TunnelStatus,
+  now: Date,
+): Promise<"finished" | "owes_more" | "lost_claim"> => {
+  const { count } = await prisma.tunnel.updateMany({
+    where: {
+      id,
+      cleanupClaim: claim,
+      providerCredentialId: null,
+      providerDomainId: null,
+    },
+    data: {
+      status,
+      nextCleanupAt: null,
+      cleanupClaim: null,
+      cleanupAbandonedAt: null,
+      lastError: null,
+    },
+  });
+  if (count > 0) {
+    return "finished";
+  }
+  const rescheduled = await prisma.tunnel.updateMany({
+    where: { id, cleanupClaim: claim },
+    data: { nextCleanupAt: now, cleanupClaim: null },
+  });
+  return rescheduled.count > 0 ? "owes_more" : "lost_claim";
+};
+
+export const retryCleanupLater = async (
+  id: string,
+  claim: string,
   attempts: number,
   nextCleanupAt: Date,
   lastError: string,
-) =>
-  prisma.tunnel.updateMany({
-    where: { id, status: "CLOSING" },
-    data: { cleanupAttempts: attempts, nextCleanupAt, lastError },
+): Promise<boolean> => {
+  const { count } = await prisma.tunnel.updateMany({
+    where: { id, cleanupClaim: claim },
+    data: {
+      cleanupAttempts: attempts,
+      nextCleanupAt,
+      lastError,
+      cleanupClaim: null,
+    },
   });
+  return count > 0;
+};
+
+export const abandonCleanup = async (
+  id: string,
+  claim: string,
+  attempts: number,
+  lastError: string,
+  now: Date,
+): Promise<boolean> => {
+  const { count } = await prisma.tunnel.updateMany({
+    where: { id, cleanupClaim: claim },
+    data: {
+      status: "FAILED",
+      cleanupAttempts: attempts,
+      nextCleanupAt: null,
+      cleanupClaim: null,
+      cleanupAbandonedAt: now,
+      lastError,
+    },
+  });
+  return count > 0;
+};
+
+export const abandonedCleanups = () =>
+  prisma.tunnel.findMany({
+    where: { cleanupAbandonedAt: { not: null } },
+    select: {
+      id: true,
+      ownerId: true,
+      domain: true,
+      providerCredentialId: true,
+      providerDomainId: true,
+      cleanupAttempts: true,
+      cleanupAbandonedAt: true,
+      lastError: true,
+    },
+    orderBy: { cleanupAbandonedAt: "asc" },
+  });
+
+export const requeueAbandonedCleanups = async (
+  now: Date,
+  ids?: string[],
+): Promise<number> => {
+  const { count } = await prisma.tunnel.updateMany({
+    where: {
+      cleanupAbandonedAt: { not: null },
+      ...(ids ? { id: { in: ids } } : {}),
+    },
+    data: {
+      cleanupAttempts: 0,
+      nextCleanupAt: now,
+      cleanupAbandonedAt: null,
+    },
+  });
+  return count;
+};
 
 const TARGET_DELETED: Prisma.TunnelWhereInput[] = [
   { agent: { is: { deletedAt: { not: null } } } },
@@ -338,7 +504,7 @@ export const dueToClose = (now: Date, take: number) =>
 
 export const dueForCleanup = (now: Date, take: number) =>
   prisma.tunnel.findMany({
-    where: { status: "CLOSING", nextCleanupAt: { lte: now } },
+    where: { status: { in: CLEANABLE_STATUSES }, nextCleanupAt: { lte: now } },
     select: { id: true },
     orderBy: { nextCleanupAt: "asc" },
     take,

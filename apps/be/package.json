@@ -14,6 +14,7 @@
     "test:watch": "vitest",
     "payments:purge-spoofed": "tsx scripts/purge-spoofed-payments.ts",
     "payments:normalize-amounts": "tsx scripts/normalize-payment-amounts.ts",
+    "tunnels:reconcile": "tsx scripts/reconcile-tunnels.ts",
     "clean": "rm -rf dist logs .turbo",
     "db:up": "docker compose up -d postgres",
     "db:down": "docker compose down",

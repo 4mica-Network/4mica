@@ -12,5 +12,5 @@ export const getTunnelProvider = (): TunnelProvider | null => {
   return provider;
 };
 
-export type { ProvisionedTunnel, TunnelProvider } from "./provider";
+export type { TunnelProvider } from "./provider";
 export { TunnelProviderError } from "./provider";

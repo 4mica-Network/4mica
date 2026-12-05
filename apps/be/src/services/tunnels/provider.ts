@@ -1,13 +1,22 @@
-export interface ProvisionedTunnel {
+export interface ReservedDomain {
+  id: string;
   domain: string;
-  domainId: string;
-  credentialId: string;
+}
+
+export interface TunnelCredential {
+  id: string;
   authtoken: string;
 }
 
 export interface TunnelProvider {
-  provision(domain: string, description: string): Promise<ProvisionedTunnel>;
-  stopSessions(credentialId: string): Promise<void>;
+  reserveDomain(domain: string, description: string): Promise<ReservedDomain>;
+  createCredential(
+    domain: string,
+    description: string,
+  ): Promise<TunnelCredential>;
+  findDomain(domain: string): Promise<string | null>;
+  findCredentials(description: string): Promise<string[]>;
+  stopSessions(credentialId: string): Promise<{ stillConnected: number }>;
   revokeCredential(credentialId: string): Promise<void>;
   releaseDomain(domainId: string): Promise<void>;
 }
