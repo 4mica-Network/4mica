@@ -16,7 +16,7 @@ const pending = new Map<Environment, Promise<Client | null>>();
 const connect = async (
   environment: Environment,
   { url, signerKey }: CoreSettings,
-): Promise<Client | null> => {
+): Promise<Client> => {
   const client = await Client.connect(
     new ConfigBuilder().rpcUrl(url).walletPrivateKey(signerKey).build(),
   );
