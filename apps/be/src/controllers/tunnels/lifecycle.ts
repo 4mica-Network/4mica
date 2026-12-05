@@ -24,6 +24,7 @@ export const MAX_CLEANUP_ATTEMPTS = 12;
 const CLAIM_MS = 60_000;
 const SWEEP_BATCH = 100;
 const CLEANUP_CONCURRENCY = 4;
+const CLOSE_WAIT_MS = 3_000;
 
 const backoffMs = (attempts: number): number =>
   Math.min(30_000 * 2 ** (attempts - 1), 60 * 60_000);
@@ -202,23 +203,6 @@ export const cleanupTunnel = async (
   }
 };
 
-export const closeTunnel = async (
-  id: string,
-  reason: CloseReason,
-  now = new Date(),
-): Promise<BeginClose> => {
-  const begun = await beginClose(id, reason, now);
-  if (begun === "closing") {
-    await cleanupTunnel(id, now).catch((error) =>
-      logger.warn("Tunnel cleanup deferred to the sweeper", {
-        tunnelId: id,
-        error: describe(error),
-      }),
-    );
-  }
-  return begun;
-};
-
 const quietly = <T>(
   work: Promise<T>,
   fallback: T,
@@ -229,6 +213,27 @@ const quietly = <T>(
     logger.warn(message, { tunnelId: id, error: describe(error) });
     return fallback;
   });
+
+export const closeTunnel = async (
+  id: string,
+  reason: CloseReason,
+  now = new Date(),
+): Promise<BeginClose> => {
+  const begun = await beginClose(id, reason, now);
+  if (begun === "closing") {
+    const cleanup = quietly(
+      cleanupTunnel(id, now),
+      false,
+      "Tunnel cleanup deferred to the sweeper",
+      id,
+    );
+    await Promise.race([
+      cleanup,
+      new Promise((resolve) => setTimeout(resolve, CLOSE_WAIT_MS).unref()),
+    ]);
+  }
+  return begun;
+};
 
 export const closeTunnelsWhere = async (
   where: Prisma.TunnelWhereInput,

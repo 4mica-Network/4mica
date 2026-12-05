@@ -1282,4 +1282,26 @@ describe("second-round provider guarantees", () => {
     });
     expect(tunnelRow(first.id).status).toBe("CLOSING");
   });
+
+  it("answers a stop within seconds even while ngrok hangs, and finishes cleanup later", async () => {
+    const opened = await openAndActivate();
+    let release: () => void = () => {};
+    provider.current?.revokeCredential.mockImplementationOnce(
+      () =>
+        new Promise<void>((resolve) => {
+          release = resolve;
+        }),
+    );
+
+    const started = Date.now();
+    const res = await call("DELETE", `/v1/tunnels/${opened.id}`);
+
+    expect(res.statusCode).toBe(204);
+    expect(Date.now() - started).toBeLessThan(4_500);
+    expect(agentRow(SANDBOX_AGENT).endpointUrl).toBe(LOCAL);
+    expect(tunnelRow(opened.id).status).toBe("CLOSING");
+
+    release();
+    await vi.waitFor(() => expect(tunnelRow(opened.id).status).toBe("CLOSED"));
+  });
 });

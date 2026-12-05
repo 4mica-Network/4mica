@@ -172,13 +172,14 @@ export const ngrokProvider = (
             {},
           );
         } catch (error) {
-          if (
-            !(error instanceof TunnelProviderError) ||
-            error.code !== NOT_REMOTELY_STOPPABLE
-          ) {
+          if (!(error instanceof TunnelProviderError)) {
             throw error;
           }
-          refused += 1;
+          if (error.code === NOT_REMOTELY_STOPPABLE) {
+            refused += 1;
+          } else if (error.status !== 404) {
+            throw error;
+          }
         }
       }
       for (

@@ -217,6 +217,20 @@ describe("ngrokProvider", () => {
     ).resolves.toEqual({ requested: 1, refused: 1, remaining: 1 });
   });
 
+  it("treats a session that vanished before its stop as gone", async () => {
+    const api = sessionApi(
+      [{ id: "ts_1", credential: { id: "cr_1" } }],
+      (id) => {
+        api.live.delete(id);
+        return json(404, { error_code: "ERR_NGROK_404", msg: "not found" });
+      },
+    );
+
+    expect(
+      await ngrokProvider("key", api.send, noWait).stopSessions("cr_1"),
+    ).toEqual({ requested: 1, refused: 0, remaining: 0 });
+  });
+
   it("does not wait when nothing was connected", async () => {
     const api = sessionApi([], () => json(204));
     const wait = vi.fn(async () => {});
