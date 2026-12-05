@@ -710,6 +710,12 @@ export interface CustomerCreditRow {
 
 const ZERO = "0";
 
+const creditOf = (scope: OwnerScope, customerId: string) => ({
+  ownerId: scope.ownerId,
+  customerId,
+  customer: { environment: scope.environment },
+});
+
 export const creditBalance = async (
   scope: OwnerScope,
   customerId: string,
@@ -717,7 +723,7 @@ export const creditBalance = async (
 ): Promise<CreditBalance> => {
   const rows = await db.customerCreditEntry.groupBy({
     by: ["kind"],
-    where: { ownerId: scope.ownerId, customerId },
+    where: creditOf(scope, customerId),
     _sum: { amount: true },
   });
 
@@ -743,7 +749,7 @@ export const listCreditEntries = async (
   limit = 50,
 ): Promise<CustomerCreditRow[]> => {
   const rows = await prisma.customerCreditEntry.findMany({
-    where: { ownerId: scope.ownerId, customerId },
+    where: creditOf(scope, customerId),
     orderBy: [{ createdAt: "desc" }, { id: "desc" }],
     take: limit,
     select: {
@@ -771,9 +777,16 @@ export const grantCredit = async (
 ): Promise<CustomerCreditRow | null> => {
   const row = await prisma.$transaction(
     async (tx) => {
+      const customer = await tx.customer.findFirst({
+        where: { id: customerId, ...scope },
+        select: { id: true },
+      });
+      if (!customer) {
+        return null;
+      }
       if (input.amount.startsWith("-")) {
         const { _sum } = await tx.customerCreditEntry.aggregate({
-          where: { ownerId: scope.ownerId, customerId },
+          where: creditOf(scope, customerId),
           _sum: { amount: true },
         });
         const after = (_sum.amount ?? new Prisma.Decimal(0)).plus(input.amount);

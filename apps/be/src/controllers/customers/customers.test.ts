@@ -1510,7 +1510,7 @@ describe("customer routes", () => {
       await instance.close();
     });
 
-    it("scopes the ledger to the owner", async () => {
+    it("scopes the ledger to the owner and the environment", async () => {
       const instance = await app();
       await instance.inject({
         method: "GET",
@@ -1521,6 +1521,7 @@ describe("customer routes", () => {
       expect(customerCreditEntry.groupBy.mock.calls[0][0].where).toEqual({
         ownerId: USER_ID,
         customerId: CUSTOMER_ID,
+        customer: { environment: "PRODUCTION" },
       });
 
       await instance.close();
