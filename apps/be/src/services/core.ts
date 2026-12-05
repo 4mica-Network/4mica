@@ -29,9 +29,9 @@ const connect = async (
   return client;
 };
 
-const runsOnMainnet = (client: Client): boolean => {
+const isSandboxSafe = (client: Client): boolean => {
   const network = networkForChainId(client.publicParams.chainId);
-  return network !== null && !PAYMENT_NETWORKS[network].isTestnet;
+  return network !== null && PAYMENT_NETWORKS[network].isTestnet;
 };
 
 const productionCore = (): Promise<Client | null> => {
@@ -47,16 +47,38 @@ const productionCore = (): Promise<Client | null> => {
   });
 };
 
+const dedicatedSandboxCore = async (
+  settings: CoreSettings,
+): Promise<Client | null> => {
+  const client = await connect("SANDBOX", settings);
+  if (isSandboxSafe(client)) {
+    return client;
+  }
+  logger.error(
+    "SANDBOX_CORE_URL is not on a supported test network; sandbox core reads are disabled",
+    { chainId: client.publicParams.chainId },
+  );
+  await client.aclose().catch(() => {});
+  return null;
+};
+
 const sandboxCore = async (): Promise<Client | null> => {
   const { url, signerKey } = config.sandboxCore;
   if (url && signerKey) {
-    return connect("SANDBOX", { url, signerKey });
+    return dedicatedSandboxCore({ url, signerKey });
+  }
+  if (url || signerKey) {
+    logger.error(
+      "Only one of SANDBOX_CORE_URL and SANDBOX_CORE_SIGNER_KEY is set; sandbox core reads are disabled",
+    );
+    return null;
   }
 
   const shared = await getCoreClient("PRODUCTION");
-  if (shared && runsOnMainnet(shared)) {
+  if (shared && !isSandboxSafe(shared)) {
     logger.warn(
-      "SANDBOX_CORE_URL is unset and core runs on a mainnet; sandbox core reads are disabled",
+      "SANDBOX_CORE_URL is unset and core is not on a supported test network; sandbox core reads are disabled",
+      { chainId: shared.publicParams.chainId },
     );
     return null;
   }

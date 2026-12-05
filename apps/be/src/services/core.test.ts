@@ -31,7 +31,7 @@ vi.mock("@4mica/sdk", () => ({
 vi.mock("@config/index", () => ({ config: settings }));
 
 vi.mock("@logger/index", () => ({
-  createScopedLogger: () => ({ info: vi.fn(), warn: vi.fn() }),
+  createScopedLogger: () => ({ info: vi.fn(), warn: vi.fn(), error: vi.fn() }),
 }));
 
 const client = (url: string, chainId: number) => ({
@@ -81,6 +81,63 @@ describe("getCoreClient", () => {
     const { getCoreClient } = await load();
 
     expect(await getCoreClient("SANDBOX")).toBeNull();
+    expect(await getCoreClient("PRODUCTION")).not.toBeNull();
+  });
+
+  it("refuses a dedicated sandbox core on a mainnet and closes it", async () => {
+    settings.sandboxCore = { url: "http://sandbox-core", signerKey: "0x2" };
+    const dedicated = client("http://sandbox-core", 8453);
+    connect.mockImplementation(async (url: string) =>
+      url.includes("sandbox") ? dedicated : client(url, 8453),
+    );
+    const { getCoreClient } = await load();
+
+    expect(await getCoreClient("SANDBOX")).toBeNull();
+    expect(dedicated.aclose).toHaveBeenCalledTimes(1);
+    expect(await getCoreClient("PRODUCTION")).not.toBeNull();
+  });
+
+  it("refuses a dedicated sandbox core on an unknown chain", async () => {
+    settings.sandboxCore = { url: "http://sandbox-core", signerKey: "0x2" };
+    connect.mockImplementation(async (url: string) =>
+      client(url, url.includes("sandbox") ? 31337 : 84532),
+    );
+    const { getCoreClient } = await load();
+
+    expect(await getCoreClient("SANDBOX")).toBeNull();
+  });
+
+  it("accepts every supported test network for a dedicated sandbox core", async () => {
+    for (const chainId of [84532, 11155111]) {
+      settings.sandboxCore = { url: "http://sandbox-core", signerKey: "0x2" };
+      connect
+        .mockReset()
+        .mockResolvedValue(client("http://sandbox-core", chainId));
+      const { getCoreClient } = await load();
+      expect((await getCoreClient("SANDBOX"))?.publicParams.chainId).toBe(
+        chainId,
+      );
+    }
+  });
+
+  it("never shares a core on an unknown chain with sandbox", async () => {
+    connect.mockResolvedValue(client("http://core", 31337));
+    const { getCoreClient } = await load();
+
+    expect(await getCoreClient("SANDBOX")).toBeNull();
+    expect(await getCoreClient("PRODUCTION")).not.toBeNull();
+  });
+
+  it.each([
+    [{ url: "http://sandbox-core" }],
+    [{ signerKey: "0x2" }],
+  ])("disables sandbox instead of falling back when only half of it is set (%o)", async (partial) => {
+    settings.sandboxCore = partial;
+    connect.mockResolvedValue(client("http://core", 84532));
+    const { getCoreClient } = await load();
+
+    expect(await getCoreClient("SANDBOX")).toBeNull();
+    expect(connect).not.toHaveBeenCalled();
     expect(await getCoreClient("PRODUCTION")).not.toBeNull();
   });
 
