@@ -59,7 +59,10 @@ export const ngrokConnect: Connect = async ({
       .domain(domain)
       .listenAndForward(`http://${addr}`);
   } catch (error) {
-    await session.close().catch(() => {});
+    await bounded(
+      session.close().catch(() => {}),
+      LISTENER_CLOSE_MS,
+    );
     throw error;
   }
   return { close: () => session.close() };
@@ -92,12 +95,58 @@ export interface OpenTunnelOptions {
   closeDeadlineMs?: number;
   listenerCloseMs?: number;
   heartbeatTimeoutMs?: number;
+  connectTimeoutMs?: number;
+  activateTimeoutMs?: number;
 }
 
 const CLOSE_ATTEMPTS = 3;
 export const CLOSE_DEADLINE_MS = 10_000;
 const LISTENER_CLOSE_MS = 3_000;
 const HEARTBEAT_TIMEOUT_MS = 10_000;
+const CONNECT_TIMEOUT_MS = 30_000;
+const ACTIVATE_TIMEOUT_MS = 30_000;
+
+const stoppedWhileStarting = () =>
+  failure("the tunnel was stopped before it finished starting", {
+    code: "TUNNEL_STOPPED",
+    suggestions: ["start it again with `4mica tunnel`"],
+  });
+
+const connectTimedOut = (ms: number) =>
+  failure(`ngrok did not connect within ${Math.round(ms / 1000)}s`, {
+    code: "TUNNEL_CONNECT_TIMEOUT",
+    retryable: true,
+    suggestions: ["check your network, then start it again"],
+  });
+
+const withinOrRelease = <T extends Listener>(
+  work: Promise<T>,
+  ms: number,
+): Promise<T> =>
+  new Promise((resolve, reject) => {
+    let late = false;
+    const timer = setTimeout(() => {
+      late = true;
+      reject(connectTimedOut(ms));
+    }, ms);
+    work.then(
+      (listener) => {
+        clearTimeout(timer);
+        if (late) {
+          void bounded(
+            listener.close().catch(() => {}),
+            LISTENER_CLOSE_MS,
+          );
+        } else {
+          resolve(listener);
+        }
+      },
+      (error) => {
+        clearTimeout(timer);
+        reject(error);
+      },
+    );
+  });
 
 const bounded = (work: Promise<unknown>, ms: number) =>
   new Promise<void>((resolve) => {
@@ -176,8 +225,11 @@ export async function openTunnel(
   let deadline: NodeJS.Timeout | undefined;
   let inFlight: AbortController | undefined;
 
+  const starting = new AbortController();
+
   const close = () => {
     closing ??= (async () => {
+      starting.abort();
       clearInterval(timer);
       clearTimeout(deadline);
       inFlight?.abort();
@@ -193,6 +245,10 @@ export async function openTunnel(
     void close();
   };
 
+  const stopIfClosing = () => {
+    if (closing) throw stoppedWhileStarting();
+  };
+
   let activatedAt: number;
   try {
     const proxy = await startProxy(
@@ -201,21 +257,35 @@ export async function openTunnel(
       options.onRequest,
     );
     locals.proxy = () => proxy.close();
-    const listener = await connect({
-      addr: `127.0.0.1:${proxy.port}`,
-      authtoken: created.authtoken,
-      domain: created.domain,
-      onStopped: () => end("closed_by_platform"),
-    });
+    stopIfClosing();
+    const listener = await withinOrRelease(
+      connect({
+        addr: `127.0.0.1:${proxy.port}`,
+        authtoken: created.authtoken,
+        domain: created.domain,
+        onStopped: () => end("closed_by_platform"),
+      }),
+      options.connectTimeoutMs ?? CONNECT_TIMEOUT_MS,
+    );
     locals.listener = () => listener.close();
+    stopIfClosing();
     activatedAt = Date.now();
     await api(platform, `${path}/activate`, {
       method: "POST",
       token,
       body: { probeToken: created.probeToken },
+      signal: AbortSignal.any([
+        starting.signal,
+        AbortSignal.timeout(options.activateTimeoutMs ?? ACTIVATE_TIMEOUT_MS),
+      ]),
     });
+    stopIfClosing();
   } catch (error) {
     await releaseLocals();
+    if (closing) {
+      await closing;
+      throw stoppedWhileStarting();
+    }
     await closeRemote();
     throw error;
   }

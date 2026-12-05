@@ -20,6 +20,7 @@ const { ngrokSdk } = vi.hoisted(() => {
     stop: undefined as undefined | (() => void),
     closed: 0,
     listenFails: undefined as undefined | Error,
+    closeHangs: false,
   };
   class SessionBuilder {
     authtoken(token: string) {
@@ -38,13 +39,14 @@ const { ngrokSdk } = vi.hoisted(() => {
             return this;
           },
           async listenAndForward(to: string) {
-            if (state.listenFails) throw state.listenFails;
             state.forwardsTo = to;
+            if (state.listenFails) throw state.listenFails;
             return {};
           },
         }),
         close: async () => {
           state.closed += 1;
+          if (state.closeHangs) await new Promise(() => {});
         },
       };
     }
@@ -70,6 +72,7 @@ beforeEach(async () => {
     stop: undefined,
     closed: 0,
     listenFails: undefined,
+    closeHangs: false,
   });
 });
 
@@ -470,6 +473,116 @@ describe("4mica tunnel", () => {
     expect(outcome.complete).toBe(false);
     server.closeAllConnections();
     await new Promise<void>((resolve) => server.close(() => resolve()));
+  });
+
+  const heldConnect = () => {
+    const held = {
+      onStopped: () => {},
+      addr: "",
+      listener: { close: vi.fn(async () => {}) },
+      resolve: (_listener: unknown) => {},
+    };
+    const connect = vi.fn(
+      (args: { addr: string; onStopped: () => void }) =>
+        new Promise((resolve) => {
+          held.onStopped = args.onStopped;
+          held.addr = args.addr;
+          held.resolve = resolve;
+        }),
+    );
+    return { held, connect: connect as never };
+  };
+
+  const heartbeatsAfter = async (ms: number) => {
+    const before = platform.tunnelCalls.filter((c) => c === "heartbeat").length;
+    await new Promise((resolve) => setTimeout(resolve, ms));
+    return (
+      platform.tunnelCalls.filter((c) => c === "heartbeat").length - before
+    );
+  };
+
+  it("releases a listener that arrives after the platform stopped the tunnel, and never activates", async () => {
+    const { held, connect } = heldConnect();
+    const opening = openTunnel({ ...options(connect) });
+    await vi.waitFor(() => expect(held.addr).not.toBe(""));
+
+    held.onStopped();
+    held.resolve(held.listener);
+
+    await expect(opening).rejects.toMatchObject({ code: "TUNNEL_STOPPED" });
+    expect(held.listener.close).toHaveBeenCalledTimes(1);
+    expect(platform.tunnelCalls).not.toContain("activate");
+    expect(platform.tunnelCalls).toContain("close");
+    await expect(fetch(`http://${held.addr}/`)).rejects.toThrow();
+    expect(await heartbeatsAfter(1_500)).toBe(0);
+  });
+
+  it("abandons a pending activation when the platform stops the tunnel", async () => {
+    platform.tunnelHangs.add("activate");
+    const listener = { close: vi.fn(async () => {}) };
+    let stop = () => {};
+    const opening = openTunnel(
+      options(
+        vi.fn(async (args: { onStopped: () => void }) => {
+          stop = args.onStopped;
+          return listener;
+        }) as never,
+      ),
+    );
+    await vi.waitFor(() => expect(platform.tunnelCalls).toContain("activate"));
+
+    const started = Date.now();
+    stop();
+
+    await expect(opening).rejects.toMatchObject({ code: "TUNNEL_STOPPED" });
+    expect(Date.now() - started).toBeLessThan(2_000);
+    expect(listener.close).toHaveBeenCalledTimes(1);
+    expect(await heartbeatsAfter(1_500)).toBe(0);
+  });
+
+  it("gives up on an ngrok connect that never finishes, and closes it if it turns up later", async () => {
+    const { held, connect } = heldConnect();
+
+    await expect(
+      openTunnel({ ...options(connect), connectTimeoutMs: 200 }),
+    ).rejects.toMatchObject({ code: "TUNNEL_CONNECT_TIMEOUT" });
+    expect(platform.tunnelCalls).toEqual(["create", "close"]);
+    await expect(fetch(`http://${held.addr}/`)).rejects.toThrow();
+
+    held.resolve(held.listener);
+    await vi.waitFor(() => expect(held.listener.close).toHaveBeenCalled());
+  });
+
+  it("gives up on an activation that never answers", async () => {
+    platform.tunnelHangs.add("activate");
+    const listener = { close: vi.fn(async () => {}) };
+
+    await expect(
+      openTunnel({
+        ...options(vi.fn(async () => listener) as never),
+        activateTimeoutMs: 300,
+      }),
+    ).rejects.toThrow();
+    expect(listener.close).toHaveBeenCalled();
+    expect(platform.tunnelCalls.at(-1)).toBe("close");
+    expect(await heartbeatsAfter(1_500)).toBe(0);
+  });
+
+  it("fails within bounds when listening fails and the half-open session never closes", async () => {
+    const original = new Error("ERR_NGROK_8012");
+    ngrokSdk.state.listenFails = original;
+    ngrokSdk.state.closeHangs = true;
+    const started = Date.now();
+
+    await expect(openTunnel({ ...options(), connect: undefined })).rejects.toBe(
+      original,
+    );
+
+    expect(Date.now() - started).toBeLessThan(6_000);
+    expect(ngrokSdk.state.closed).toBe(1);
+    const addr = ngrokSdk.state.forwardsTo.replace("http://", "");
+    await expect(fetch(`http://${addr}/`)).rejects.toThrow();
+    expect(platform.tunnelCalls).toEqual(["create", "close"]);
   });
 
   it("asks for exactly one of --agent or --api", async () => {
