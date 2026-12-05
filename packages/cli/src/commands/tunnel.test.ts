@@ -1,4 +1,6 @@
 import { mkdtemp } from "node:fs/promises";
+import { createServer, get } from "node:http";
+import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -309,6 +311,165 @@ describe("4mica tunnel", () => {
       }),
     ).rejects.toMatchObject({ code: "TUNNEL_ACTIVATE" });
     expect(order).toEqual(["listener"]);
+  });
+
+  it("keeps one heartbeat in flight and stops locally when a hanging platform lets the lease lapse", async () => {
+    platform.tunnelHangs.add("heartbeat");
+    platform.tunnelLease.leaseSeconds = 3;
+    const close = vi.fn(async () => {});
+    const started = Date.now();
+
+    const tunnel = await openTunnel({
+      ...options(vi.fn(async () => ({ close }))),
+      heartbeatTimeoutMs: 5_000,
+    });
+
+    expect(await tunnel.ended).toBe("expired");
+    expect(Date.now() - started).toBeLessThan(4_500);
+    expect(platform.tunnelMaxInFlight).toBe(1);
+    await tunnel.close();
+    expect(close).toHaveBeenCalledTimes(1);
+  });
+
+  it("gives up a heartbeat after its timeout and tries again", async () => {
+    platform.tunnelHangs.add("heartbeat");
+    platform.tunnelLease.leaseSeconds = 4;
+
+    const tunnel = await openTunnel({
+      ...options(),
+      heartbeatTimeoutMs: 300,
+    });
+
+    expect(await tunnel.ended).toBe("expired");
+    expect(
+      platform.tunnelCalls.filter((call) => call === "heartbeat").length,
+    ).toBeGreaterThan(1);
+    expect(platform.tunnelMaxInFlight).toBe(1);
+  });
+
+  it("stops locally when the platform keeps failing until the lease runs out", async () => {
+    platform.tunnelStatus.heartbeat = 503;
+    platform.tunnelLease.leaseSeconds = 2;
+    const warnings: string[] = [];
+    const close = vi.fn(async () => {});
+
+    const tunnel = await openTunnel({
+      ...options(vi.fn(async () => ({ close }))),
+      onWarning: (message) => warnings.push(message),
+    });
+
+    expect(await tunnel.ended).toBe("expired");
+    await tunnel.close();
+    expect(close).toHaveBeenCalled();
+    expect(warnings.length).toBeGreaterThan(0);
+  });
+
+  it("stops at the absolute expiry even while the lease keeps renewing", async () => {
+    platform.tunnelLease.expiresAt = new Date(Date.now() + 1_500).toISOString();
+
+    const started = Date.now();
+    const tunnel = await openTunnel(options());
+
+    expect(await tunnel.ended).toBe("expired");
+    expect(Date.now() - started).toBeLessThan(3_000);
+    expect(platform.tunnelCalls).toContain("heartbeat");
+  });
+
+  it("keeps running while heartbeats renew the lease", async () => {
+    platform.tunnelLease.leaseSeconds = 2;
+    const tunnel = await openTunnel(options());
+    let ended: string | undefined;
+    void tunnel.ended.then((end) => {
+      ended = end;
+    });
+
+    await new Promise((resolve) => setTimeout(resolve, 4_500));
+
+    expect(ended).toBeUndefined();
+    expect(
+      platform.tunnelCalls.filter((call) => call === "heartbeat").length,
+    ).toBeGreaterThanOrEqual(3);
+    await tunnel.close();
+    expect(await tunnel.ended).toBe("stopped");
+  });
+
+  it.each([
+    [403, "session_revoked"],
+    [404, "expired"],
+  ])("ends on a definitive %i heartbeat answer", async (status, end) => {
+    platform.tunnelStatus.heartbeat = status;
+
+    const tunnel = await openTunnel(options());
+
+    expect(await tunnel.ended).toBe(end);
+  });
+
+  it("stops forwarding even when the ngrok session never finishes closing", async () => {
+    let addr = "";
+    const connect = vi.fn(async (args: { addr: string }) => {
+      addr = args.addr;
+      return { close: () => new Promise<void>(() => {}) };
+    });
+    const tunnel = await openTunnel({
+      ...options(connect as never),
+      listenerCloseMs: 200,
+    });
+    const reachable = await fetch(`http://${addr}/`, {
+      headers: { connection: "close" },
+    }).then((answer) => answer.text());
+    expect(typeof reachable).toBe("string");
+
+    const started = Date.now();
+    await Promise.all([tunnel.close(), tunnel.close()]);
+
+    expect(Date.now() - started).toBeLessThan(2_000);
+    await expect(fetch(`http://${addr}/`)).rejects.toThrow();
+    expect(await tunnel.ended).toBe("stopped");
+  });
+
+  it("cuts an open stream through the tunnel when it stops", async () => {
+    const server = createServer((_req, res) => {
+      res.writeHead(200, { "content-type": "text/event-stream" });
+      res.write("data: first\n\n");
+    });
+    await new Promise<void>((resolve) =>
+      server.listen(0, "127.0.0.1", resolve),
+    );
+    const port = (server.address() as AddressInfo).port;
+    let addr = "";
+    const tunnel = await openTunnel({
+      ...options(
+        vi.fn(async (args: { addr: string }) => {
+          addr = args.addr;
+          return { close: vi.fn(async () => {}) };
+        }) as never,
+      ),
+      local: { host: "127.0.0.1", port },
+    });
+
+    const [host, proxyPort] = addr.split(":");
+    const cut = new Promise<{ first: string; complete: boolean }>(
+      (resolve, reject) => {
+        get({ host, port: Number(proxyPort), path: "/stream" }, (answer) => {
+          let first = "";
+          answer.once("data", (chunk: Buffer) => {
+            first = chunk.toString();
+            void tunnel.close();
+          });
+          answer.on("error", () => {});
+          answer.on("close", () =>
+            resolve({ first, complete: answer.complete }),
+          );
+        }).on("error", reject);
+      },
+    );
+
+    const outcome = await cut;
+
+    expect(outcome.first).toContain("data: first");
+    expect(outcome.complete).toBe(false);
+    server.closeAllConnections();
+    await new Promise<void>((resolve) => server.close(() => resolve()));
   });
 
   it("asks for exactly one of --agent or --api", async () => {

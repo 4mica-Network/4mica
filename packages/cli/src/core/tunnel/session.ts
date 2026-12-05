@@ -90,10 +90,23 @@ export interface OpenTunnelOptions {
   onWarning?: (message: string) => void;
   connect?: Connect;
   closeDeadlineMs?: number;
+  listenerCloseMs?: number;
+  heartbeatTimeoutMs?: number;
 }
 
 const CLOSE_ATTEMPTS = 3;
 export const CLOSE_DEADLINE_MS = 10_000;
+const LISTENER_CLOSE_MS = 3_000;
+const HEARTBEAT_TIMEOUT_MS = 10_000;
+
+const bounded = (work: Promise<unknown>, ms: number) =>
+  new Promise<void>((resolve) => {
+    const timer = setTimeout(resolve, ms);
+    void work.finally(() => {
+      clearTimeout(timer);
+      resolve();
+    });
+  });
 
 export async function openTunnel(
   options: OpenTunnelOptions,
@@ -114,11 +127,22 @@ export async function openTunnel(
     finish = resolve;
   });
 
-  const locals: (() => Promise<void>)[] = [];
+  const locals: {
+    proxy?: () => Promise<void>;
+    listener?: () => Promise<void>;
+  } = {};
   const releaseLocals = async () => {
-    for (const release of locals.splice(0).reverse()) {
-      await release().catch(() => {});
-    }
+    const { proxy, listener } = locals;
+    locals.proxy = undefined;
+    locals.listener = undefined;
+    await Promise.all([
+      proxy?.().catch(() => {}),
+      listener &&
+        bounded(
+          listener().catch(() => {}),
+          options.listenerCloseMs ?? LISTENER_CLOSE_MS,
+        ),
+    ]);
   };
 
   const closeRemote = async () => {
@@ -147,20 +171,44 @@ export async function openTunnel(
     if (last) warn(apiError(platform, last).message);
   };
 
+  let closing: Promise<void> | undefined;
+  let timer: NodeJS.Timeout | undefined;
+  let deadline: NodeJS.Timeout | undefined;
+  let inFlight: AbortController | undefined;
+
+  const close = () => {
+    closing ??= (async () => {
+      clearInterval(timer);
+      clearTimeout(deadline);
+      inFlight?.abort();
+      await releaseLocals();
+      await closeRemote();
+      finish("stopped");
+    })();
+    return closing;
+  };
+
+  const end = (why: TunnelEnd) => {
+    finish(why);
+    void close();
+  };
+
+  let activatedAt: number;
   try {
     const proxy = await startProxy(
       local,
       created.probeToken,
       options.onRequest,
     );
-    locals.push(() => proxy.close());
+    locals.proxy = () => proxy.close();
     const listener = await connect({
       addr: `127.0.0.1:${proxy.port}`,
       authtoken: created.authtoken,
       domain: created.domain,
-      onStopped: () => finish("closed_by_platform"),
+      onStopped: () => end("closed_by_platform"),
     });
-    locals.push(() => listener.close());
+    locals.listener = () => listener.close();
+    activatedAt = Date.now();
     await api(platform, `${path}/activate`, {
       method: "POST",
       token,
@@ -172,36 +220,57 @@ export async function openTunnel(
     throw error;
   }
 
+  const leaseMs = Math.max(1, created.leaseSeconds) * 1000;
+  const heartbeatMs = Math.max(1, created.heartbeatSeconds) * 1000;
+  const absoluteEnd = Date.parse(created.expiresAt);
+  let confirmedUntil = activatedAt + leaseMs;
+
+  const armDeadline = () => {
+    clearTimeout(deadline);
+    const until = Number.isNaN(absoluteEnd)
+      ? confirmedUntil
+      : Math.min(confirmedUntil, absoluteEnd);
+    deadline = setTimeout(
+      () => end("expired"),
+      Math.max(0, until - Date.now()),
+    );
+  };
+
   const beat = async () => {
+    if (inFlight || closing) return;
+    const controller = new AbortController();
+    inFlight = controller;
+    const sentAt = Date.now();
+    const timeout = setTimeout(
+      () => controller.abort(),
+      options.heartbeatTimeoutMs ?? Math.min(heartbeatMs, HEARTBEAT_TIMEOUT_MS),
+    );
     try {
       const answer = await request(platform, `${path}/heartbeat`, {
         method: "POST",
         token,
+        signal: controller.signal,
       });
-      if (answer.status === 410) finish("expired");
-      else if (answer.status === 401) finish("session_revoked");
-      else if (answer.status >= 400) {
+      if (answer.status >= 200 && answer.status < 300) {
+        confirmedUntil = sentAt + leaseMs;
+        armDeadline();
+      } else if (answer.status === 410 || answer.status === 404) {
+        end("expired");
+      } else if (answer.status === 401 || answer.status === 403) {
+        end("session_revoked");
+      } else {
         warn(apiError(platform, answer).message);
       }
     } catch {
-      warn("missed a heartbeat; retrying");
+      if (!closing) warn("missed a heartbeat; retrying");
+    } finally {
+      clearTimeout(timeout);
+      if (inFlight === controller) inFlight = undefined;
     }
   };
-  const timer = setInterval(
-    () => void beat(),
-    Math.max(1, created.heartbeatSeconds) * 1000,
-  );
 
-  let closing: Promise<void> | undefined;
-  const close = () => {
-    closing ??= (async () => {
-      clearInterval(timer);
-      await releaseLocals();
-      await closeRemote();
-      finish("stopped");
-    })();
-    return closing;
-  };
+  armDeadline();
+  timer = setInterval(() => void beat(), heartbeatMs);
 
   return {
     id: created.id,

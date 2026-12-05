@@ -17,6 +17,13 @@ export interface MockPlatform extends MockServer {
   tunnelCalls: string[];
   tunnelStatus: Record<string, number>;
   tunnelHangs: Set<string>;
+  tunnelLease: {
+    leaseSeconds?: number;
+    heartbeatSeconds?: number;
+    expiresAt?: string;
+  };
+  tunnelInFlight: number;
+  tunnelMaxInFlight: number;
   agents: Record<string, Record<string, unknown>[]>;
   challenge?: string;
   clientName?: string;
@@ -81,6 +88,9 @@ export async function mockPlatform(): Promise<MockPlatform> {
     tunnelCalls: [],
     tunnelStatus: {},
     tunnelHangs: new Set(),
+    tunnelLease: {},
+    tunnelInFlight: 0,
+    tunnelMaxInFlight: 0,
     agents: { sandbox: [], production: [] },
   } as unknown as MockPlatform;
   let issued = "";
@@ -195,6 +205,16 @@ export async function mockPlatform(): Promise<MockPlatform> {
           ? "close"
           : (url.pathname.split("/")[4] ?? "create");
       state.tunnelCalls.push(action);
+      if (action === "heartbeat") {
+        state.tunnelInFlight += 1;
+        state.tunnelMaxInFlight = Math.max(
+          state.tunnelMaxInFlight,
+          state.tunnelInFlight,
+        );
+        res.on("close", () => {
+          state.tunnelInFlight -= 1;
+        });
+      }
       if (state.tunnelHangs.has(action)) return;
       if (action === "create" && environment !== "sandbox") {
         return send(res, 422, {
@@ -220,9 +240,11 @@ export async function mockPlatform(): Promise<MockPlatform> {
         field: body.field ?? "ENDPOINT",
         authtoken: "ngrok-token",
         probeToken: "probe-token-0123456789",
-        leaseSeconds: 60,
-        heartbeatSeconds: 1,
-        expiresAt: "2026-12-05T00:00:00.000Z",
+        leaseSeconds: state.tunnelLease.leaseSeconds ?? 60,
+        heartbeatSeconds: state.tunnelLease.heartbeatSeconds ?? 1,
+        expiresAt:
+          state.tunnelLease.expiresAt ??
+          new Date(Date.now() + 3_600_000).toISOString(),
       });
     }
     if (route === "GET /me/agents") {
