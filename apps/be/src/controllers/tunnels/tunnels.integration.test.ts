@@ -15,12 +15,13 @@ import {
   vi,
 } from "vitest";
 import { initApp } from "@/server";
-import { cleanupTunnel, closeTunnel } from "./lifecycle";
+import { cleanupTunnel, closeTunnel, sweepTunnels } from "./lifecycle";
 import {
   activateTunnel,
   claimCleanup,
   findTunnel,
   finishCleanup,
+  recordProviderIds,
   reserveTunnel,
   retryCleanupLater,
 } from "./repository";
@@ -29,8 +30,8 @@ const { provider, probe } = vi.hoisted(() => ({
   provider: {
     reserveDomain: vi.fn(),
     createCredential: vi.fn(),
-    findDomain: vi.fn(async () => null),
-    findCredentials: vi.fn(async () => []),
+    findDomain: vi.fn(async (): Promise<string | null> => null),
+    findCredentials: vi.fn(async (): Promise<string[]> => []),
     stopSessions: vi.fn(async () => ({ stillConnected: 0 })),
     revokeCredential: vi.fn(async () => {}),
     releaseDomain: vi.fn(async () => {}),
@@ -380,5 +381,49 @@ describe("cleanup claims on a real database", () => {
     );
     const final = await findTunnel(row.id);
     expect(final).toMatchObject({ status: "CLOSED", cleanupAttempts: 0 });
+  });
+});
+
+describe("provisioning and closing on a real database", () => {
+  it("requeues and releases a domain recorded after the tunnel finished closing", async () => {
+    const owner = await makeOwner(1);
+    const { row } = await pendingRow(owner, "agent-0");
+    await closeTunnel(row.id, "session_revoked");
+    expect((await findTunnel(row.id))?.status).toBe("CLOSED");
+
+    const status = await recordProviderIds(
+      row.id,
+      { providerDomainId: "rd_late" },
+      new Date(),
+    );
+    expect(status).toBe("CLOSED");
+    expect((await findTunnel(row.id))?.nextCleanupAt).toBeInstanceOf(Date);
+
+    await sweepTunnels(new Date(Date.now() + 1_000));
+
+    expect(provider.releaseDomain).toHaveBeenCalledWith("rd_late");
+    expect(await findTunnel(row.id)).toMatchObject({
+      status: "CLOSED",
+      providerDomainId: null,
+      nextCleanupAt: null,
+    });
+  });
+
+  it("after a restart, finds and releases what a crashed provisioning never recorded", async () => {
+    const owner = await makeOwner(1);
+    const { row } = await pendingRow(owner, "agent-0");
+    await prisma.tunnel.update({
+      where: { id: row.id },
+      data: { leaseExpiresAt: new Date(Date.now() - 1_000) },
+    });
+    provider.findCredentials.mockResolvedValueOnce(["cr_orphan"]);
+    provider.findDomain.mockResolvedValueOnce("rd_orphan");
+
+    await sweepTunnels();
+
+    expect(provider.findDomain).toHaveBeenCalledWith(row.domain);
+    expect(provider.revokeCredential).toHaveBeenCalledWith("cr_orphan");
+    expect(provider.releaseDomain).toHaveBeenCalledWith("rd_orphan");
+    expect((await findTunnel(row.id))?.status).toBe("EXPIRED");
   });
 });
