@@ -20,5 +20,11 @@
       "@utils/*": ["./src/utils/*"]
     }
   },
-  "include": ["src", "scripts", "tsup.config.ts", "vitest.config.ts"]
+  "include": [
+    "src",
+    "scripts",
+    "tsup.config.ts",
+    "vitest.config.ts",
+    "vitest.integration.config.ts"
+  ]
 }
