@@ -1,3 +1,4 @@
+import type { ActiveTunnel } from "@stores/agent/type";
 import type { PaymentNetwork, PublicVisibility } from "@stores/shared/type";
 
 export {
@@ -18,6 +19,7 @@ export const HTTP_METHOD = {
 export type HttpMethodName = (typeof HTTP_METHOD)[keyof typeof HTTP_METHOD];
 
 export interface ApiListing {
+  activeTunnels?: ActiveTunnel[];
   id: string;
   slug: string;
   name: string;

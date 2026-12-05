@@ -1,5 +1,6 @@
 import { prisma } from "@4mica/db";
 import { API_KEY_SELECT } from "@controllers/developer/repository";
+import type { OwnerScope } from "@controllers/shared";
 import type { ResourceKind } from "@controllers/trust/repository";
 import { generateApiKey } from "@utils/secrets";
 import type { CreateResourceKeyInput } from "./schema";
@@ -15,7 +16,7 @@ export const listResourceKeys = (kind: ResourceKind, id: string) =>
   });
 
 export const createResourceKey = async (
-  ownerId: string,
+  scope: OwnerScope,
   kind: ResourceKind,
   id: string,
   data: CreateResourceKeyInput,
@@ -24,7 +25,7 @@ export const createResourceKey = async (
 
   const apiKey = await prisma.apiKey.create({
     data: {
-      ownerId,
+      ...scope,
       ...target(kind, id),
       name: data.name,
       prefix: secret.prefix,

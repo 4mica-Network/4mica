@@ -7,8 +7,12 @@ const { revalidatePlayground } = vi.hoisted(() => ({
 
 vi.mock("@services/playground", () => ({ revalidatePlayground }));
 
-const { registerPlaygroundRevalidation, resourcesOf, revalidateOnWrite } =
-  await import("./playground-revalidate");
+const {
+  isSandboxOnlyWrite,
+  registerPlaygroundRevalidation,
+  resourcesOf,
+  revalidateOnWrite,
+} = await import("./playground-revalidate");
 
 const USER_ID = "019fce62-0000-7000-8000-000000000000";
 const AGENT_ID = "019fce62-1111-7000-8000-000000000000";
@@ -50,6 +54,15 @@ const buildApp = async (signedIn = true): Promise<FastifyInstance> => {
   await app.ready();
   return app;
 };
+
+describe("isSandboxOnlyWrite", () => {
+  it("skips sandbox resource writes, never production or shared ones", () => {
+    expect(isSandboxOnlyWrite("SANDBOX", "/me/agents/:id")).toBe(true);
+    expect(isSandboxOnlyWrite("SANDBOX", "/me/wallets")).toBe(true);
+    expect(isSandboxOnlyWrite("SANDBOX", "/me/profile")).toBe(false);
+    expect(isSandboxOnlyWrite("PRODUCTION", "/me/agents/:id")).toBe(false);
+  });
+});
 
 describe("resourcesOf", () => {
   it("maps agent and listing routes to their resource", () => {

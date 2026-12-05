@@ -133,6 +133,7 @@ describe("developer routes", () => {
     expect(res.statusCode).toBe(200);
     expect(apiKey.findMany.mock.calls[0][0].where).toEqual({
       ownerId: USER_ID,
+      environment: "PRODUCTION",
       listingId: null,
       agentId: null,
     });
@@ -185,6 +186,7 @@ describe("developer routes", () => {
     expect(apiKey.updateMany.mock.calls[0][0].where).toEqual({
       id: "key_1",
       ownerId: USER_ID,
+      environment: "PRODUCTION",
       listingId: null,
       agentId: null,
     });
@@ -197,6 +199,7 @@ describe("developer routes", () => {
     expect(apiKey.deleteMany.mock.calls[0][0].where).toEqual({
       id: "key_1",
       ownerId: USER_ID,
+      environment: "PRODUCTION",
       listingId: null,
       agentId: null,
     });

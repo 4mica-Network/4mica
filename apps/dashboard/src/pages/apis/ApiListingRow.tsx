@@ -8,6 +8,7 @@ import {
   toggleApiListingSelected,
 } from "@stores/apiListing";
 import type { ApiListing } from "@stores/apiListing/type";
+import { selectIsSandbox } from "@stores/environment/selector";
 import { useAppDispatch, useAppSelector } from "@stores/hooks";
 import { EyeOff, Globe, Pencil, Trash2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
@@ -24,6 +25,7 @@ export function ApiListingRow({
   onDelete: (listing: ApiListing) => void;
 }) {
   const { t } = useTranslation();
+  const sandbox = useAppSelector(selectIsSandbox);
   const dispatch = useAppDispatch();
 
   const isPending = useAppSelector(
@@ -75,6 +77,17 @@ export function ApiListingRow({
             {t(VISIBILITY_LABEL_KEYS[listing.visibility])}
           </Tag>
 
+          {listing.activeTunnels?.[0] && (
+            <Tag
+              size="sm"
+              variant="warning"
+              title={listing.activeTunnels[0].url}
+              data-testid={`api-listing-tunnel-${listing.id}`}
+            >
+              {t("environment.tunnelActive")}
+            </Tag>
+          )}
+
           {price && (
             <Tag size="sm" variant="neutral">
               {t("apiListing.row.perCall", { price })}
@@ -115,7 +128,7 @@ export function ApiListingRow({
             {t("apiListing.row.edit")}
           </RowActionsMenu.RouteItem>
 
-          {listing.visibility === "PUBLIC" ? (
+          {sandbox ? null : listing.visibility === "PUBLIC" ? (
             <RowActionsMenu.Item
               icon={EyeOff}
               onSelect={() =>

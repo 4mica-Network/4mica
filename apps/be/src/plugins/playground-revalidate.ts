@@ -18,6 +18,16 @@ const RESOURCE_ROUTES: { pattern: RegExp; kind: PlaygroundResource["kind"] }[] =
     { pattern: /\/me\/api-listings\/:id(\/|$)/, kind: "listing" },
   ];
 
+const ENVIRONMENT_SCOPED = /^\/me\/(agents|api-listings|wallets)(\/|$)/;
+
+export const isSandboxOnlyWrite = (
+  environment: string,
+  route: string | undefined,
+): boolean =>
+  environment === "SANDBOX" &&
+  route !== undefined &&
+  ENVIRONMENT_SCOPED.test(route);
+
 export const resourcesOf = (
   route: string | undefined,
   params: unknown,
@@ -44,7 +54,8 @@ export const revalidateOnWrite: onResponseAsyncHookHandler = async (
   if (
     !request.user ||
     !MUTATING_METHODS.has(request.method) ||
-    reply.statusCode >= 400
+    reply.statusCode >= 400 ||
+    isSandboxOnlyWrite(request.environment, request.routeOptions.url)
   ) {
     return;
   }

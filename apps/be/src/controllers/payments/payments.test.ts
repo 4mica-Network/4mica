@@ -133,6 +133,7 @@ const KEY_AUTH = { authorization: `Bearer ${API_KEY}` };
 
 const storedKey = (over: Record<string, unknown> = {}) => ({
   id: "key_1",
+  environment: "PRODUCTION",
   ownerId: OWNER_ID,
   listingId: null,
   agentId: null,
@@ -172,6 +173,7 @@ const storedPayment = (over: Record<string, unknown> = {}) => ({
 });
 
 const existingPayment = (over: Record<string, unknown> = {}) => ({
+  environment: "PRODUCTION",
   id: PAYMENT_ID,
   status: "SETTLED",
   settledAt: new Date("2026-09-21T00:00:00.000Z"),
@@ -239,6 +241,25 @@ describe("payment routes", () => {
   });
 
   describe("session-authenticated reads", () => {
+    it("reads sandbox payments only from sandbox wallets", async () => {
+      const instance = await app();
+
+      await instance.inject({
+        method: "GET",
+        url: "/me/payments",
+        headers: { ...AUTH, "x-environment": "sandbox" },
+      });
+
+      expect(wallet.findMany.mock.calls[0][0].where).toEqual({
+        ownerId: USER_ID,
+        environment: "SANDBOX",
+      });
+      expect(payment.findMany.mock.calls[0][0].where.environment).toBe(
+        "SANDBOX",
+      );
+      await instance.close();
+    });
+
     it("requires authentication", async () => {
       authenticateRequest.mockResolvedValue(signedOut());
       const instance = await app();
@@ -266,6 +287,7 @@ describe("payment routes", () => {
 
       expect(wallet.findMany.mock.calls[0][0].where).toEqual({
         ownerId: USER_ID,
+        environment: "PRODUCTION",
       });
       const where = payment.findMany.mock.calls[0][0].where;
       expect(where.OR).toEqual([
@@ -677,6 +699,101 @@ describe("payment routes", () => {
       await instance.close();
     });
 
+    describe("from a sandbox key", () => {
+      beforeEach(() => {
+        apiKey.findUnique.mockResolvedValue(
+          storedKey({ environment: "SANDBOX" }),
+        );
+      });
+
+      it("records the payment in sandbox against sandbox wallets", async () => {
+        const instance = await app();
+
+        const res = await instance.inject({
+          method: "POST",
+          url: "/v1/payments",
+          headers: KEY_AUTH,
+          payload: validReport(),
+        });
+
+        expect(res.statusCode).toBe(201);
+        expect(wallet.findFirst.mock.calls[0][0].where).toMatchObject({
+          ownerId: OWNER_ID,
+          environment: "SANDBOX",
+        });
+        expect(payment.create.mock.calls[0][0].data).toMatchObject({
+          ownerId: OWNER_ID,
+          environment: "SANDBOX",
+        });
+        await instance.close();
+      });
+
+      it("refuses a mainnet payment", async () => {
+        const instance = await app();
+
+        const res = await instance.inject({
+          method: "POST",
+          url: "/v1/payments",
+          headers: KEY_AUTH,
+          payload: validReport({ network: "BASE" }),
+        });
+
+        expect(res.statusCode).toBe(400);
+        expect(res.json().error).toBe("network_not_in_environment");
+        expect(payment.create).not.toHaveBeenCalled();
+        await instance.close();
+      });
+
+      it("cannot touch a reqId already reported in production", async () => {
+        payment.findUnique.mockResolvedValueOnce(
+          existingPayment({ status: "PENDING" }),
+        );
+        const instance = await app();
+
+        const res = await instance.inject({
+          method: "POST",
+          url: "/v1/payments",
+          headers: KEY_AUTH,
+          payload: validReport({ status: "SETTLED" }),
+        });
+
+        expect(res.statusCode).toBe(409);
+        expect(res.json().issues[0].path).toBe("environment");
+        expect(payment.updateMany).not.toHaveBeenCalled();
+        expect(payment.create).not.toHaveBeenCalled();
+        await instance.close();
+      });
+
+      it("refuses a header asking for production", async () => {
+        const instance = await app();
+
+        const res = await instance.inject({
+          method: "POST",
+          url: "/v1/payments",
+          headers: { ...KEY_AUTH, "x-environment": "production" },
+          payload: validReport(),
+        });
+
+        expect(res.statusCode).toBe(403);
+        expect(res.json().error).toBe("environment_mismatch");
+        await instance.close();
+      });
+
+      it("verifies the guarantee against the sandbox core", async () => {
+        const instance = await app();
+
+        await instance.inject({
+          method: "POST",
+          url: "/v1/payments",
+          headers: KEY_AUTH,
+          payload: validReport(),
+        });
+
+        expect(getCoreClient).toHaveBeenCalledWith("SANDBOX");
+        await instance.close();
+      });
+    });
+
     it("is idempotent on reqId: 201 the first time, 200 after", async () => {
       const instance = await app();
 
@@ -745,6 +862,52 @@ describe("payment routes", () => {
       await instance.close();
     });
 
+    it("clears verification when an unverified report replaces a pending payment's receipt", async () => {
+      payment.findUnique.mockResolvedValueOnce(
+        existingPayment({
+          status: "PENDING",
+          settledAt: null,
+          guaranteeClaims: "0xaaaa",
+          guaranteeVerifiedAt: new Date(),
+        }),
+      );
+      const instance = await app();
+
+      await instance.inject({
+        method: "POST",
+        url: "/v1/payments",
+        headers: KEY_AUTH,
+        payload: validReport({
+          status: "PENDING",
+          guaranteeClaims: "0xbbbb",
+          guaranteeSignature: "0xcccc",
+        }),
+      });
+
+      expect(payment.updateMany.mock.calls[0][0].data).toMatchObject({
+        guaranteeClaims: "0xbbbb",
+        guaranteeVerifiedAt: null,
+      });
+      await instance.close();
+    });
+
+    it("marks a report accepted without a core as unverified", async () => {
+      const instance = await app();
+
+      const res = await instance.inject({
+        method: "POST",
+        url: "/v1/payments",
+        headers: KEY_AUTH,
+        payload: validReport(),
+      });
+
+      expect(res.statusCode).toBe(201);
+      expect(
+        payment.create.mock.calls[0][0].data.guaranteeVerifiedAt,
+      ).toBeNull();
+      await instance.close();
+    });
+
     it("records the coupon and credit the paywall applied", async () => {
       const instance = await app();
 
@@ -796,7 +959,10 @@ describe("payment routes", () => {
       });
 
       expect(res.statusCode).toBe(201);
-      expect(redeemPaymentBenefits).toHaveBeenCalledWith(OWNER_ID, PAYMENT_ID);
+      expect(redeemPaymentBenefits).toHaveBeenCalledWith(
+        { ownerId: OWNER_ID, environment: "PRODUCTION" },
+        PAYMENT_ID,
+      );
       expect(res.json()).not.toHaveProperty("couponCode");
 
       await instance.close();
@@ -1081,6 +1247,7 @@ describe("payment routes", () => {
       expect(res.json().issues[0].path).toBe("recipientAddress");
       expect(wallet.findFirst.mock.calls[0][0].where).toEqual({
         ownerId: OWNER_ID,
+        environment: "PRODUCTION",
         address: MY_ADDRESS,
         network: "BASE_SEPOLIA",
       });
@@ -1284,6 +1451,48 @@ describe("payment routes", () => {
       });
     });
 
+    it("does not mark a settled payment verified for a receipt other than the one it stores", async () => {
+      const receipt = await signedReceipt();
+      payment.findUnique.mockReset();
+      payment.findUnique.mockResolvedValue(storedPayment());
+      payment.findUnique.mockResolvedValueOnce(
+        existingPayment({
+          guaranteeClaims: "0xdeadbeef",
+          guaranteeVerifiedAt: null,
+          amount: { toFixed: () => "0.000000000000010000" },
+        }),
+      );
+
+      expect((await report(receipt)).statusCode).toBe(200);
+
+      for (const [call] of payment.updateMany.mock.calls) {
+        expect(call.data).not.toHaveProperty("guaranteeVerifiedAt");
+      }
+    });
+
+    it("marks a pending payment verified once it stores the receipt core verified", async () => {
+      const receipt = await signedReceipt();
+      payment.findUnique.mockReset();
+      payment.findUnique.mockResolvedValue(storedPayment());
+      payment.findUnique.mockResolvedValueOnce(
+        existingPayment({
+          status: "PENDING",
+          settledAt: null,
+          guaranteeClaims: null,
+          guaranteeVerifiedAt: null,
+          amount: { toFixed: () => "0.000000000000010000" },
+        }),
+      );
+
+      const res = await report({ ...receipt, status: "SETTLED" });
+      expect(res.statusCode).toBe(200);
+
+      expect(payment.updateMany.mock.calls[0][0].data).toMatchObject({
+        guaranteeClaims: receipt.guaranteeClaims,
+        guaranteeVerifiedAt: expect.any(Date),
+      });
+    });
+
     it("records a payment whose receipt verifies and matches", async () => {
       const receipt = await signedReceipt();
 
@@ -1297,6 +1506,9 @@ describe("payment routes", () => {
         ),
       );
       expect(payment.create.mock.calls[0][0].data).toMatchObject(receipt);
+      expect(
+        payment.create.mock.calls[0][0].data.guaranteeVerifiedAt,
+      ).toBeInstanceOf(Date);
     });
 
     it("accepts the receipt in core's unprefixed hex and stores it prefixed", async () => {

@@ -1,4 +1,9 @@
 import { Command, Flags, type Interfaces } from "@oclif/core";
+import { readConfig } from "./core/config-file.js";
+import {
+  type ResolvedEnvironment,
+  resolveEnvironment,
+} from "./core/environment.js";
 import { lastTransportFailure } from "./core/net.js";
 import { checkSuggestions, inFlightSummary } from "./core/outcome.js";
 import { runtime, setRuntimeFlags } from "./core/runtime.js";
@@ -20,7 +25,7 @@ let interruptInstalled = false;
 export function onInterrupt(json: boolean): void {
   // A child process (`dev`) has the terminal; Ctrl-C is for it, and this
   // process ends when it does.
-  if (runtime.childInForeground) return;
+  if (runtime.childInForeground || runtime.handlesInterrupt) return;
   const sent = inFlightSummary();
   const message = sent
     ? `interrupted: ${sent}; it may still go through`
@@ -159,6 +164,11 @@ export abstract class BaseCommand extends Command {
    * dry run that found a problem, a service that is down, an HTTP error. The
    * one place the exit status is set without an error being thrown.
    */
+  protected async environment(flag?: string): Promise<ResolvedEnvironment> {
+    const stored = (await readConfig(this.config.configDir)).environment;
+    return resolveEnvironment(flag, stored);
+  }
+
   protected exitStatus(code: number): void {
     process.exitCode = code;
   }

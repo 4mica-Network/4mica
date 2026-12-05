@@ -3,12 +3,14 @@ import cors from "@fastify/cors";
 import swagger from "@fastify/swagger";
 import swaggerUi from "@fastify/swagger-ui";
 import Fastify, { type FastifyInstance } from "fastify";
+import { resolveEnvironment } from "./auth/environment";
 import { loadUser } from "./auth/user-store";
 import { config, productionWarnings } from "./config/index";
 import {
   startOnboardingDrip,
   stopOnboardingDrip,
 } from "./jobs/onboarding/index";
+import { startTunnelSweeper, stopTunnelSweeper } from "./jobs/tunnels/index";
 import { installShutdownHandlers, isAcceptingTraffic } from "./lifecycle/index";
 import { appLogger } from "./logger/index";
 import { genReqId, installHttpHardening } from "./plugins/http-hardening";
@@ -83,6 +85,8 @@ export const initApp = async (
 
   app.addHook("onClose", stopOnboardingDrip);
 
+  app.addHook("onClose", stopTunnelSweeper);
+
   app.addHook("onClose", closeCoreClient);
 
   app.addHook("onClose", async () => {
@@ -113,6 +117,9 @@ export const initApp = async (
   if (config.rateLimit.enabled) {
     await registerRateLimit(app);
   }
+
+  app.decorateRequest("environment", "PRODUCTION");
+  app.addHook("onRequest", resolveEnvironment);
 
   await app.register(clerkAuth, {
     secretKey: config.env.CLERK_SECRET_KEY,
@@ -247,6 +254,7 @@ export const runServer = async (): Promise<FastifyInstance> => {
   }
 
   await startOnboardingDrip(app);
+  startTunnelSweeper();
 
   return app;
 };

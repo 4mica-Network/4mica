@@ -68,6 +68,20 @@ describe.each([
     });
   });
 
+  it("never reaches a sandbox row, even for the owner", async () => {
+    await one(OWNER, "atlas", false);
+    await one(OWNER, "atlas", true);
+    await list(OWNER, false);
+    await list(OWNER, true);
+
+    for (const call of [
+      ...model.findFirst.mock.calls,
+      ...model.findMany.mock.calls,
+    ]) {
+      expect(call[0].where).toMatchObject({ environment: "PRODUCTION" });
+    }
+  });
+
   it("shows the owner every row, complete or not", async () => {
     await one(OWNER, "mine", true);
     await list(OWNER, true);
@@ -92,6 +106,17 @@ describe("directory", () => {
     expect(whereOf(prisma.agent.findMany)).toMatchObject({
       visibility: "PUBLIC",
       ...PAYABLE_AGENT,
+    });
+  });
+
+  it("never lists sandbox rows", async () => {
+    await listDirectory();
+
+    expect(whereOf(prisma.apiListing.findMany)).toMatchObject({
+      environment: "PRODUCTION",
+    });
+    expect(whereOf(prisma.agent.findMany)).toMatchObject({
+      environment: "PRODUCTION",
     });
   });
 });

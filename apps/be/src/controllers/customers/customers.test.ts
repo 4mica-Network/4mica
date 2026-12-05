@@ -167,6 +167,7 @@ const KEY_AUTH = { authorization: `Bearer ${API_KEY}` };
 
 const storedKey = (over: Record<string, unknown> = {}) => ({
   id: "key_1",
+  environment: "PRODUCTION",
   ownerId: USER_ID,
   revokedAt: null,
   expiresAt: null,
@@ -1509,7 +1510,7 @@ describe("customer routes", () => {
       await instance.close();
     });
 
-    it("scopes the ledger to the owner", async () => {
+    it("scopes the ledger to the owner and the environment", async () => {
       const instance = await app();
       await instance.inject({
         method: "GET",
@@ -1520,6 +1521,7 @@ describe("customer routes", () => {
       expect(customerCreditEntry.groupBy.mock.calls[0][0].where).toEqual({
         ownerId: USER_ID,
         customerId: CUSTOMER_ID,
+        customer: { environment: "PRODUCTION" },
       });
 
       await instance.close();
@@ -1782,6 +1784,7 @@ describe("customer routes", () => {
         id: COUPON_ID,
         customerId: CUSTOMER_ID,
         ownerId: USER_ID,
+        environment: "PRODUCTION",
       });
 
       await instance.close();

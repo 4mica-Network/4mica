@@ -1,4 +1,5 @@
 import { type Prisma, prisma } from "@4mica/db";
+import type { OwnerScope } from "@controllers/shared";
 import type {
   FaqItemInput,
   ListReportsQuery,
@@ -10,19 +11,19 @@ export type ResourceKind = "listing" | "agent";
 
 export const ownsResource = async (
   kind: ResourceKind,
-  ownerId: string,
+  scope: OwnerScope,
   id: string,
 ): Promise<boolean> => {
   if (kind === "listing") {
     const row = await prisma.apiListing.findFirst({
-      where: { id, ownerId, deletedAt: null },
+      where: { id, ...scope, deletedAt: null },
       select: { id: true },
     });
     return row !== null;
   }
 
   const row = await prisma.agent.findFirst({
-    where: { id, ownerId, deletedAt: null },
+    where: { id, ...scope, deletedAt: null },
     select: { id: true },
   });
   return row !== null;

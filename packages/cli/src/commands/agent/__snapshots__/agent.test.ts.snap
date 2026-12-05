@@ -1,0 +1,18 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`4mica agent list > lists production agents for a cli that never chose > json shape: agent list 1`] = `
+{
+  "agents": [
+    {
+      "endpointUrl": "string",
+      "id": "string",
+      "name": "string",
+      "network": "string",
+      "slug": "string",
+      "status": "string",
+      "visibility": "string",
+    },
+  ],
+  "environment": "string",
+}
+`;

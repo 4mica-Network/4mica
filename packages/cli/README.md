@@ -31,6 +31,9 @@ PROJECT
 ACCOUNT
   auth         sign the cli in to and out of your 4mica account
   account      show your 4mica account and the wallets linked to it
+  env          choose between the sandbox and production environments
+  agent        see the agents on your 4mica account
+  tunnel       expose a local agent or API through a sandbox tunnel
 
 WALLET
   wallets      list the wallets this cli has created
@@ -279,13 +282,17 @@ A token cannot move funds. What it may do is chosen when it is made:
 | Scope | Allows |
 | --- | --- |
 | `account:read` | reading the account; always included |
+| `agents:read` | listing agents |
 | `wallets:read` | listing linked wallets |
 | `wallets:link` | linking a wallet the cli holds the key for |
 | `wallets:unlink` | removing a wallet from the account |
+| `tunnels:write` | opening sandbox tunnels with `4mica tunnel` |
 
-`auth login` asks for the first three. Removing wallets has to be asked for,
-because it also takes the wallet off any API or agent paid to it:
-`4mica auth login --scopes account:read,wallets:read,wallets:link,wallets:unlink`.
+`auth login` asks for all but `wallets:unlink`. Removing wallets has to be
+asked for, because it also takes the wallet off any API or agent paid to it:
+`4mica auth login --scopes account:read,agents:read,wallets:read,wallets:link,wallets:unlink,tunnels:write`.
+A session signed in before a scope existed does not have it; sign in again
+to add it.
 Payments are signed by the wallet key whether or not you are signed in.
 
 `auth logout` forgets the token here, and revokes it on the platform when
@@ -295,6 +302,64 @@ When the platform cannot revoke a token, or the keychain will not give it
 up, logout keeps it so you can try again; `--forget` signs out here anyway
 and leaves the token valid, for you to revoke in the dashboard.
 Signing in again replaces the stored token the same way.
+
+### Environments
+
+The account has two environments, each with its own agents, APIs, wallets,
+keys and payments:
+
+| | Sandbox | Production |
+| --- | --- | --- |
+| For | development, testing and tunnels | live APIs, agents and real payments |
+| Networks | test networks only | every network |
+| Public | never | when you publish |
+
+```bash
+4mica env list                 # both, with the one in use marked
+4mica env current              # the one in use, and where that came from
+4mica env use sandbox          # saved in the config file
+4mica agent list --env production
+```
+
+A command acts in `--env` if given, then the environment chosen with
+`4mica env use`, then production, so a cli that never chose behaves as it
+always has. The environment selects; it never grants: the platform checks
+the account and the session on every request. `account`, `agent list`,
+`wallets link` and `wallets unlink` take `--env`, and say which environment
+they acted in.
+
+### Tunnel
+
+`4mica tunnel` puts a server on this machine behind a public https URL and
+points a sandbox agent or API at it while the tunnel runs:
+
+```bash
+4mica env use sandbox
+4mica tunnel --agent my-agent --port 3000
+```
+
+The platform opens a tunnel with a domain of its own and a credential that
+can serve only that domain; the cli forwards it to a proxy on 127.0.0.1,
+which passes requests to `--host` (127.0.0.1) and `--port` unchanged,
+streamed both ways: 402s and payment headers, server-sent events, MCP
+streamable HTTP and binary bodies included. The sandbox endpoint is swapped
+only once the platform reaches the tunnel, and Ctrl-C puts the previous one
+back. If the cli dies, the tunnel ends when its lease runs out, about a
+minute later, and the endpoint is restored then; a change you made to the
+endpoint while the tunnel ran is kept. A tunnel lasts at most eight hours.
+
+`--field x402` swaps the x402 endpoint instead. `--api my-api` tunnels an
+API. Only sandbox resources can be tunnelled; production is refused by the
+cli and by the platform:
+
+```text
+$ 4mica tunnel --agent my-agent --port 3000 --env production
+ ›   Error: Tunneling is only available in the Sandbox environment.
+ ›   Code: TUNNEL_ENVIRONMENT_NOT_SUPPORTED
+```
+
+The proxy logs each request's method, path and status: never query strings,
+headers or bodies.
 
 ### Linking a wallet
 

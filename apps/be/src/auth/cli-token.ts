@@ -6,9 +6,11 @@ import { findCliSessionByHash, touchCliSession } from "./repository";
 
 export const CLI_SCOPES = [
   "account:read",
+  "agents:read",
   "wallets:read",
   "wallets:link",
   "wallets:unlink",
+  "tunnels:write",
 ] as const;
 
 export type CliScope = (typeof CLI_SCOPES)[number];
@@ -17,12 +19,15 @@ export const REQUIRED_SCOPE: CliScope = "account:read";
 
 export const DEFAULT_DEVICE_SCOPES: readonly CliScope[] = [
   "account:read",
+  "agents:read",
   "wallets:read",
   "wallets:link",
+  "tunnels:write",
 ];
 
 export const DEFAULT_TOKEN_SCOPES: readonly CliScope[] = [
   "account:read",
+  "agents:read",
   "wallets:read",
 ];
 

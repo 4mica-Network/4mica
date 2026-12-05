@@ -1,5 +1,11 @@
 import { type Prisma, prisma } from "@4mica/db";
 import { SLUG_MAX_LENGTH } from "@4mica/rules";
+import type { OwnerScope } from "@controllers/shared";
+import {
+  ACTIVE_TUNNELS,
+  type ActiveTunnel,
+  activeTunnelsOf,
+} from "@controllers/tunnels/repository";
 import { amountText, optionalAmountText } from "@utils/amount";
 import type { ListAgentsQuery } from "./schema";
 
@@ -28,19 +34,25 @@ export const AGENT_SELECT = {
   publishedAt: true,
   createdAt: true,
   updatedAt: true,
+  tunnels: ACTIVE_TUNNELS,
 } satisfies Prisma.AgentSelect;
 
 type RawAgent = Prisma.AgentGetPayload<{ select: typeof AGENT_SELECT }>;
 
-export type AgentRow = Omit<RawAgent, "creditLimit" | "priceAmount"> & {
+export type AgentRow = Omit<
+  RawAgent,
+  "creditLimit" | "priceAmount" | "tunnels"
+> & {
   creditLimit: string;
   priceAmount: string | null;
+  activeTunnels: ActiveTunnel[];
 };
 
-const toRow = (row: RawAgent): AgentRow => ({
+const toRow = ({ tunnels, ...row }: RawAgent): AgentRow => ({
   ...row,
   creditLimit: amountText(row.creditLimit),
   priceAmount: optionalAmountText(row.priceAmount),
+  activeTunnels: activeTunnelsOf(tunnels),
 });
 
 const escapeLike = (value: string): string =>
@@ -66,10 +78,10 @@ const orderFor = (
 };
 
 const whereFor = (
-  ownerId: string,
+  scope: OwnerScope,
   query: ListAgentsQuery,
 ): Prisma.AgentWhereInput => {
-  const where: Prisma.AgentWhereInput = { ownerId, deletedAt: null };
+  const where: Prisma.AgentWhereInput = { ...scope, deletedAt: null };
 
   if (query.status) {
     where.status = query.status;
@@ -94,7 +106,7 @@ const whereFor = (
 };
 
 export const listAgents = async (
-  ownerId: string,
+  scope: OwnerScope,
   query: ListAgentsQuery,
 ): Promise<{
   items: AgentRow[];
@@ -102,7 +114,7 @@ export const listAgents = async (
   page: number;
   limit: number;
 }> => {
-  const where = whereFor(ownerId, query);
+  const where = whereFor(scope, query);
   const skip = (query.page - 1) * query.limit;
 
   const [items, total] = await prisma.$transaction([
@@ -125,20 +137,20 @@ export const listAgents = async (
 };
 
 export const getAgent = async (
-  ownerId: string,
+  scope: OwnerScope,
   id: string,
 ): Promise<AgentRow | null> => {
   const row = await prisma.agent.findFirst({
-    where: { id, ownerId, deletedAt: null },
+    where: { id, ...scope, deletedAt: null },
     select: AGENT_SELECT,
   });
 
   return row ? toRow(row) : null;
 };
 
-export const takenSlugs = async (ownerId: string): Promise<Set<string>> => {
+export const takenSlugs = async (scope: OwnerScope): Promise<Set<string>> => {
   const rows = await prisma.agent.findMany({
-    where: { ownerId },
+    where: { ...scope },
     select: { slug: true },
   });
 
@@ -146,11 +158,11 @@ export const takenSlugs = async (ownerId: string): Promise<Set<string>> => {
 };
 
 export const createAgent = async (
-  ownerId: string,
-  data: Prisma.AgentUncheckedCreateInput,
+  scope: OwnerScope,
+  data: Omit<Prisma.AgentUncheckedCreateInput, "ownerId" | "environment">,
 ): Promise<AgentRow> => {
   const row = await prisma.agent.create({
-    data: { ...data, ownerId },
+    data: { ...data, ...scope },
     select: AGENT_SELECT,
   });
 
@@ -158,24 +170,24 @@ export const createAgent = async (
 };
 
 export const updateAgent = async (
-  ownerId: string,
+  scope: OwnerScope,
   id: string,
   data: Record<string, unknown>,
 ): Promise<AgentRow | null> => {
   const { count } = await prisma.agent.updateMany({
-    where: { id, ownerId, deletedAt: null },
+    where: { id, ...scope, deletedAt: null },
     data: data as Prisma.AgentUpdateManyMutationInput,
   });
 
-  return count > 0 ? getAgent(ownerId, id) : null;
+  return count > 0 ? getAgent(scope, id) : null;
 };
 
 export const softDeleteAgent = async (
-  ownerId: string,
+  scope: OwnerScope,
   id: string,
 ): Promise<boolean> => {
   const row = await prisma.agent.findFirst({
-    where: { id, ownerId, deletedAt: null },
+    where: { id, ...scope, deletedAt: null },
     select: { id: true, slug: true },
   });
 
@@ -198,11 +210,11 @@ export const softDeleteAgent = async (
 };
 
 export const batchSoftDeleteAgents = async (
-  ownerId: string,
+  scope: OwnerScope,
   ids: string[],
 ): Promise<{ deleted: string[]; notFound: string[] }> => {
   const owned = await prisma.agent.findMany({
-    where: { id: { in: ids }, ownerId, deletedAt: null },
+    where: { id: { in: ids }, ...scope, deletedAt: null },
     select: { id: true, slug: true },
   });
 

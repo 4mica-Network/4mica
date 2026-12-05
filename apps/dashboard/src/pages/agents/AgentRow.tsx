@@ -8,6 +8,7 @@ import {
   toggleAgentSelected,
 } from "@stores/agent";
 import type { Agent } from "@stores/agent/type";
+import { selectIsSandbox } from "@stores/environment/selector";
 import { useAppDispatch, useAppSelector } from "@stores/hooks";
 import { EyeOff, Globe, Pencil, Trash2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
@@ -29,6 +30,7 @@ export function AgentRow({
   onDelete: (agent: Agent) => void;
 }) {
   const { t } = useTranslation();
+  const sandbox = useAppSelector(selectIsSandbox);
   const dispatch = useAppDispatch();
 
   const isPending = useAppSelector(
@@ -83,6 +85,17 @@ export function AgentRow({
             {t(VISIBILITY_LABEL_KEYS[agent.visibility])}
           </Tag>
 
+          {agent.activeTunnels?.[0] && (
+            <Tag
+              size="sm"
+              variant="warning"
+              title={agent.activeTunnels[0].url}
+              data-testid={`agent-tunnel-${agent.id}`}
+            >
+              {t("environment.tunnelActive")}
+            </Tag>
+          )}
+
           <Tag size="sm" variant="neutral">
             {PAYMENT_NETWORKS[agent.network].label}
           </Tag>
@@ -117,7 +130,7 @@ export function AgentRow({
             {t("agent.row.edit")}
           </RowActionsMenu.RouteItem>
 
-          {agent.visibility === "PUBLIC" ? (
+          {sandbox ? null : agent.visibility === "PUBLIC" ? (
             <RowActionsMenu.Item
               icon={EyeOff}
               onSelect={() =>

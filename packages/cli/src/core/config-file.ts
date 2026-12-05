@@ -10,6 +10,7 @@ import {
 import { join, resolve } from "node:path";
 import { NETWORKS, resolveNetwork } from "@4mica/sdk/networks";
 import { configError, usageError } from "../errors.js";
+import { parseEnvironment } from "./environment.js";
 
 export const CONFIG_KEYS = [
   "network",
@@ -17,6 +18,7 @@ export const CONFIG_KEYS = [
   "facilitator-url",
   "asset",
   "key-file",
+  "environment",
 ] as const;
 
 export type ConfigKey = (typeof CONFIG_KEYS)[number];
@@ -152,6 +154,7 @@ export function normalizeSetting(key: ConfigKey, value: string): string {
     return network.name;
   }
   if (key === "asset") return trimmed;
+  if (key === "environment") return parseEnvironment(trimmed);
   if (key === "key-file") {
     // Absolute, so that it means the same file from any directory.
     const path = resolve(trimmed);

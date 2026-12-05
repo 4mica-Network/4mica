@@ -63,6 +63,8 @@ const { fetchPayments, setPaymentFilters } = await import("./payment");
 const { fetchUser } = await import("./user/actions");
 const { resetSession } = await import("./session");
 const { fetchDeveloper, createApiKey } = await import("./developer");
+const { switchEnvironment } = await import("./environment/actions");
+const { requestEnvironment } = await import("@api/environment");
 
 const apiKey = (id: string) => ({
   id,
@@ -121,6 +123,30 @@ describe("request races", () => {
 
     expect(stale.cancelled).toBe(true);
     expect(store.getState().payment.items).toEqual([]);
+  });
+
+  it("switching environment cancels the other environment's requests", async () => {
+    const stale = deferred<ReturnType<typeof page>>();
+    getPayments.mockReturnValueOnce(stale);
+    getMe.mockResolvedValue({ id: "user_1", username: "ada" });
+    store.dispatch(fetchUser());
+    await settle();
+    const user = store.getState().user;
+
+    store.dispatch(fetchPayments());
+    store.dispatch(switchEnvironment("sandbox"));
+    stale.resolve(page("production-payment"));
+    await settle();
+
+    expect(stale.cancelled).toBe(true);
+    expect(store.getState().payment.items).toEqual([]);
+    expect(store.getState().environment.environment).toBe("sandbox");
+    expect(requestEnvironment()).toBe("sandbox");
+    expect(store.getState().user).toBe(user);
+
+    store.dispatch(switchEnvironment("production"));
+    await settle();
+    expect(requestEnvironment()).toBe("production");
   });
 
   it("still serves a fetch dispatched straight after the reset", async () => {
