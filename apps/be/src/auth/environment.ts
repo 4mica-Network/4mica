@@ -9,10 +9,10 @@ declare module "fastify" {
   }
 }
 
-const BY_NAME: Readonly<Record<string, Environment>> = {
-  sandbox: "SANDBOX",
-  production: "PRODUCTION",
-};
+const BY_NAME: ReadonlyMap<string, Environment> = new Map([
+  ["sandbox", "SANDBOX"],
+  ["production", "PRODUCTION"],
+]);
 
 export const parseEnvironment = (
   raw: string | string[] | undefined,
@@ -24,7 +24,7 @@ export const parseEnvironment = (
     return null;
   }
   const value = raw.trim().toLowerCase();
-  return value === "" ? "PRODUCTION" : (BY_NAME[value] ?? null);
+  return value === "" ? "PRODUCTION" : (BY_NAME.get(value) ?? null);
 };
 
 export const requestedEnvironment = (request: FastifyRequest) =>

@@ -60,6 +60,17 @@ describe("parseEnvironment", () => {
     expect(parseEnvironment("staging")).toBeNull();
     expect(parseEnvironment(["sandbox", "production"])).toBeNull();
   });
+
+  it.each([
+    "constructor",
+    "__proto__",
+    "toString",
+    "hasOwnProperty",
+    "valueOf",
+    "prototype",
+  ])("refuses the inherited property name %s", (name) => {
+    expect(parseEnvironment(name)).toBeNull();
+  });
 });
 
 describe("request environment", () => {
@@ -94,6 +105,20 @@ describe("request environment", () => {
       method: "GET",
       url: "/probe",
       headers: { "x-environment": "staging" },
+    });
+    expect(res.statusCode).toBe(400);
+    expect(res.json().error).toBe("invalid_environment");
+  });
+
+  it.each([
+    "constructor",
+    "__proto__",
+    "toString",
+  ])("answers 400 to the inherited property name %s", async (name) => {
+    const res = await app.inject({
+      method: "GET",
+      url: "/probe",
+      headers: { "x-environment": name },
     });
     expect(res.statusCode).toBe(400);
     expect(res.json().error).toBe("invalid_environment");
