@@ -26,6 +26,7 @@ export const PAYMENT_SELECT = {
   couponCode: true,
   creditApplied: true,
   redeemedAt: true,
+  guaranteeVerifiedAt: true,
   listing: { select: { slug: true, name: true } },
   agent: { select: { slug: true, name: true } },
 } satisfies Prisma.PaymentSelect;
@@ -42,6 +43,7 @@ export type PaymentRow = Omit<
   | "couponCode"
   | "creditApplied"
   | "redeemedAt"
+  | "guaranteeVerifiedAt"
 > & {
   amount: string;
   settledAt: string | null;
@@ -51,6 +53,7 @@ export type PaymentRow = Omit<
   agentName: string | null;
   direction: "sent" | "received";
   onCore: boolean;
+  guaranteeVerified: boolean;
 };
 
 const toRow = (row: RawPayment, myAddresses: Set<string>): PaymentRow => {
@@ -63,6 +66,7 @@ const toRow = (row: RawPayment, myAddresses: Set<string>): PaymentRow => {
     couponCode: _couponCode,
     creditApplied: _creditApplied,
     redeemedAt: _redeemedAt,
+    guaranteeVerifiedAt,
     ...rest
   } = row;
 
@@ -76,6 +80,7 @@ const toRow = (row: RawPayment, myAddresses: Set<string>): PaymentRow => {
     agentName: agent?.name ?? null,
     direction: myAddresses.has(row.payerAddress) ? "sent" : "received",
     onCore: guaranteeSignature !== null,
+    guaranteeVerified: guaranteeVerifiedAt !== null,
   };
 };
 
@@ -357,6 +362,7 @@ const canMove = (from: PaymentStatus, to: PaymentStatus): boolean =>
 const EXISTING_SELECT = {
   id: true,
   environment: true,
+  guaranteeVerifiedAt: true,
   status: true,
   settledAt: true,
   payerAddress: true,
@@ -472,6 +478,7 @@ export const reportPayment = async (
               data.status === "SETTLED"
                 ? (reportedSettledAt ?? new Date())
                 : null,
+            guaranteeVerifiedAt: verified ? new Date() : null,
           },
           select: PAYMENT_SELECT,
         });
@@ -527,6 +534,9 @@ export const reportPayment = async (
       !sameAmount(amountText(existing.amount), data.amount, null)
     ) {
       update.amount = data.amount;
+    }
+    if (verified && existing.guaranteeVerifiedAt === null) {
+      update.guaranteeVerifiedAt = new Date();
     }
 
     if (!final && data.status !== existing.status) {

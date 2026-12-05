@@ -253,6 +253,12 @@ export const reportPaymentHandler: RouteHandler = async (request, reply) => {
       data.amount = check.amount;
       decimals = check.decimals ?? decimals;
       verified = true;
+    } else {
+      appLogger.warn("Payment report accepted without core verification", {
+        ownerId,
+        environment: scope.environment,
+        reqId: data.reqId,
+      });
     }
   }
 

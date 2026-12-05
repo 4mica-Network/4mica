@@ -449,6 +449,8 @@ model Payment {
   couponCode    String?   @map("coupon_code") @db.VarChar(64)
   creditApplied Decimal?  @map("credit_applied") @db.Decimal(38, 18)
   redeemedAt    DateTime? @map("redeemed_at")
+  /// Set when 4mica core verified the guarantee; null means the report was accepted unverified.
+  guaranteeVerifiedAt DateTime? @map("guarantee_verified_at")
 
   settledAt DateTime? @map("settled_at")
   createdAt DateTime  @default(now()) @map("created_at")

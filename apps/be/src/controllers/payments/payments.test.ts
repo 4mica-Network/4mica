@@ -862,6 +862,23 @@ describe("payment routes", () => {
       await instance.close();
     });
 
+    it("marks a report accepted without a core as unverified", async () => {
+      const instance = await app();
+
+      const res = await instance.inject({
+        method: "POST",
+        url: "/v1/payments",
+        headers: KEY_AUTH,
+        payload: validReport(),
+      });
+
+      expect(res.statusCode).toBe(201);
+      expect(
+        payment.create.mock.calls[0][0].data.guaranteeVerifiedAt,
+      ).toBeNull();
+      await instance.close();
+    });
+
     it("records the coupon and credit the paywall applied", async () => {
       const instance = await app();
 
@@ -1418,6 +1435,9 @@ describe("payment routes", () => {
         ),
       );
       expect(payment.create.mock.calls[0][0].data).toMatchObject(receipt);
+      expect(
+        payment.create.mock.calls[0][0].data.guaranteeVerifiedAt,
+      ).toBeInstanceOf(Date);
     });
 
     it("accepts the receipt in core's unprefixed hex and stores it prefixed", async () => {
