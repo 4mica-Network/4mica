@@ -1,6 +1,7 @@
 import { prisma } from "@4mica/db";
 import { clearUserCache } from "@auth/user-store";
 import { tunnelRoutes } from "@routes/tunnels";
+import { TunnelProviderError } from "@services/tunnels/provider";
 import { hashSecret } from "@utils/secrets";
 import type { FastifyInstance } from "fastify";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -51,7 +52,7 @@ vi.mock("@clerk/backend", () => ({
 }));
 
 vi.mock("@4mica/db", () => {
-  const LIVE = ["PENDING", "ACTIVE", "CLOSING"];
+  const LIVE = ["PENDING", "ACTIVE"];
 
   const relations: Record<string, () => Row[]> = {
     cliSession: () => db.cliSessions,
@@ -259,6 +260,7 @@ vi.mock("@4mica/db", () => {
         cleanupClaim: null,
         cleanupAbandonedAt: null,
         provisionedAt: null,
+        provisionSettledAt: null,
         lastError: null,
         agentId: null,
         listingId: null,
@@ -316,7 +318,7 @@ const fakeProvider = () => ({
   })),
   findDomain: vi.fn(async () => null),
   findCredentials: vi.fn(async () => []),
-  stopSessions: vi.fn(async () => ({ stillConnected: 0 })),
+  stopSessions: vi.fn(async () => ({ requested: 0, refused: 0, remaining: 0 })),
   revokeCredential: vi.fn(async () => {}),
   releaseDomain: vi.fn(async () => {}),
 });
@@ -672,7 +674,7 @@ describe("closing", () => {
     expect((await open()).statusCode).toBe(201);
   });
 
-  it("retries a cleanup the provider failed", async () => {
+  it("retries a cleanup the provider failed, without holding the endpoint field or touching the next tunnel", async () => {
     const opened = await openAndActivate();
     provider.current?.revokeCredential.mockRejectedValueOnce(
       new Error("ngrok 500"),
@@ -683,12 +685,21 @@ describe("closing", () => {
     const row = tunnelRow(opened.id);
     expect(row).toMatchObject({ status: "CLOSING", cleanupAttempts: 1 });
     expect(agentRow(SANDBOX_AGENT).endpointUrl).toBe(LOCAL);
-    expect((await open()).statusCode).toBe(409);
 
-    await sweepTunnels(new Date(Date.now() + 60_000));
+    const next = (await open()).json() as {
+      id: string;
+      probeToken: string;
+      url: string;
+    };
+    expect((await activate(next.id, next.probeToken)).statusCode).toBe(200);
+    expect(agentRow(SANDBOX_AGENT).endpointUrl).toBe(next.url);
+
+    await cleanupTunnel(opened.id, new Date(Date.now() + 60_000));
 
     expect(tunnelRow(opened.id).status).toBe("CLOSED");
     expect(provider.current?.revokeCredential).toHaveBeenCalledTimes(2);
+    expect(agentRow(SANDBOX_AGENT).endpointUrl).toBe(next.url);
+    expect(tunnelRow(next.id).status).toBe("ACTIVE");
   });
 
   it("lets only one worker clean a tunnel up", async () => {
@@ -862,6 +873,8 @@ const plantedRow = (id: string): Row => ({
   cleanupClaim: null,
   cleanupAbandonedAt: null,
   provisionedAt: null,
+  provisionSettledAt: null,
+  createdAt: new Date(),
   lastError: null,
 });
 
@@ -1002,7 +1015,11 @@ describe("provider resources", () => {
 
   it("never calls a session that ngrok would not stop cleaned up", async () => {
     const opened = await openAndActivate();
-    provider.current?.stopSessions.mockResolvedValue({ stillConnected: 1 });
+    provider.current?.stopSessions.mockResolvedValue({
+      requested: 1,
+      refused: 1,
+      remaining: 1,
+    });
 
     await call("DELETE", `/v1/tunnels/${opened.id}`);
 
@@ -1015,7 +1032,11 @@ describe("provider resources", () => {
       lastError: expect.stringContaining("ERR_NGROK_805"),
     });
 
-    provider.current?.stopSessions.mockResolvedValue({ stillConnected: 0 });
+    provider.current?.stopSessions.mockResolvedValue({
+      requested: 0,
+      refused: 0,
+      remaining: 0,
+    });
     await sweepTunnels(new Date(Date.now() + 120_000));
     expect(tunnelRow(opened.id)).toMatchObject({
       status: "CLOSED",
@@ -1102,5 +1123,163 @@ describe("provider resources", () => {
       lastError: afterFresh.lastError,
       providerCredentialId: afterFresh.providerCredentialId,
     });
+  });
+});
+
+describe("second-round provider guarantees", () => {
+  const MINUTE = 60_000;
+
+  it("keeps looking for a domain whose reservation timed out until it settles", async () => {
+    provider.current?.reserveDomain.mockRejectedValueOnce(
+      new DOMException(
+        "The operation was aborted due to timeout",
+        "TimeoutError",
+      ),
+    );
+
+    expect((await open()).statusCode).toBe(502);
+    const row = db.tunnels[0];
+    expect(provider.current?.findDomain).toHaveBeenCalledTimes(1);
+    expect(row).toMatchObject({
+      status: "FAILED",
+      provisionSettledAt: null,
+      providerDomainId: null,
+    });
+    expect(row.nextCleanupAt).toBeInstanceOf(Date);
+
+    provider.current?.findDomain.mockResolvedValue("rd_appeared_later");
+    await sweepTunnels(new Date(Date.now() + 2 * MINUTE));
+    expect(provider.current?.releaseDomain).toHaveBeenCalledWith(
+      "rd_appeared_later",
+    );
+    expect(row.providerDomainId).toBeNull();
+
+    provider.current?.findDomain.mockResolvedValue(null);
+    await sweepTunnels(new Date(Date.now() + 20 * MINUTE));
+    expect(row.provisionSettledAt).toBeInstanceOf(Date);
+    expect(row.nextCleanupAt).toBeNull();
+    const lookups = provider.current?.findDomain.mock.calls.length;
+    await sweepTunnels(new Date(Date.now() + 60 * MINUTE));
+    expect(provider.current?.findDomain.mock.calls.length).toBe(lookups);
+  });
+
+  it("does not go looking after a definitive provider refusal", async () => {
+    provider.current?.reserveDomain.mockRejectedValueOnce(
+      new TunnelProviderError(
+        "ngrok answered 400 ERR_NGROK_401",
+        400,
+        "ERR_NGROK_401",
+      ),
+    );
+
+    expect((await open()).statusCode).toBe(502);
+
+    expect(provider.current?.findDomain).not.toHaveBeenCalled();
+    expect(provider.current?.findCredentials).not.toHaveBeenCalled();
+    expect(db.tunnels[0]).toMatchObject({
+      status: "FAILED",
+      nextCleanupAt: null,
+    });
+    expect(db.tunnels[0].provisionSettledAt).toBeInstanceOf(Date);
+  });
+
+  it("saves a discovered credential before revoking it, so a restart can still stop its session", async () => {
+    db.tunnels.push({
+      ...plantedRow("recovered"),
+      leaseExpiresAt: new Date(Date.now() - 1_000),
+    });
+    provider.current?.findCredentials.mockResolvedValueOnce(["cr_found"]);
+    provider.current?.stopSessions.mockRejectedValueOnce(
+      new Error("ngrok 503"),
+    );
+
+    await sweepTunnels();
+
+    expect(provider.current?.revokeCredential).toHaveBeenCalledWith("cr_found");
+    expect(tunnelRow("recovered")).toMatchObject({
+      status: "CLOSING",
+      providerCredentialId: "cr_found",
+      cleanupAttempts: 1,
+    });
+
+    provider.current?.findCredentials.mockResolvedValue([]);
+    await sweepTunnels(new Date(Date.now() + 2 * MINUTE));
+
+    expect(provider.current?.stopSessions).toHaveBeenLastCalledWith("cr_found");
+    expect(tunnelRow("recovered").providerCredentialId).toBeNull();
+  });
+
+  it("recovers each of several discovered credentials in turn", async () => {
+    db.tunnels.push({
+      ...plantedRow("twins"),
+      leaseExpiresAt: new Date(Date.now() - 1_000),
+    });
+    provider.current?.findCredentials
+      .mockResolvedValueOnce(["cr_a", "cr_b"])
+      .mockResolvedValueOnce(["cr_b"])
+      .mockResolvedValue([]);
+
+    await sweepTunnels();
+    await sweepTunnels(new Date(Date.now() + 1_000));
+
+    const revoked = provider.current?.revokeCredential.mock.calls.map(
+      ([id]) => id,
+    );
+    expect(revoked).toEqual(["cr_a", "cr_b"]);
+    expect(tunnelRow("twins").providerCredentialId).toBeNull();
+  });
+
+  it("keeps a session that accepted the stop but is still listed as not ended", async () => {
+    const opened = await openAndActivate();
+    provider.current?.stopSessions.mockResolvedValue({
+      requested: 1,
+      refused: 0,
+      remaining: 1,
+    });
+
+    await call("DELETE", `/v1/tunnels/${opened.id}`);
+
+    const row = tunnelRow(opened.id);
+    expect(row).toMatchObject({
+      status: "CLOSING",
+      providerCredentialId: `cr_${row.domain}`,
+      lastError: "1 ngrok session(s) still connected after stop was requested",
+    });
+    expect(agentRow(SANDBOX_AGENT).endpointUrl).toBe(LOCAL);
+  });
+
+  it("restores every expired endpoint even while one provider cleanup hangs", async () => {
+    db.agents.push({
+      id: "agent-second",
+      ownerId: OWNER,
+      environment: "SANDBOX",
+      slug: "second",
+      endpointUrl: "http://localhost:4000",
+      x402Endpoint: null,
+      deletedAt: null,
+    });
+    const first = await openAndActivate();
+    const second = (await open({ agent: "second" })).json() as {
+      id: string;
+      probeToken: string;
+    };
+    expect((await activate(second.id, second.probeToken)).statusCode).toBe(200);
+    const firstCredential = `cr_${tunnelRow(first.id).domain}`;
+    provider.current?.revokeCredential.mockImplementation(
+      async (id: string) => {
+        if (id === firstCredential) await new Promise(() => {});
+      },
+    );
+
+    void sweepTunnels(new Date(Date.now() + 2 * MINUTE));
+
+    await vi.waitFor(() => {
+      expect(agentRow(SANDBOX_AGENT).endpointUrl).toBe(LOCAL);
+      expect(agentRow("agent-second").endpointUrl).toBe(
+        "http://localhost:4000",
+      );
+      expect(tunnelRow(second.id).status).toBe("EXPIRED");
+    });
+    expect(tunnelRow(first.id).status).toBe("CLOSING");
   });
 });

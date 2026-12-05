@@ -18,10 +18,14 @@ import { initApp } from "@/server";
 import { cleanupTunnel, closeTunnel, sweepTunnels } from "./lifecycle";
 import {
   activateTunnel,
+  beginClose,
   claimCleanup,
+  dueToClose,
+  extendLease,
   findTunnel,
   finishCleanup,
   recordProviderIds,
+  requeueAbandonedCleanups,
   reserveTunnel,
   retryCleanupLater,
 } from "./repository";
@@ -32,7 +36,11 @@ const { provider, probe } = vi.hoisted(() => ({
     createCredential: vi.fn(),
     findDomain: vi.fn(async (): Promise<string | null> => null),
     findCredentials: vi.fn(async (): Promise<string[]> => []),
-    stopSessions: vi.fn(async () => ({ stillConnected: 0 })),
+    stopSessions: vi.fn(async () => ({
+      requested: 0,
+      refused: 0,
+      remaining: 0,
+    })),
     revokeCredential: vi.fn(async () => {}),
     releaseDomain: vi.fn(async () => {}),
   },
@@ -376,9 +384,12 @@ describe("cleanup claims on a real database", () => {
     expect(await retryCleanupLater(row.id, "stale", 5, later, "late")).toBe(
       false,
     );
-    expect(await finishCleanup(row.id, "stale", "FAILED", later)).toBe(
-      "lost_claim",
-    );
+    expect(
+      await finishCleanup(row.id, "stale", "FAILED", later, {
+        recheckAt: null,
+        settled: false,
+      }),
+    ).toBe("lost_claim");
     const final = await findTunnel(row.id);
     expect(final).toMatchObject({ status: "CLOSED", cleanupAttempts: 0 });
   });
@@ -402,10 +413,19 @@ describe("provisioning and closing on a real database", () => {
     await sweepTunnels(new Date(Date.now() + 1_000));
 
     expect(provider.releaseDomain).toHaveBeenCalledWith("rd_late");
-    expect(await findTunnel(row.id)).toMatchObject({
+    const released = await findTunnel(row.id);
+    expect(released).toMatchObject({
       status: "CLOSED",
       providerDomainId: null,
+      provisionSettledAt: null,
+    });
+    expect(released?.nextCleanupAt).toBeInstanceOf(Date);
+
+    await sweepTunnels(new Date(row.createdAt.getTime() + 16 * 60_000));
+    expect(await findTunnel(row.id)).toMatchObject({
+      status: "CLOSED",
       nextCleanupAt: null,
+      provisionSettledAt: expect.any(Date),
     });
   });
 
@@ -425,5 +445,189 @@ describe("provisioning and closing on a real database", () => {
     expect(provider.revokeCredential).toHaveBeenCalledWith("cr_orphan");
     expect(provider.releaseDomain).toHaveBeenCalledWith("rd_orphan");
     expect((await findTunnel(row.id))?.status).toBe("EXPIRED");
+  });
+});
+
+describe("quota for outstanding provider resources on a real database", () => {
+  const reserve = (
+    owner: Awaited<ReturnType<typeof makeOwner>>,
+    agentId: string,
+  ) => {
+    const label = randomUUID().slice(0, 12);
+    return reserveTunnel(
+      {
+        ownerId: owner.user.id,
+        cliSessionId: owner.session.id,
+        environment: "SANDBOX",
+        agentId,
+        field: "ENDPOINT",
+        domain: `${label}.ngrok.app`,
+        tunnelUrl: `https://${label}.ngrok.app`,
+        probeTokenHash: hashSecret("p".repeat(43)),
+        leaseExpiresAt: new Date(Date.now() + 60_000),
+        expiresAt: new Date(Date.now() + 600_000),
+      },
+      2,
+    );
+  };
+
+  it("counts abandoned tunnels that still owe ngrok, frees them once reconciled, and never counts cleaned ones", async () => {
+    const owner = await makeOwner(4);
+    const agents = await prisma.agent.findMany({
+      where: { ownerId: owner.user.id },
+      orderBy: { slug: "asc" },
+    });
+    const owing = await reserve(owner, agents[0].id);
+    const cleaned = await reserve(owner, agents[1].id);
+    await prisma.tunnel.update({
+      where: { id: owing?.id },
+      data: {
+        status: "FAILED",
+        providerCredentialId: "cr_owed",
+        cleanupAbandonedAt: new Date(),
+        provisionedAt: new Date(),
+      },
+    });
+    await prisma.tunnel.update({
+      where: { id: cleaned?.id },
+      data: { status: "FAILED", provisionedAt: new Date() },
+    });
+
+    expect(await reserve(owner, agents[2].id)).not.toBeNull();
+    expect(await reserve(owner, agents[3].id)).toBeNull();
+
+    await requeueAbandonedCleanups(new Date(), [owing?.id as string]);
+    expect(await cleanupTunnel(owing?.id as string)).toBe(true);
+    expect(provider.revokeCredential).toHaveBeenCalledWith("cr_owed");
+    expect(await reserve(owner, agents[3].id)).not.toBeNull();
+  });
+
+  it("holds the outstanding-resource quota under concurrent requests", async () => {
+    const owner = await makeOwner(8);
+    const agents = await prisma.agent.findMany({
+      where: { ownerId: owner.user.id },
+    });
+    const abandoned = await reserve(owner, agents[0].id);
+    await prisma.tunnel.update({
+      where: { id: abandoned?.id },
+      data: {
+        status: "FAILED",
+        providerDomainId: "rd_owed",
+        cleanupAbandonedAt: new Date(),
+      },
+    });
+
+    const results = await Promise.all(
+      agents.slice(1).map((agent) => reserve(owner, agent.id)),
+    );
+
+    expect(results.filter(Boolean)).toHaveLength(1);
+  });
+});
+
+describe("expiry decided on current state on a real database", () => {
+  const active = async () => {
+    const owner = await makeOwner(1);
+    const { row } = await pendingRow(owner, "agent-0");
+    const activated = await activateTunnel(
+      row,
+      new Date(),
+      new Date(Date.now() + 60_000),
+    );
+    expect(activated.ok).toBe(true);
+    return { owner, row };
+  };
+
+  it("does not expire a lease renewed after the sweep picked the tunnel", async () => {
+    const { owner, row } = await active();
+    const skewed = new Date(Date.now() + 61_000);
+    expect((await dueToClose(skewed, 1_000)).map((due) => due.id)).toContain(
+      row.id,
+    );
+
+    expect(
+      await extendLease(
+        row.id,
+        owner.user.id,
+        owner.session.id,
+        new Date(),
+        new Date(Date.now() + 120_000),
+      ),
+    ).toBe(true);
+
+    expect(await beginClose(row.id, "if_due", new Date())).toBe("still_live");
+    expect((await findTunnel(row.id))?.status).toBe("ACTIVE");
+  });
+
+  it("still enforces the absolute expiry however recently the lease was renewed", async () => {
+    const { row } = await active();
+    await prisma.tunnel.update({
+      where: { id: row.id },
+      data: {
+        leaseExpiresAt: new Date(Date.now() + 60_000),
+        expiresAt: new Date(Date.now() - 1),
+      },
+    });
+
+    expect(await beginClose(row.id, "if_due", new Date())).toBe("closing");
+    expect((await findTunnel(row.id))?.closeReason).toBe("expired");
+  });
+
+  it("closes on an explicit request whatever the lease says", async () => {
+    const { row } = await active();
+
+    expect(await beginClose(row.id, "closed", new Date())).toBe("closing");
+  });
+
+  it("reaches one consistent state when a heartbeat and an expiry race", async () => {
+    for (let round = 0; round < 10; round += 1) {
+      const { owner, row } = await active();
+      await prisma.tunnel.update({
+        where: { id: row.id },
+        data: { leaseExpiresAt: new Date(Date.now() + 200) },
+      });
+      await new Promise((resolve) =>
+        setTimeout(resolve, 150 + (round % 3) * 30),
+      );
+
+      const [renewed, closed] = await Promise.all([
+        extendLease(
+          row.id,
+          owner.user.id,
+          owner.session.id,
+          new Date(),
+          new Date(Date.now() + 60_000),
+        ),
+        beginClose(row.id, "if_due", new Date()),
+      ]);
+
+      const final = await findTunnel(row.id);
+      if (closed === "closing") {
+        expect(renewed).toBe(false);
+        expect(final?.status).not.toBe("ACTIVE");
+      } else {
+        expect(closed).toBe("still_live");
+        expect(final?.status).toBe("ACTIVE");
+        expect(final?.leaseExpiresAt.getTime()).toBeGreaterThan(Date.now());
+      }
+    }
+  });
+});
+
+describe("one live tunnel per target on a real database", () => {
+  it("frees the target once the old tunnel is restored, and still refuses two live ones", async () => {
+    const owner = await makeOwner(1);
+    const first = await pendingRow(owner, "agent-0");
+    await expect(pendingRow(owner, "agent-0")).rejects.toMatchObject({
+      code: "P2002",
+    });
+
+    await prisma.tunnel.update({
+      where: { id: first.row.id },
+      data: { status: "CLOSING", providerCredentialId: "cr_still_owed" },
+    });
+
+    const second = await pendingRow(owner, "agent-0");
+    expect(second.row.status).toBe("PENDING");
   });
 });

@@ -4,6 +4,8 @@ const API = "https://api.ngrok.com";
 const TIMEOUT_MS = 10_000;
 const MAX_PAGES = 20;
 const PAGE_SIZE = 100;
+const STOP_CHECKS = 5;
+const STOP_CHECK_MS = 1_000;
 const NOT_REMOTELY_STOPPABLE = "ERR_NGROK_805";
 
 interface NgrokDomain {
@@ -48,9 +50,13 @@ type Page<K extends string, T> = { [key in K]?: T[] } & {
   next_page_uri?: string | null;
 };
 
+const pause = (ms: number) =>
+  new Promise<void>((resolve) => setTimeout(resolve, ms));
+
 export const ngrokProvider = (
   apiKey: string,
   send: typeof fetch = fetch,
+  wait: (ms: number) => Promise<void> = pause,
 ): TunnelProvider => {
   const call = async <T>(
     method: string,
@@ -147,15 +153,18 @@ export const ngrokProvider = (
     },
 
     async stopSessions(credentialId) {
-      const sessions = await everything<"tunnel_sessions", NgrokSession>(
-        "/tunnel_sessions",
-        "tunnel_sessions",
-      );
-      let stillConnected = 0;
+      const connected = async () =>
+        (
+          await everything<"tunnel_sessions", NgrokSession>(
+            "/tunnel_sessions",
+            "tunnel_sessions",
+          )
+        ).filter((session) => session.credential?.id === credentialId);
+
+      let sessions = await connected();
+      const requested = sessions.length;
+      let refused = 0;
       for (const session of sessions) {
-        if (session.credential?.id !== credentialId) {
-          continue;
-        }
         try {
           await call(
             "POST",
@@ -169,10 +178,18 @@ export const ngrokProvider = (
           ) {
             throw error;
           }
-          stillConnected += 1;
+          refused += 1;
         }
       }
-      return { stillConnected };
+      for (
+        let check = 0;
+        sessions.length > 0 && check < STOP_CHECKS;
+        check += 1
+      ) {
+        await wait(STOP_CHECK_MS);
+        sessions = await connected();
+      }
+      return { requested, refused, remaining: sessions.length };
     },
 
     async revokeCredential(credentialId) {

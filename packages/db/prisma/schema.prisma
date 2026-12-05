@@ -1128,6 +1128,7 @@ model Tunnel {
   cleanupClaim         String?      @map("cleanup_claim") @db.VarChar(64)
   cleanupAbandonedAt   DateTime?    @map("cleanup_abandoned_at")
   provisionedAt        DateTime?    @map("provisioned_at")
+  provisionSettledAt   DateTime?    @map("provision_settled_at")
   lastError            String?      @map("last_error") @db.VarChar(500)
   createdAt            DateTime     @default(now()) @map("created_at")
   updatedAt            DateTime     @updatedAt @map("updated_at")

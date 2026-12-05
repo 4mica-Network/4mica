@@ -1,40 +1,54 @@
 import { config } from "@config/index";
-import { sweepTunnels } from "@controllers/tunnels/lifecycle";
+import {
+  cleanupDueTunnels,
+  expireTunnels,
+} from "@controllers/tunnels/lifecycle";
 import { createScopedLogger } from "@logger/index";
 
 const logger = createScopedLogger("tunnels");
 
-let timer: NodeJS.Timeout | undefined;
-let running: Promise<void> | undefined;
+interface Loop {
+  timer?: NodeJS.Timeout;
+  running?: Promise<unknown>;
+}
 
-const tick = () => {
-  if (running) {
+const loops: Record<"expire" | "cleanup", Loop> = { expire: {}, cleanup: {} };
+
+const tick = (name: keyof typeof loops, work: () => Promise<unknown>) => {
+  const loop = loops[name];
+  if (loop.running) {
     return;
   }
-  running = sweepTunnels()
+  loop.running = work()
     .catch((error) => {
-      logger.error("Tunnel sweep failed", {
+      logger.error(`Tunnel ${name} sweep failed`, {
         error: error instanceof Error ? error.message : String(error),
       });
     })
     .finally(() => {
-      running = undefined;
+      loop.running = undefined;
     });
 };
 
-export const startTunnelSweeper = (): void => {
-  if (timer) {
+const start = (name: keyof typeof loops, work: () => Promise<unknown>) => {
+  const loop = loops[name];
+  if (loop.timer) {
     return;
   }
-  tick();
-  timer = setInterval(tick, config.tunnels.sweepMs);
-  timer.unref();
+  tick(name, work);
+  loop.timer = setInterval(() => tick(name, work), config.tunnels.sweepMs);
+  loop.timer.unref();
+};
+
+export const startTunnelSweeper = (): void => {
+  start("expire", () => expireTunnels());
+  start("cleanup", () => cleanupDueTunnels());
 };
 
 export const stopTunnelSweeper = async (): Promise<void> => {
-  if (timer) {
-    clearInterval(timer);
-    timer = undefined;
+  for (const loop of Object.values(loops)) {
+    clearInterval(loop.timer);
+    loop.timer = undefined;
   }
-  await running;
+  await Promise.all(Object.values(loops).map((loop) => loop.running));
 };

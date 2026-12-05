@@ -4,6 +4,8 @@ import { createScopedLogger } from "@logger/index";
 import { getTunnelProvider } from "@services/tunnels/index";
 import {
   abandonCleanup,
+  adoptProviderId,
+  type BeginClose,
   beginClose,
   type CloseReason,
   claimCleanup,
@@ -21,6 +23,7 @@ const logger = createScopedLogger("tunnels");
 export const MAX_CLEANUP_ATTEMPTS = 12;
 const CLAIM_MS = 60_000;
 const SWEEP_BATCH = 100;
+const CLEANUP_CONCURRENCY = 4;
 
 const backoffMs = (attempts: number): number =>
   Math.min(30_000 * 2 ** (attempts - 1), 60 * 60_000);
@@ -37,56 +40,92 @@ const describe = (error: unknown): string =>
 
 export const providerDescription = (id: string): string => `4mica tunnel ${id}`;
 
-const releaseProvider = async (
-  row: NonNullable<Awaited<ReturnType<typeof findTunnel>>>,
+export const PROVISION_SETTLE_MS = 15 * 60_000;
+const RECHECK_MS = 60_000;
+
+class LostClaim extends Error {}
+
+type TunnelRecord = NonNullable<Awaited<ReturnType<typeof findTunnel>>>;
+
+const adopt = async (
+  row: TunnelRecord,
   claim: string,
-): Promise<void> => {
-  const provider = getTunnelProvider();
-  const unrecorded = row.provisionedAt === null;
-  const owesProvider =
-    row.providerCredentialId || row.providerDomainId || unrecorded;
-  if (!owesProvider) {
-    return;
+  ids: Parameters<typeof adoptProviderId>[2],
+) => {
+  if (!(await adoptProviderId(row.id, claim, ids))) {
+    throw new LostClaim();
   }
+};
+
+const releaseProvider = async (
+  row: TunnelRecord,
+  claim: string,
+  now: Date,
+): Promise<{ recheckAt: Date | null; settled: boolean }> => {
+  const uncertain =
+    row.provisionedAt === null && row.provisionSettledAt === null;
+  if (!row.providerCredentialId && !row.providerDomainId && !uncertain) {
+    return { recheckAt: null, settled: false };
+  }
+  const provider = getTunnelProvider();
   if (!provider) {
     throw new Error("NGROK_API_KEY is unset; provider resources remain");
   }
 
-  const credentialIds = new Set(
-    row.providerCredentialId ? [row.providerCredentialId] : [],
-  );
+  let credentialId = row.providerCredentialId;
   let domainId = row.providerDomainId;
-  if (unrecorded) {
-    for (const found of await provider.findCredentials(
-      providerDescription(row.id),
-    )) {
-      credentialIds.add(found);
+  let moreFound = false;
+  if (uncertain && !credentialId) {
+    const found = await provider.findCredentials(providerDescription(row.id));
+    if (found.length > 0) {
+      await adopt(row, claim, { providerCredentialId: found[0] });
+      credentialId = found[0];
+      moreFound = found.length > 1;
     }
-    domainId ??= await provider.findDomain(row.domain);
+  }
+  if (uncertain && !domainId) {
+    const found = await provider.findDomain(row.domain);
+    if (found) {
+      await adopt(row, claim, { providerDomainId: found });
+      domainId = found;
+    }
   }
 
-  let stillConnected = 0;
-  for (const credentialId of credentialIds) {
+  let stillConnected: string | null = null;
+  if (credentialId) {
     await provider.revokeCredential(credentialId);
-    stillConnected += (await provider.stopSessions(credentialId))
-      .stillConnected;
+    const stop = await provider.stopSessions(credentialId);
+    if (stop.remaining > 0) {
+      stillConnected = `${stop.remaining} ngrok session(s) still connected after stop was requested${stop.refused > 0 ? `; ${stop.refused} refused it (ERR_NGROK_805)` : ""}`;
+    }
   }
   if (domainId) {
     await provider.releaseDomain(domainId);
-    if (row.providerDomainId) {
-      await forgetProviderId(row.id, claim, { providerDomainId: domainId });
-    }
+    await forgetProviderId(row.id, claim, { providerDomainId: domainId });
   }
-  if (stillConnected > 0) {
-    throw new Error(
-      `${stillConnected} ngrok session(s) still connected after the credential was revoked; ngrok refused to stop them (ERR_NGROK_805)`,
-    );
+  if (stillConnected) {
+    throw new Error(stillConnected);
   }
-  if (row.providerCredentialId) {
+  if (credentialId) {
     await forgetProviderId(row.id, claim, {
-      providerCredentialId: row.providerCredentialId,
+      providerCredentialId: credentialId,
     });
   }
+
+  if (!uncertain) {
+    return { recheckAt: null, settled: false };
+  }
+  const settlesAt = row.createdAt.getTime() + PROVISION_SETTLE_MS;
+  if (moreFound) {
+    return { recheckAt: now, settled: false };
+  }
+  if (now.getTime() < settlesAt) {
+    return {
+      recheckAt: new Date(Math.min(now.getTime() + RECHECK_MS, settlesAt)),
+      settled: false,
+    };
+  }
+  return { recheckAt: null, settled: true };
 };
 
 export const cleanupTunnel = async (
@@ -105,12 +144,13 @@ export const cleanupTunnel = async (
   }
 
   try {
-    await releaseProvider(row, claim);
+    const released = await releaseProvider(row, claim, now);
     const outcome = await finishCleanup(
       id,
       claim,
       finalStatus(row.closeReason),
       now,
+      released,
     );
     if (outcome === "finished") {
       logger.info("Tunnel closed", { tunnelId: id, reason: row.closeReason });
@@ -123,6 +163,9 @@ export const cleanupTunnel = async (
     }
     return false;
   } catch (error) {
+    if (error instanceof LostClaim) {
+      return false;
+    }
     const attempts = row.cleanupAttempts + 1;
     if (attempts >= MAX_CLEANUP_ATTEMPTS) {
       if (await abandonCleanup(id, claim, attempts, describe(error), now)) {
@@ -163,7 +206,7 @@ export const closeTunnel = async (
   id: string,
   reason: CloseReason,
   now = new Date(),
-): Promise<"closing" | "already" | "missing"> => {
+): Promise<BeginClose> => {
   const begun = await beginClose(id, reason, now);
   if (begun === "closing") {
     await cleanupTunnel(id, now).catch((error) =>
@@ -176,19 +219,44 @@ export const closeTunnel = async (
   return begun;
 };
 
+const quietly = <T>(
+  work: Promise<T>,
+  fallback: T,
+  message: string,
+  id?: string,
+) =>
+  work.catch((error) => {
+    logger.warn(message, { tunnelId: id, error: describe(error) });
+    return fallback;
+  });
+
 export const closeTunnelsWhere = async (
   where: Prisma.TunnelWhereInput,
   reason: CloseReason,
 ): Promise<number> => {
   const ids = await liveTunnelIds(where);
+  const closing: string[] = [];
   for (const id of ids) {
-    await closeTunnel(id, reason).catch((error) =>
-      logger.warn("Could not close tunnel; the sweeper will", {
-        tunnelId: id,
-        error: describe(error),
-      }),
+    const begun = await quietly(
+      beginClose(id, reason, new Date()),
+      "missing",
+      "Could not close tunnel; the sweeper will",
+      id,
     );
+    if (begun === "closing") {
+      closing.push(id);
+    }
   }
+  await Promise.all(
+    closing.map((id) =>
+      quietly(
+        cleanupTunnel(id),
+        false,
+        "Tunnel cleanup deferred to the sweeper",
+        id,
+      ),
+    ),
+  );
   return ids.length;
 };
 
@@ -203,24 +271,40 @@ export const closeTunnelsQuietly = (
   );
 };
 
-export const sweepTunnels = async (now = new Date()): Promise<void> => {
-  for (const row of await dueToClose(now, SWEEP_BATCH)) {
-    const targetGone = Boolean(row.agent?.deletedAt ?? row.listing?.deletedAt);
-    const sessionGone =
-      row.cliSessionId === null ||
-      row.cliSession?.revokedAt != null ||
-      (row.cliSession?.expiresAt ?? now) <= now;
-    await closeTunnel(
-      row.id,
-      targetGone
-        ? "target_deleted"
-        : sessionGone
-          ? "session_revoked"
-          : "expired",
-      now,
+export const expireTunnels = async (at?: Date): Promise<number> => {
+  let closed = 0;
+  for (const { id } of await dueToClose(at ?? new Date(), SWEEP_BATCH)) {
+    const begun = await quietly(
+      beginClose(id, "if_due", at ?? new Date()),
+      "missing",
+      "Could not expire tunnel; will retry",
+      id,
     );
+    if (begun === "closing") {
+      closed += 1;
+    }
   }
-  for (const row of await dueForCleanup(now, SWEEP_BATCH)) {
-    await cleanupTunnel(row.id, now);
-  }
+  return closed;
+};
+
+export const cleanupDueTunnels = async (at?: Date): Promise<void> => {
+  const queue = (await dueForCleanup(at ?? new Date(), SWEEP_BATCH)).map(
+    (row) => row.id,
+  );
+  const worker = async () => {
+    for (let id = queue.shift(); id; id = queue.shift()) {
+      await quietly(
+        cleanupTunnel(id, at ?? new Date()),
+        false,
+        "Tunnel cleanup failed; will retry",
+        id,
+      );
+    }
+  };
+  await Promise.all(Array.from({ length: CLEANUP_CONCURRENCY }, worker));
+};
+
+export const sweepTunnels = async (at?: Date): Promise<void> => {
+  await expireTunnels(at);
+  await cleanupDueTunnels(at);
 };

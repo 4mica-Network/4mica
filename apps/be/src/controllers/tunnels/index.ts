@@ -10,6 +10,7 @@ import {
   getTunnelProvider,
   type TunnelProvider,
 } from "@services/tunnels/index";
+import { isDefinitiveRejection } from "@services/tunnels/provider";
 import { isUniqueViolation } from "@utils/prisma-errors";
 import {
   generateTunnelLabel,
@@ -25,6 +26,7 @@ import {
   extendLease,
   findSandboxTarget,
   findSessionTunnel,
+  markProvisionSettled,
   recordProviderIds,
   reserveTunnel,
   type TunnelRow,
@@ -106,6 +108,7 @@ const provision = async (
     () => provider.releaseDomain(reserved.id),
   );
   if (afterDomain !== "PENDING") {
+    await markProvisionSettled(row.id, new Date());
     return "closed";
   }
 
@@ -197,6 +200,9 @@ export const createTunnelHandler: RouteHandler = async (request, reply) => {
       tunnelId: row.id,
       error: error instanceof Error ? error.message : String(error),
     });
+    if (isDefinitiveRejection(error)) {
+      await markProvisionSettled(row.id, new Date());
+    }
     await closeTunnel(row.id, "provision_failed");
     return reply.code(502).send({
       error: "tunnel_provision_failed",

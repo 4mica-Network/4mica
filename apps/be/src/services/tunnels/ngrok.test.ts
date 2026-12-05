@@ -105,37 +105,83 @@ describe("ngrokProvider", () => {
     expect(send).not.toHaveBeenCalled();
   });
 
-  it("stops only the sessions started with the tunnel's credential, on every page", async () => {
-    const { send, calls } = fakeFetch({
-      "GET /tunnel_sessions?limit=100": () =>
-        json(200, {
-          tunnel_sessions: [
-            { id: "ts_other", credential: { id: "cr_other" } },
-            { id: "ts_1", credential: { id: "cr_1" } },
-          ],
-          next_page_uri:
-            "https://api.ngrok.com/tunnel_sessions?limit=100&before_id=ts_1",
-        }),
-      "GET /tunnel_sessions?limit=100&before_id=ts_1": () =>
-        json(200, {
-          tunnel_sessions: [{ id: "ts_2", credential: { id: "cr_1" } }],
-          next_page_uri: null,
-        }),
-      "POST /tunnel_sessions/ts_1/stop": () => json(204),
-      "POST /tunnel_sessions/ts_2/stop": () => json(204),
-    });
+  const sessionApi = (
+    sessions: { id: string; credential: { id: string } }[],
+    stop: (id: string) => Response,
+  ) => {
+    const live = new Map(sessions.map((session) => [session.id, session]));
+    const pages = { stops: [] as string[], lists: 0 };
+    const send = vi.fn(
+      async (url: string | URL | Request, init?: RequestInit) => {
+        const { pathname, searchParams } = new URL(String(url));
+        if ((init?.method ?? "GET") === "GET") {
+          pages.lists += 1;
+          const all = [...live.values()];
+          const first = !searchParams.has("before_id");
+          return json(200, {
+            tunnel_sessions: first ? all.slice(0, 1) : all.slice(1),
+            next_page_uri:
+              first && all.length > 1
+                ? "https://api.ngrok.com/tunnel_sessions?limit=100&before_id=p1"
+                : null,
+          });
+        }
+        const id = pathname.split("/")[2];
+        pages.stops.push(id);
+        return stop(id);
+      },
+    );
+    return { send: send as unknown as typeof fetch, live, pages };
+  };
+  const noWait = async () => {};
 
-    expect(await ngrokProvider("key", send).stopSessions("cr_1")).toEqual({
-      stillConnected: 0,
-    });
+  it("stops only the sessions started with the tunnel's credential, on every page, and confirms they left", async () => {
+    const api = sessionApi(
+      [
+        { id: "ts_other", credential: { id: "cr_other" } },
+        { id: "ts_1", credential: { id: "cr_1" } },
+        { id: "ts_2", credential: { id: "cr_1" } },
+      ],
+      (id) => {
+        api.live.delete(id);
+        return json(204);
+      },
+    );
 
-    const stopped = calls
-      .filter((c) => c.url.endsWith("/stop"))
-      .map((c) => c.url);
-    expect(stopped).toEqual([
-      "/tunnel_sessions/ts_1/stop",
-      "/tunnel_sessions/ts_2/stop",
-    ]);
+    expect(
+      await ngrokProvider("key", api.send, noWait).stopSessions("cr_1"),
+    ).toEqual({ requested: 2, refused: 0, remaining: 0 });
+    expect(api.pages.stops).toEqual(["ts_1", "ts_2"]);
+  });
+
+  it("does not take an accepted stop as proof the session ended", async () => {
+    const api = sessionApi([{ id: "ts_1", credential: { id: "cr_1" } }], () =>
+      json(204),
+    );
+    const waits: number[] = [];
+
+    expect(
+      await ngrokProvider("key", api.send, async (ms) => {
+        waits.push(ms);
+      }).stopSessions("cr_1"),
+    ).toEqual({ requested: 1, refused: 0, remaining: 1 });
+    expect(waits).toHaveLength(5);
+    expect(api.pages.lists).toBe(6);
+  });
+
+  it("counts a session that leaves a moment after the stop as ended", async () => {
+    const api = sessionApi([{ id: "ts_1", credential: { id: "cr_1" } }], () =>
+      json(204),
+    );
+    let checks = 0;
+
+    expect(
+      await ngrokProvider("key", api.send, async () => {
+        checks += 1;
+        if (checks === 2) api.live.delete("ts_1");
+      }).stopSessions("cr_1"),
+    ).toEqual({ requested: 1, refused: 0, remaining: 0 });
+    expect(checks).toBe(2);
   });
 
   it("names ngrok's error code and reason", async () => {
@@ -158,22 +204,27 @@ describe("ngrokProvider", () => {
     });
   });
 
-  it("reports an agent that cannot be stopped remotely as still connected", async () => {
-    const { send } = fakeFetch({
-      "GET /tunnel_sessions?limit=100": () =>
-        json(200, {
-          tunnel_sessions: [{ id: "ts_1", credential: { id: "cr_1" } }],
-        }),
-      "POST /tunnel_sessions/ts_1/stop": () =>
-        json(400, {
-          error_code: "ERR_NGROK_805",
-          msg: "This ngrok agent does not support remote stopping",
-        }),
-    });
+  it("reports an agent that refuses a remote stop as still connected", async () => {
+    const api = sessionApi([{ id: "ts_1", credential: { id: "cr_1" } }], () =>
+      json(400, {
+        error_code: "ERR_NGROK_805",
+        msg: "This ngrok agent does not support remote stopping",
+      }),
+    );
 
     await expect(
-      ngrokProvider("key", send).stopSessions("cr_1"),
-    ).resolves.toEqual({ stillConnected: 1 });
+      ngrokProvider("key", api.send, noWait).stopSessions("cr_1"),
+    ).resolves.toEqual({ requested: 1, refused: 1, remaining: 1 });
+  });
+
+  it("does not wait when nothing was connected", async () => {
+    const api = sessionApi([], () => json(204));
+    const wait = vi.fn(async () => {});
+
+    expect(
+      await ngrokProvider("key", api.send, wait).stopSessions("cr_1"),
+    ).toEqual({ requested: 0, refused: 0, remaining: 0 });
+    expect(wait).not.toHaveBeenCalled();
   });
 
   it("treats an already-deleted credential or domain as done", async () => {
