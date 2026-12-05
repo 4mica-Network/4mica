@@ -4,6 +4,7 @@ import { createScopedLogger } from "@logger/index";
 import { getTunnelProvider } from "@services/tunnels/index";
 import {
   abandonCleanup,
+  adoptOrphans,
   adoptProviderId,
   type BeginClose,
   beginClose,
@@ -370,8 +371,7 @@ const RECONCILE_BATCH = 50;
 export interface ReconcileReport {
   owned: number;
   orphaned: string[];
-  released: number;
-  failed: number;
+  queued: number;
   deferred: number;
   skipped: number;
 }
@@ -395,65 +395,66 @@ export const reconcileProvider = async ({
     ...item,
     tunnelId: item.description.slice(DESCRIPTION_PREFIX.length).trim(),
   }));
+  const closedBefore = new Date(now.getTime() - PROVISION_SETTLE_MS);
   const finished = await finishedTunnels(
     [...new Set(resources.map((item) => item.tunnelId))],
-    new Date(now.getTime() - PROVISION_SETTLE_MS),
+    closedBefore,
   );
 
   const report: ReconcileReport = {
     owned: resources.length,
     orphaned: [],
-    released: 0,
-    failed: 0,
+    queued: 0,
     deferred: 0,
     skipped: 0,
   };
+  const byTunnel = new Map<
+    string,
+    { providerCredentialId?: string; providerDomainId?: string }
+  >();
   for (const item of resources) {
     if (!finished.has(item.tunnelId)) {
+      report.skipped += 1;
       continue;
     }
     report.orphaned.push(`${item.kind} ${item.id} (tunnel ${item.tunnelId})`);
-    if (!apply) {
-      continue;
-    }
-    if (report.released + report.failed >= RECONCILE_BATCH) {
+    const owed = byTunnel.get(item.tunnelId) ?? {};
+    const column =
+      item.kind === "credential" ? "providerCredentialId" : "providerDomainId";
+    if (owed[column]) {
       report.deferred += 1;
       continue;
     }
-    try {
-      if (item.kind === "credential") {
-        await provider.revokeCredential(item.id);
-        const stop = await provider.stopSessions(item.id);
-        if (stop.remaining > 0) {
-          throw new Error(
-            `${stop.remaining} session(s) still connected after stop was requested`,
-          );
-        }
-      } else {
-        await provider.releaseDomain(item.id);
+    owed[column] = item.id;
+    byTunnel.set(item.tunnelId, owed);
+  }
+
+  if (apply) {
+    for (const [tunnelId, owed] of byTunnel) {
+      const count = Object.keys(owed).length;
+      if (report.queued >= RECONCILE_BATCH) {
+        report.deferred += count;
+        continue;
       }
-      report.released += 1;
-    } catch (error) {
-      report.failed += 1;
-      logger.error("Could not release an orphaned ngrok resource", {
-        kind: item.kind,
-        resourceId: item.id,
-        tunnelId: item.tunnelId,
-        error: describe(error),
-      });
+      if (await adoptOrphans(tunnelId, owed, closedBefore, now)) {
+        report.queued += count;
+      } else {
+        report.deferred += count;
+      }
     }
   }
-  report.skipped = resources.length - report.orphaned.length;
 
   const summary = {
     owned: report.owned,
     orphaned: report.orphaned.length,
-    released: report.released,
-    failed: report.failed,
+    queued: report.queued,
     deferred: report.deferred,
   };
   if (report.orphaned.length > 0) {
-    logger.warn("Reconciled ngrok resources left by finished tunnels", summary);
+    logger.warn(
+      "Queued ngrok resources left by finished tunnels for cleanup",
+      summary,
+    );
   } else {
     logger.info("ngrok resources reconciled", summary);
   }

@@ -29,7 +29,7 @@ try {
         console.log(line);
       }
       console.log(
-        `${report.owned} 4mica resource(s) at ngrok; ${report.orphaned.length} left by finished tunnels; ${report.skipped} skipped (live, still cleaning up, or not this deployment's)${apply ? `; released ${report.released}, failed ${report.failed}, deferred ${report.deferred}` : "; dry run, re-run with --apply to release them"}.`,
+        `${report.owned} 4mica resource(s) at ngrok; ${report.orphaned.length} left by finished tunnels; ${report.skipped} skipped (live, still cleaning up, or not this deployment's)${apply ? `; queued ${report.queued} for cleanup, deferred ${report.deferred}` : "; dry run, re-run with --apply to queue them for cleanup"}.`,
       );
     }
   }

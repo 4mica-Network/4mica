@@ -505,6 +505,17 @@ export const abandonCleanup = async (
   return count > 0;
 };
 
+const finishedWhere = (closedBefore: Date): Prisma.TunnelWhereInput => ({
+  status: { in: TERMINAL_STATUSES },
+  providerCredentialId: null,
+  providerDomainId: null,
+  nextCleanupAt: null,
+  cleanupAbandonedAt: null,
+  cleanupClaim: null,
+  closedAt: { lte: closedBefore },
+  OR: [{ provisionedAt: { not: null } }, { provisionSettledAt: { not: null } }],
+});
+
 export const finishedTunnels = async (
   ids: string[],
   closedBefore: Date,
@@ -512,23 +523,29 @@ export const finishedTunnels = async (
   new Set(
     (
       await prisma.tunnel.findMany({
-        where: {
-          id: { in: ids },
-          status: { in: TERMINAL_STATUSES },
-          providerCredentialId: null,
-          providerDomainId: null,
-          nextCleanupAt: null,
-          cleanupAbandonedAt: null,
-          closedAt: { lte: closedBefore },
-          OR: [
-            { provisionedAt: { not: null } },
-            { provisionSettledAt: { not: null } },
-          ],
-        },
+        where: { id: { in: ids }, ...finishedWhere(closedBefore) },
         select: { id: true },
       })
     ).map((row) => row.id),
   );
+
+export const adoptOrphans = async (
+  id: string,
+  ids: { providerCredentialId?: string; providerDomainId?: string },
+  closedBefore: Date,
+  now: Date,
+): Promise<boolean> => {
+  const { count } = await prisma.tunnel.updateMany({
+    where: { id, ...finishedWhere(closedBefore) },
+    data: {
+      ...ids,
+      nextCleanupAt: now,
+      cleanupAttempts: 0,
+      lastError: null,
+    },
+  });
+  return count > 0;
+};
 
 export const abandonedCleanups = () =>
   prisma.tunnel.findMany({

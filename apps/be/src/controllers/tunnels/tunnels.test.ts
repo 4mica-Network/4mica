@@ -1375,7 +1375,9 @@ describe("account-level reconciliation", () => {
   const HOUR = 60 * 60_000;
   const finished = (id: string, over: Row = {}) => ({
     ...plantedRow(id),
+    agentId: `agent-${id}`,
     status: "CLOSED",
+    closeReason: "closed",
     closedAt: new Date(Date.now() - 2 * HOUR),
     provisionedAt: new Date(Date.now() - 3 * HOUR),
     ...over,
@@ -1383,7 +1385,7 @@ describe("account-level reconciliation", () => {
   const owned = (ids: string[]) =>
     ids.map((id) => ({ id: `cr_${id}`, description: `4mica tunnel ${id}` }));
 
-  it("releases only resources left by this deployment's finished tunnels", async () => {
+  it("only queues resources left by this deployment's finished tunnels, and a dry run changes nothing", async () => {
     db.tunnels.push(
       finished("done"),
       finished("recent", { closedAt: new Date(Date.now() - 60_000) }),
@@ -1402,30 +1404,121 @@ describe("account-level reconciliation", () => {
       ]),
       domains: [{ id: "rd_done", description: "4mica tunnel done" }],
     });
+    const before = structuredClone(db.tunnels);
 
     const dry = await reconcileProvider({ apply: false });
+
     expect(dry?.orphaned).toEqual([
       "credential cr_done (tunnel done)",
       "domain rd_done (tunnel done)",
     ]);
-    expect(provider.current?.revokeCredential).not.toHaveBeenCalled();
+    expect(db.tunnels).toEqual(before);
 
     const report = await reconcileProvider({ apply: true });
 
-    expect(provider.current?.listOwned).toHaveBeenCalledWith("4mica tunnel ");
+    expect(report).toMatchObject({ owned: 7, queued: 2, skipped: 5 });
+    expect(tunnelRow("done")).toMatchObject({
+      status: "CLOSED",
+      providerCredentialId: "cr_done",
+      providerDomainId: "rd_done",
+    });
+    expect(tunnelRow("done").nextCleanupAt).toBeInstanceOf(Date);
+    expect(provider.current?.revokeCredential).not.toHaveBeenCalled();
+    expect(provider.current?.releaseDomain).not.toHaveBeenCalled();
+    expect(tunnelRow("still-owes").providerCredentialId).toBe("cr_x");
+
+    await sweepTunnels(new Date(Date.now() + 1_000));
+
     expect(provider.current?.revokeCredential.mock.calls).toEqual([
       ["cr_done"],
     ]);
     expect(provider.current?.releaseDomain.mock.calls).toEqual([["rd_done"]]);
-    expect(report).toMatchObject({
-      owned: 7,
-      released: 2,
-      failed: 0,
-      skipped: 5,
+    expect(tunnelRow("done")).toMatchObject({
+      status: "CLOSED",
+      providerCredentialId: null,
+      providerDomainId: null,
+      nextCleanupAt: null,
     });
   });
 
-  it("releases at most one batch per run and reports the rest", async () => {
+  it("keeps a credential found by reconciliation recoverable after its revoke when the stop fails and the backend restarts", async () => {
+    db.tunnels.push(finished("orphaned"));
+    provider.current?.listOwned.mockResolvedValue({
+      credentials: owned(["orphaned"]),
+      domains: [],
+    });
+    expect(await reconcileProvider({ apply: true })).toMatchObject({
+      queued: 1,
+    });
+    expect(tunnelRow("orphaned").providerCredentialId).toBe("cr_orphaned");
+
+    provider.current?.stopSessions.mockRejectedValueOnce(
+      new Error("ngrok 503"),
+    );
+    await sweepTunnels(new Date(Date.now() + 1_000));
+    expect(provider.current?.revokeCredential).toHaveBeenCalledWith(
+      "cr_orphaned",
+    );
+    expect(tunnelRow("orphaned")).toMatchObject({
+      providerCredentialId: "cr_orphaned",
+      cleanupAttempts: 1,
+      lastError: "ngrok 503",
+    });
+
+    provider.current?.listOwned.mockResolvedValue({
+      credentials: [],
+      domains: [],
+    });
+    provider.current?.findCredentials.mockResolvedValue([]);
+    await sweepTunnels(new Date(Date.now() + 2 * 60_000));
+
+    expect(provider.current?.stopSessions).toHaveBeenLastCalledWith(
+      "cr_orphaned",
+    );
+    expect(tunnelRow("orphaned")).toMatchObject({
+      status: "CLOSED",
+      providerCredentialId: null,
+      nextCleanupAt: null,
+      lastError: null,
+    });
+  });
+
+  it("queues one credential per tunnel at a time and picks up the next on a later run", async () => {
+    db.tunnels.push(finished("twin"));
+    provider.current?.listOwned.mockResolvedValue({
+      credentials: [
+        { id: "cr_first", description: "4mica tunnel twin" },
+        { id: "cr_second", description: "4mica tunnel twin" },
+      ],
+      domains: [],
+    });
+
+    expect(await reconcileProvider({ apply: true })).toMatchObject({
+      queued: 1,
+      deferred: 1,
+    });
+    expect(tunnelRow("twin").providerCredentialId).toBe("cr_first");
+    expect(await reconcileProvider({ apply: true })).toMatchObject({
+      queued: 0,
+    });
+    expect(tunnelRow("twin").providerCredentialId).toBe("cr_first");
+
+    await sweepTunnels(new Date(Date.now() + 1_000));
+    provider.current?.listOwned.mockResolvedValue({
+      credentials: [{ id: "cr_second", description: "4mica tunnel twin" }],
+      domains: [],
+    });
+    expect(await reconcileProvider({ apply: true })).toMatchObject({
+      queued: 1,
+    });
+    await sweepTunnels(new Date(Date.now() + 2_000));
+
+    expect(
+      provider.current?.revokeCredential.mock.calls.map(([id]) => id),
+    ).toEqual(["cr_first", "cr_second"]);
+  });
+
+  it("queues at most one batch per run and reports the rest", async () => {
     const ids = Array.from({ length: 60 }, (_, index) => `t${index}`);
     db.tunnels.push(...ids.map((id) => finished(id)));
     provider.current?.listOwned.mockResolvedValue({
@@ -1433,27 +1526,9 @@ describe("account-level reconciliation", () => {
       domains: [],
     });
 
-    const report = await reconcileProvider({ apply: true });
-
-    expect(report).toMatchObject({ released: 50, deferred: 10 });
-    expect(provider.current?.revokeCredential).toHaveBeenCalledTimes(50);
-  });
-
-  it("counts a credential whose session will not leave as failed, not released", async () => {
-    db.tunnels.push(finished("stuck"));
-    provider.current?.listOwned.mockResolvedValue({
-      credentials: owned(["stuck"]),
-      domains: [],
-    });
-    provider.current?.stopSessions.mockResolvedValue({
-      requested: 1,
-      refused: 1,
-      remaining: 1,
-    });
-
     expect(await reconcileProvider({ apply: true })).toMatchObject({
-      released: 0,
-      failed: 1,
+      queued: 50,
+      deferred: 10,
     });
   });
 

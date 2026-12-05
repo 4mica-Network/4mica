@@ -15,7 +15,12 @@ import {
   vi,
 } from "vitest";
 import { initApp } from "@/server";
-import { cleanupTunnel, closeTunnel, sweepTunnels } from "./lifecycle";
+import {
+  cleanupTunnel,
+  closeTunnel,
+  reconcileProvider,
+  sweepTunnels,
+} from "./lifecycle";
 import {
   activateTunnel,
   beginClose,
@@ -37,6 +42,12 @@ const { provider, probe } = vi.hoisted(() => ({
     createCredential: vi.fn(),
     findDomain: vi.fn(async (): Promise<string | null> => null),
     findCredentials: vi.fn(async (): Promise<string[]> => []),
+    listOwned: vi.fn(
+      async (): Promise<{
+        credentials: { id: string; description: string }[];
+        domains: { id: string; description: string }[];
+      }> => ({ credentials: [], domains: [] }),
+    ),
     stopSessions: vi.fn(async () => ({
       requested: 0,
       refused: 0,
@@ -171,6 +182,9 @@ afterAll(async () => {
 });
 
 beforeEach(() => {
+  provider.revokeCredential.mockClear();
+  provider.releaseDomain.mockClear();
+  provider.stopSessions.mockClear();
   let next = 0;
   provider.reserveDomain.mockReset().mockImplementation(async (domain) => {
     next += 1;
@@ -678,5 +692,126 @@ describe("orphan reconciliation on a real database", () => {
     );
 
     expect(found).toEqual(new Set([rows[0].id, rows[4].id]));
+  });
+});
+
+describe("reconciling orphans through cleanup on a real database", () => {
+  const finishTunnel = async (id: string) =>
+    prisma.tunnel.update({
+      where: { id },
+      data: {
+        status: "CLOSED",
+        closeReason: "closed",
+        closedAt: new Date(Date.now() - 60 * 60_000),
+        provisionedAt: new Date(Date.now() - 61 * 60_000),
+      },
+    });
+  const reserveOne = (
+    owner: Awaited<ReturnType<typeof makeOwner>>,
+    agentId: string,
+  ) => {
+    const label = randomUUID().slice(0, 12);
+    return reserveTunnel(
+      {
+        ownerId: owner.user.id,
+        cliSessionId: owner.session.id,
+        environment: "SANDBOX",
+        agentId,
+        field: "ENDPOINT",
+        domain: `${label}.ngrok.app`,
+        tunnelUrl: `https://${label}.ngrok.app`,
+        probeTokenHash: hashSecret("p".repeat(43)),
+        leaseExpiresAt: new Date(Date.now() + 60_000),
+        expiresAt: new Date(Date.now() + 600_000),
+      },
+      1,
+    );
+  };
+
+  it("adopts each orphan once when reconcile runs concurrently, and never over an outstanding obligation", async () => {
+    const owner = await makeOwner(2);
+    const { row } = await pendingRow(owner, "agent-0");
+    const owing = (await pendingRow(owner, "agent-1")).row;
+    await finishTunnel(row.id);
+    await finishTunnel(owing.id);
+    await prisma.tunnel.update({
+      where: { id: owing.id },
+      data: { providerCredentialId: "cr_already_owed" },
+    });
+    provider.listOwned.mockResolvedValue({
+      credentials: [
+        { id: "cr_adopted", description: `4mica tunnel ${row.id}` },
+        { id: "cr_other", description: `4mica tunnel ${owing.id}` },
+      ],
+      domains: [{ id: "rd_adopted", description: `4mica tunnel ${row.id}` }],
+    });
+
+    const reports = await Promise.all(
+      Array.from({ length: 4 }, () => reconcileProvider({ apply: true })),
+    );
+
+    expect(
+      reports.reduce((sum, report) => sum + (report?.queued ?? 0), 0),
+    ).toBe(2);
+    expect(await findTunnel(row.id)).toMatchObject({
+      providerCredentialId: "cr_adopted",
+      providerDomainId: "rd_adopted",
+    });
+    expect((await findTunnel(row.id))?.nextCleanupAt).toBeInstanceOf(Date);
+    expect((await findTunnel(owing.id))?.providerCredentialId).toBe(
+      "cr_already_owed",
+    );
+    expect(provider.revokeCredential).not.toHaveBeenCalledWith("cr_adopted");
+    expect(provider.revokeCredential).not.toHaveBeenCalledWith("cr_other");
+  });
+
+  it("keeps an adopted credential and its quota through a failed stop and a restart, and frees both only after cleanup succeeds", async () => {
+    const owner = await makeOwner(2);
+    const agents = await prisma.agent.findMany({
+      where: { ownerId: owner.user.id },
+      orderBy: { slug: "asc" },
+    });
+    const { row } = await pendingRow(owner, "agent-0");
+    await finishTunnel(row.id);
+    expect(await reserveOne(owner, agents[1].id)).not.toBeNull();
+    await prisma.tunnel.deleteMany({
+      where: { ownerId: owner.user.id, id: { not: row.id } },
+    });
+
+    provider.listOwned.mockResolvedValue({
+      credentials: [
+        { id: "cr_adopted", description: `4mica tunnel ${row.id}` },
+      ],
+      domains: [],
+    });
+    expect(await reconcileProvider({ apply: true })).toMatchObject({
+      queued: 1,
+    });
+    expect(await reserveOne(owner, agents[1].id)).toBeNull();
+
+    provider.stopSessions.mockRejectedValueOnce(new Error("ngrok 503"));
+    expect(await cleanupTunnel(row.id, new Date(Date.now() + 1_000))).toBe(
+      false,
+    );
+    expect(provider.revokeCredential).toHaveBeenCalledWith("cr_adopted");
+    expect(await findTunnel(row.id)).toMatchObject({
+      providerCredentialId: "cr_adopted",
+      cleanupAttempts: 1,
+    });
+    expect(await reserveOne(owner, agents[1].id)).toBeNull();
+
+    provider.listOwned.mockResolvedValue({ credentials: [], domains: [] });
+    provider.findCredentials.mockResolvedValue([]);
+    expect(await cleanupTunnel(row.id, new Date(Date.now() + 2 * 60_000))).toBe(
+      true,
+    );
+
+    expect(provider.stopSessions).toHaveBeenLastCalledWith("cr_adopted");
+    expect(await findTunnel(row.id)).toMatchObject({
+      status: "CLOSED",
+      providerCredentialId: null,
+      nextCleanupAt: null,
+    });
+    expect(await reserveOne(owner, agents[1].id)).not.toBeNull();
   });
 });
