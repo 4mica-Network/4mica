@@ -5,6 +5,7 @@ import type { PublicApiListing } from "@/schema/api-listing";
 import type { HttpMethod, PaymentNetwork } from "@/schema/params";
 import { cachedPublic, ownerTag } from "./cache";
 import { type Prisma, prisma } from "./db";
+import { PUBLIC_ENVIRONMENT } from "./environment";
 import { PAYABLE_LISTING } from "./payable";
 
 export const API_LISTING_PUBLIC_SELECT = {
@@ -85,6 +86,7 @@ const queryApiListings = async (
   const rows = await prisma.apiListing.findMany({
     where: {
       ownerId,
+      ...PUBLIC_ENVIRONMENT,
       deletedAt: null,
       ...(includeHidden ? {} : { visibility: "PUBLIC", ...PAYABLE_LISTING }),
     },
@@ -117,6 +119,7 @@ const queryApiListing = async (
   const row = await prisma.apiListing.findFirst({
     where: {
       ownerId,
+      ...PUBLIC_ENVIRONMENT,
       deletedAt: null,
       ...(includeHidden
         ? {}

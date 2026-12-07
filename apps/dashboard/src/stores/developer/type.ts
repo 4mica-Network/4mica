@@ -22,9 +22,11 @@ export type CliSessionKind = "DEVICE" | "TOKEN";
 
 export type CliScope =
   | "account:read"
+  | "agents:read"
   | "wallets:read"
   | "wallets:link"
-  | "wallets:unlink";
+  | "wallets:unlink"
+  | "tunnels:write";
 
 export interface NewCliToken {
   name: string;

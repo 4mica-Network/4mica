@@ -5,6 +5,8 @@ import {
   slugify,
 } from "@4mica/rules";
 import { Button, Tag } from "@4mica/ui";
+import { selectIsSandbox } from "@stores/environment/selector";
+import { useAppSelector } from "@stores/hooks";
 import type { Wallet } from "@stores/wallet/type";
 import { X } from "lucide-react";
 import { useState } from "react";
@@ -237,6 +239,7 @@ function TagsField() {
 
 function PublishingStep() {
   const { t } = useTranslation();
+  const sandbox = useAppSelector(selectIsSandbox);
 
   return (
     <>
@@ -287,19 +290,21 @@ function PublishingStep() {
 
       <TagsField />
 
-      <FieldRow
-        title={t("apiListing.create.fields.visibility.title")}
-        description={t("apiListing.create.fields.visibility.description")}
-        htmlFor="api-listing-visibility"
-      >
-        <FormSelect
-          name="visibility"
-          options={VISIBILITY_OPTIONS.map((option) => ({
-            value: option.value,
-            title: t(option.labelKey),
-          }))}
-        />
-      </FieldRow>
+      {!sandbox && (
+        <FieldRow
+          title={t("apiListing.create.fields.visibility.title")}
+          description={t("apiListing.create.fields.visibility.description")}
+          htmlFor="api-listing-visibility"
+        >
+          <FormSelect
+            name="visibility"
+            options={VISIBILITY_OPTIONS.map((option) => ({
+              value: option.value,
+              title: t(option.labelKey),
+            }))}
+          />
+        </FieldRow>
+      )}
     </>
   );
 }

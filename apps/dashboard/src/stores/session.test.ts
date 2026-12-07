@@ -27,6 +27,15 @@ describe("withSessionReset", () => {
     expect(cleared.config).toEqual({ version: "v1" });
   });
 
+  it("keeps the slices it is told to keep", () => {
+    const loaded = reducer(undefined, { type: "LOAD" });
+
+    const switched = reducer(loaded, resetSession(["config", "user"]));
+
+    expect(switched.user).toEqual({ email: "ada@example.com" });
+    expect(switched.config).toEqual({ version: "v1" });
+  });
+
   it("passes every other action straight through", () => {
     const loaded = reducer(undefined, { type: "LOAD" });
 

@@ -11,6 +11,7 @@ import {
   parseBody,
   requireUserId,
 } from "@controllers/shared";
+import { closeTunnelsQuietly } from "@controllers/tunnels/lifecycle";
 import { appLogger } from "@logger/index";
 import { formatUserCode, normalizeUserCode } from "@utils/secrets";
 import type { FastifyReply, RouteHandler } from "fastify";
@@ -283,6 +284,7 @@ export const revokeCliSessionHandler: RouteHandler = async (request, reply) => {
   if (!(await revokeCliSession(userId, id))) {
     return notFound(reply, "CLI session");
   }
+  closeTunnelsQuietly({ cliSessionId: id }, "session_revoked");
 
   appLogger.info("CLI session revoked", { userId, sessionId: id });
 
@@ -318,6 +320,7 @@ export const revokeCurrentCliSessionHandler: RouteHandler = async (
   }
 
   await revokeCliSession(userId, session.id);
+  closeTunnelsQuietly({ cliSessionId: session.id }, "session_revoked");
   appLogger.info("CLI session revoked", {
     userId,
     sessionId: session.id,

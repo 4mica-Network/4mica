@@ -93,6 +93,21 @@ describe.each([
     }
   });
 
+  it("cannot be reviewed or reported from sandbox", async () => {
+    model.findFirst.mockResolvedValue(null);
+
+    expect(await submitReview(resource(kind), { rating: 5 })).toEqual({
+      ok: false,
+      error: "not_found",
+    });
+    expect(lookup()).toMatchObject({ environment: "PRODUCTION" });
+    expect(prisma.review.upsert).not.toHaveBeenCalled();
+
+    model.findFirst.mockClear();
+    await fileReport(resource(kind), { reason: "SPAM" });
+    expect(lookup()).toMatchObject({ environment: "PRODUCTION" });
+  });
+
   it("still cannot be reviewed once it is private", async () => {
     model.findFirst.mockResolvedValue(null);
 

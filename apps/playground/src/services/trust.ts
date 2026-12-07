@@ -5,6 +5,7 @@ import { messages } from "@/i18n";
 import type { PublicReview, TrustSummary } from "@/schema/trust";
 import { cachedPublic, resourceTag } from "./cache";
 import { prisma } from "./db";
+import { PUBLIC_ENVIRONMENT } from "./environment";
 
 export type ResourceKind = "listing" | "agent";
 
@@ -206,7 +207,7 @@ export const hasSettledPayment = async (
   viewerId: string,
 ): Promise<boolean> => {
   const wallets = await prisma.wallet.findMany({
-    where: { ownerId: viewerId },
+    where: { ownerId: viewerId, ...PUBLIC_ENVIRONMENT },
     select: { address: true },
   });
 
@@ -217,6 +218,7 @@ export const hasSettledPayment = async (
   const payment = await prisma.payment.findFirst({
     where: {
       ...targetOf(kind, id),
+      ...PUBLIC_ENVIRONMENT,
       status: "SETTLED",
       payerAddress: { in: wallets.map((wallet) => wallet.address) },
     },

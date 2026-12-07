@@ -458,8 +458,9 @@ const seed = async (): Promise<void> => {
 
     const row = await prisma.wallet.upsert({
       where: {
-        ownerId_address_network: {
+        ownerId_environment_address_network: {
           ownerId: owner.id,
+          environment: "PRODUCTION",
           address: wallet.address,
           network: wallet.network,
         },
@@ -467,6 +468,7 @@ const seed = async (): Promise<void> => {
       update: fields,
       create: {
         ownerId: owner.id,
+        environment: "PRODUCTION",
         address: wallet.address,
         network: wallet.network,
         ...fields,
@@ -523,14 +525,45 @@ const seed = async (): Promise<void> => {
 
     await prisma.agent.upsert({
       where: {
-        walletAddress_network: {
+        environment_walletAddress_network: {
+          environment: "PRODUCTION",
           walletAddress: agent.walletAddress,
           network: agent.network,
         },
       },
       update: fields,
-      create: { walletAddress: agent.walletAddress, ...fields },
+      create: {
+        environment: "PRODUCTION",
+        walletAddress: agent.walletAddress,
+        ...fields,
+      },
     });
+  }
+
+  for (const agent of AGENTS) {
+    const sandbox = {
+      ownerId: owner.id,
+      environment: "SANDBOX" as const,
+      slug: agent.slug,
+    };
+    const existing = await prisma.agent.findFirst({
+      where: sandbox,
+      select: { id: true },
+    });
+    if (!existing) {
+      await prisma.agent.create({
+        data: {
+          ...sandbox,
+          name: agent.name,
+          headline: agent.headline,
+          description: agent.description,
+          status: "ACTIVE",
+          visibility: "PRIVATE",
+          network: agent.network,
+          endpointUrl: agent.endpointUrl,
+        },
+      });
+    }
   }
 
   for (const listing of API_LISTINGS) {
@@ -560,9 +593,20 @@ const seed = async (): Promise<void> => {
     };
 
     await prisma.apiListing.upsert({
-      where: { ownerId_slug: { ownerId: owner.id, slug: listing.slug } },
+      where: {
+        ownerId_environment_slug: {
+          ownerId: owner.id,
+          environment: "PRODUCTION",
+          slug: listing.slug,
+        },
+      },
       update: fields,
-      create: { ownerId: owner.id, slug: listing.slug, ...fields },
+      create: {
+        ownerId: owner.id,
+        environment: "PRODUCTION",
+        slug: listing.slug,
+        ...fields,
+      },
       select: { id: true },
     });
   }
@@ -621,6 +665,7 @@ const seed = async (): Promise<void> => {
     await prisma.payment.create({
       data: {
         ownerId: owner.id,
+        environment: "PRODUCTION",
         listingId: incoming ? (listingRow?.id ?? null) : null,
         payerAddress: incoming ? CUSTOMER_ADDRESS : ATLAS_PAYER,
         recipientAddress: incoming ? TREASURY : CUSTOMER_ADDRESS,
@@ -820,7 +865,12 @@ const seed = async (): Promise<void> => {
           select: { id: true },
         })
       : await prisma.customer.create({
-          data: { ownerId: owner.id, name: entry.name, ...fields },
+          data: {
+            ownerId: owner.id,
+            environment: "PRODUCTION",
+            name: entry.name,
+            ...fields,
+          },
           select: { id: true },
         });
 
@@ -832,6 +882,7 @@ const seed = async (): Promise<void> => {
       await prisma.customerPaymentIdentity.create({
         data: {
           ownerId: owner.id,
+          environment: "PRODUCTION",
           customerId: customerRow.id,
           type: identity.type,
           network: "network" in identity ? identity.network : null,

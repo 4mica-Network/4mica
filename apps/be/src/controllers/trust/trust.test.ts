@@ -140,7 +140,12 @@ describe("ownership", () => {
 
     expect(apiListing.findFirst).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: { id: LISTING_ID, ownerId: USER_ID, deletedAt: null },
+        where: {
+          id: LISTING_ID,
+          ownerId: USER_ID,
+          environment: "PRODUCTION",
+          deletedAt: null,
+        },
       }),
     );
     await instance.close();
@@ -492,7 +497,12 @@ describe("agents share the same surface", () => {
     expect(response.statusCode).toBe(200);
     expect(agent.findFirst).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: { id: "agent-1", ownerId: USER_ID, deletedAt: null },
+        where: {
+          id: "agent-1",
+          ownerId: USER_ID,
+          environment: "PRODUCTION",
+          deletedAt: null,
+        },
       }),
     );
     expect(apiListing.findFirst).not.toHaveBeenCalled();

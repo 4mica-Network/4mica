@@ -38,6 +38,7 @@ import { Spinner } from "@/components/Spinner";
 import { useOnSuccess } from "@/hooks/useOnSuccess";
 
 const CHOOSABLE: { scope: CliScope; key: string }[] = [
+  { scope: "agents:read", key: "developer.cli.authorize.scope.agentsRead" },
   { scope: "wallets:read", key: "developer.cli.authorize.scope.walletsRead" },
   { scope: "wallets:link", key: "developer.cli.authorize.scope.walletsLink" },
   {
@@ -46,13 +47,15 @@ const CHOOSABLE: { scope: CliScope; key: string }[] = [
   },
 ];
 
-const DEFAULT_SCOPES: CliScope[] = ["wallets:read"];
+const DEFAULT_SCOPES: CliScope[] = ["agents:read", "wallets:read"];
 
 const SCOPE_LABELS: Record<string, string> = {
   "account:read": "developer.cli.authorize.scope.accountRead",
+  "agents:read": "developer.cli.authorize.scope.agentsRead",
   "wallets:read": "developer.cli.authorize.scope.walletsRead",
   "wallets:link": "developer.cli.authorize.scope.walletsLink",
   "wallets:unlink": "developer.cli.authorize.scope.walletsUnlink",
+  "tunnels:write": "developer.cli.authorize.scope.tunnelsWrite",
 };
 
 function CliSessionRow({ session }: { session: CliSession }) {

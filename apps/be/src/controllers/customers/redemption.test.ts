@@ -25,7 +25,7 @@ vi.mock("@4mica/db", async () => {
 const { Prisma, prisma } = await import("@4mica/db");
 const { redeemPaymentBenefits } = await import("./repository");
 
-const OWNER = "owner-1";
+const OWNER = { ownerId: "owner-1", environment: "PRODUCTION" as const };
 const PAYMENT = "payment-1";
 const NOW = new Date("2026-10-08T12:00:00.000Z");
 
@@ -75,7 +75,7 @@ describe("redeemPaymentBenefits", () => {
     expect(tx.payment.updateMany.mock.calls[0][0]).toMatchObject({
       where: {
         id: PAYMENT,
-        ownerId: OWNER,
+        ...OWNER,
         status: "SETTLED",
         redeemedAt: null,
       },
@@ -90,7 +90,7 @@ describe("redeemPaymentBenefits", () => {
 
     const call = tx.customerCoupon.updateMany.mock.calls[0][0];
     expect(call.where).toMatchObject({
-      ownerId: OWNER,
+      ...OWNER,
       customerId: "customer-1",
       code: "WELCOME10",
       revokedAt: null,
@@ -116,8 +116,9 @@ describe("redeemPaymentBenefits", () => {
     await redeemPaymentBenefits(OWNER, PAYMENT, NOW);
 
     const data = tx.customerCreditEntry.create.mock.calls[0][0].data;
+    expect(data).not.toHaveProperty("environment");
     expect(data).toMatchObject({
-      ownerId: OWNER,
+      ownerId: OWNER.ownerId,
       customerId: "customer-1",
       kind: "ADJUSTMENT",
       reason: "payment 0xabc",
@@ -149,7 +150,7 @@ describe("redeemPaymentBenefits", () => {
 
     const where = tx.customerPaymentIdentity.findFirst.mock.calls[0][0].where;
     expect(where).toMatchObject({
-      ownerId: OWNER,
+      ...OWNER,
       type: "WALLET",
       network: "BASE_SEPOLIA",
     });

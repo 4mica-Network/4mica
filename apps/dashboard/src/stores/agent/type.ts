@@ -15,7 +15,14 @@ export const AGENT_STATUS = {
 
 export type AgentStatus = (typeof AGENT_STATUS)[keyof typeof AGENT_STATUS];
 
+export interface ActiveTunnel {
+  url: string;
+  field: "ENDPOINT" | "X402_ENDPOINT";
+  expiresAt: string;
+}
+
 export interface Agent {
+  activeTunnels?: ActiveTunnel[];
   id: string;
   slug: string | null;
   name: string;

@@ -78,6 +78,15 @@ jobs:
 
             CORE_URL=${{ vars.CORE_URL }}
             CORE_SIGNER_KEY=${{ secrets.CORE_SIGNER_KEY }}
+            SANDBOX_CORE_URL=${{ vars.SANDBOX_CORE_URL }}
+            SANDBOX_CORE_SIGNER_KEY=${{ secrets.SANDBOX_CORE_SIGNER_KEY }}
+
+            NGROK_API_KEY=${{ secrets.NGROK_API_KEY }}
+            TUNNEL_DOMAIN_SUFFIX=${{ vars.TUNNEL_DOMAIN_SUFFIX || 'ngrok.app' }}
+            TUNNEL_MAX_ACTIVE=${{ vars.TUNNEL_MAX_ACTIVE || '3' }}
+            TUNNEL_LEASE_SECONDS=${{ vars.TUNNEL_LEASE_SECONDS || '60' }}
+            TUNNEL_MAX_SECONDS=${{ vars.TUNNEL_MAX_SECONDS || '28800' }}
+            TUNNEL_SWEEP_MS=${{ vars.TUNNEL_SWEEP_MS || '15000' }}
             UNSUBSCRIBE_SECRET=${{ secrets.UNSUBSCRIBE_SECRET }}
 
             SHUTDOWN_DRAIN_MS=${{ vars.SHUTDOWN_DRAIN_MS || '5000' }}

@@ -13,6 +13,18 @@ export interface MockPlatform extends MockServer {
   scope?: string;
   bearers: string[];
   wallets: { id: string; label: string; address: string; network: string }[];
+  environments: (string | undefined)[];
+  tunnelCalls: string[];
+  tunnelStatus: Record<string, number>;
+  tunnelHangs: Set<string>;
+  tunnelLease: {
+    leaseSeconds?: number;
+    heartbeatSeconds?: number;
+    expiresAt?: string;
+  };
+  tunnelInFlight: number;
+  tunnelMaxInFlight: number;
+  agents: Record<string, Record<string, unknown>[]>;
   challenge?: string;
   clientName?: string;
 }
@@ -65,12 +77,21 @@ export async function mockPlatform(): Promise<MockPlatform> {
     kinds: new Map(),
     sessionScopes: [
       "account:read",
+      "agents:read",
       "wallets:read",
       "wallets:link",
       "wallets:unlink",
     ],
     bearers: [],
     wallets: [],
+    environments: [],
+    tunnelCalls: [],
+    tunnelStatus: {},
+    tunnelHangs: new Set(),
+    tunnelLease: {},
+    tunnelInFlight: 0,
+    tunnelMaxInFlight: 0,
+    agents: { sandbox: [], production: [] },
   } as unknown as MockPlatform;
   let issued = "";
 
@@ -86,6 +107,8 @@ export async function mockPlatform(): Promise<MockPlatform> {
     const body = raw ? (JSON.parse(raw) as Record<string, string>) : {};
     const bearer = req.headers.authorization?.replace(/^Bearer /, "");
     if (bearer) state.bearers.push(bearer);
+    const environment = req.headers["x-environment"] as string | undefined;
+    state.environments.push(environment);
 
     if (route === "POST /v1/cli/device/code") {
       state.clientName = body.client_name;
@@ -174,6 +197,70 @@ export async function mockPlatform(): Promise<MockPlatform> {
         total: matching.length,
         page,
         limit,
+      });
+    }
+    if (url.pathname.startsWith("/v1/tunnels")) {
+      const action =
+        req.method === "DELETE"
+          ? "close"
+          : (url.pathname.split("/")[4] ?? "create");
+      state.tunnelCalls.push(action);
+      if (action === "heartbeat") {
+        state.tunnelInFlight += 1;
+        state.tunnelMaxInFlight = Math.max(
+          state.tunnelMaxInFlight,
+          state.tunnelInFlight,
+        );
+        res.on("close", () => {
+          state.tunnelInFlight -= 1;
+        });
+      }
+      if (state.tunnelHangs.has(action)) return;
+      if (action === "create" && environment !== "sandbox") {
+        return send(res, 422, {
+          error: "tunnel_environment_not_supported",
+          message: "Tunneling is only available in the Sandbox environment.",
+        });
+      }
+      const status =
+        state.tunnelStatus[action] ??
+        (action === "create" ? 201 : action === "close" ? 204 : 200);
+      if (status >= 400) {
+        return send(res, status, {
+          error: `tunnel_${action}`,
+          message: action,
+        });
+      }
+      if (status === 204) return send(res, 204);
+      return send(res, status, {
+        id: "tunnel-1",
+        status: action === "create" ? "PENDING" : "ACTIVE",
+        url: "https://t1.ngrok.app",
+        domain: "t1.ngrok.app",
+        field: body.field ?? "ENDPOINT",
+        authtoken: "ngrok-token",
+        probeToken: "probe-token-0123456789",
+        leaseSeconds: state.tunnelLease.leaseSeconds ?? 60,
+        heartbeatSeconds: state.tunnelLease.heartbeatSeconds ?? 1,
+        expiresAt:
+          state.tunnelLease.expiresAt ??
+          new Date(Date.now() + 3_600_000).toISOString(),
+      });
+    }
+    if (route === "GET /me/agents") {
+      if (!state.sessionScopes.includes("agents:read")) {
+        return send(res, 403, {
+          error: "insufficient_scope",
+          message:
+            "This CLI session is not allowed to do that (needs agents:read).",
+        });
+      }
+      const items = state.agents[environment ?? "production"] ?? [];
+      return send(res, 200, {
+        items,
+        total: items.length,
+        page: 1,
+        limit: 100,
       });
     }
     if (route === "POST /me/wallets/siwe-nonce") {

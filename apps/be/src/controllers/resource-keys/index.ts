@@ -4,8 +4,9 @@ import { getApiListing } from "@controllers/api-listings/repository";
 import {
   invalidBody,
   notFound,
+  type OwnerScope,
   parseBody,
-  requireUserId,
+  requireScope,
 } from "@controllers/shared";
 import {
   getPolicy,
@@ -32,46 +33,46 @@ const withOwnedResource =
     kind: ResourceKind,
     run: (
       id: string,
-      userId: string,
+      scope: OwnerScope,
       request: Parameters<RouteHandler>[0],
       reply: Parameters<RouteHandler>[1],
     ) => Promise<unknown>,
   ): RouteHandler =>
   async (request, reply) => {
-    const userId = requireUserId(request, reply);
-    if (!userId) {
+    const scope = requireScope(request, reply);
+    if (!scope) {
       return reply;
     }
 
     const { id } = request.params as { id: string };
 
-    if (!(await ownsResource(kind, userId, id))) {
+    if (!(await ownsResource(kind, scope, id))) {
       return notFound(reply, what(kind));
     }
 
-    return run(id, userId, request, reply);
+    return run(id, scope, request, reply);
   };
 
 export const listResourceKeysHandler = (kind: ResourceKind): RouteHandler =>
-  withOwnedResource(kind, async (id, _userId, _request, reply) =>
+  withOwnedResource(kind, async (id, _scope, _request, reply) =>
     reply.send({ items: await listResourceKeys(kind, id) }),
   );
 
 export const createResourceKeyHandler = (kind: ResourceKind): RouteHandler =>
-  withOwnedResource(kind, async (id, userId, request, reply) => {
+  withOwnedResource(kind, async (id, scope, request, reply) => {
     const parsed = parseBody(CreateResourceKeySchema, request.body);
     if (!parsed.success) {
       return invalidBody(reply, parsed.issues);
     }
 
     const { apiKey, plaintext } = await createResourceKey(
-      userId,
+      scope,
       kind,
       id,
       parsed.data,
     );
     appLogger.info("API key created", {
-      userId,
+      userId: scope.ownerId,
       apiKeyId: apiKey.id,
       [kind === "listing" ? "listingId" : "agentId"]: id,
     });
@@ -80,12 +81,15 @@ export const createResourceKeyHandler = (kind: ResourceKind): RouteHandler =>
   });
 
 export const revokeResourceKeyHandler = (kind: ResourceKind): RouteHandler =>
-  withOwnedResource(kind, async (id, userId, request, reply) => {
+  withOwnedResource(kind, async (id, scope, request, reply) => {
     const { keyId } = request.params as { keyId: string };
     const revoked = await revokeResourceKey(kind, id, keyId);
 
     if (revoked) {
-      appLogger.info("API key revoked", { userId, apiKeyId: keyId });
+      appLogger.info("API key revoked", {
+        userId: scope.ownerId,
+        apiKeyId: keyId,
+      });
       return reply.send(revoked);
     }
 
@@ -93,7 +97,7 @@ export const revokeResourceKeyHandler = (kind: ResourceKind): RouteHandler =>
   });
 
 export const deleteResourceKeyHandler = (kind: ResourceKind): RouteHandler =>
-  withOwnedResource(kind, async (id, _userId, request, reply) => {
+  withOwnedResource(kind, async (id, _scope, request, reply) => {
     const { keyId } = request.params as { keyId: string };
     const deleted = await deleteResourceKey(kind, id, keyId);
 
@@ -106,9 +110,10 @@ export const getResourceHandler: RouteHandler = async (request, reply) => {
     return reply;
   }
 
+  const scope = { ownerId: key.ownerId, environment: key.environment };
   const [listing, agent] = await Promise.all([
-    key.kind === "listing" ? getApiListing(key.ownerId, key.id) : null,
-    key.kind === "agent" ? getAgent(key.ownerId, key.id) : null,
+    key.kind === "listing" ? getApiListing(scope, key.id) : null,
+    key.kind === "agent" ? getAgent(scope, key.id) : null,
   ]);
 
   if (!listing && !agent) {

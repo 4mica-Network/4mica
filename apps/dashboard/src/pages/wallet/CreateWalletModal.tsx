@@ -5,6 +5,7 @@ import {
 } from "@4mica/rules";
 import { Button, Modal, Tag } from "@4mica/ui";
 import { zodResolver } from "@hookform/resolvers/zod";
+import { selectIsSandbox } from "@stores/environment/selector";
 import { useAppDispatch, useAppSelector } from "@stores/hooks";
 import {
   clearWalletIssues,
@@ -39,7 +40,7 @@ import { useOnSuccess } from "@/hooks/useOnSuccess";
 import { useServerIssues } from "@/hooks/useServerIssues";
 import { firstStepWith, useStepWithIssue } from "@/hooks/useStepWithIssue";
 import { links } from "@/lib/links";
-import { chainDefinition, NETWORK_OPTIONS } from "@/lib/networks";
+import { chainDefinition, networkOptionsFor } from "@/lib/networks";
 import {
   connectWallet,
   currentAccount,
@@ -73,6 +74,7 @@ export function CreateWalletModal({
   onClose: () => void;
 }) {
   const { t } = useTranslation();
+  const sandbox = useAppSelector(selectIsSandbox);
   const dispatch = useAppDispatch();
 
   const isSaving = useAppSelector(selectIsWalletPending(PENDING_KEY));
@@ -476,7 +478,7 @@ export function CreateWalletModal({
                     aria-labelledby={`${formId}-network-prompt`}
                     className="m-0 flex min-w-0 flex-wrap gap-2 border-0 p-0"
                   >
-                    {NETWORK_OPTIONS.map((option) => {
+                    {networkOptionsFor(sandbox).map((option) => {
                       const value = option.value as PaymentNetwork;
                       const isCurrent = network === value;
 

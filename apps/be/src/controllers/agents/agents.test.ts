@@ -780,4 +780,180 @@ describe("agent routes", () => {
       await instance.close();
     });
   });
+
+  describe("environments", () => {
+    const SANDBOX = { ...AUTH, "x-environment": "sandbox" };
+
+    it("looks up a sandbox id only among sandbox agents", async () => {
+      agent.findFirst.mockResolvedValue(null);
+      const instance = await app();
+
+      const res = await instance.inject({
+        method: "GET",
+        url: `/me/agents/${AGENT_ID}`,
+        headers: SANDBOX,
+      });
+
+      expect(res.statusCode).toBe(404);
+      expect(agent.findFirst.mock.calls[0][0].where).toEqual({
+        id: AGENT_ID,
+        ownerId: USER_ID,
+        environment: "SANDBOX",
+        deletedAt: null,
+      });
+      await instance.close();
+    });
+
+    it("cannot change a production agent from sandbox", async () => {
+      agent.findFirst.mockResolvedValue(null);
+      const instance = await app();
+
+      for (const [method, url] of [
+        ["PATCH", `/me/agents/${AGENT_ID}`],
+        ["DELETE", `/me/agents/${AGENT_ID}`],
+        ["POST", `/me/agents/${AGENT_ID}/unpublish`],
+      ] as const) {
+        agent.updateMany.mockResolvedValue({ count: 0 });
+        const res = await instance.inject({
+          method,
+          url,
+          headers: SANDBOX,
+          payload: method === "PATCH" ? { name: "Hijack" } : undefined,
+        });
+        expect(res.statusCode, `${method} ${url}`).toBe(404);
+      }
+
+      for (const call of agent.updateMany.mock.calls) {
+        expect(call[0].where.environment).toBe("SANDBOX");
+      }
+      expect(agent.update).not.toHaveBeenCalled();
+      await instance.close();
+    });
+
+    it("creates sandbox agents in sandbox and lets the slug repeat", async () => {
+      agent.findMany.mockResolvedValue([]);
+      const instance = await app();
+
+      const res = await instance.inject({
+        method: "POST",
+        url: "/me/agents",
+        headers: SANDBOX,
+        payload: {
+          name: "Atlas",
+          slug: "atlas-research",
+          network: "BASE_SEPOLIA",
+        },
+      });
+
+      expect(res.statusCode).toBe(201);
+      expect(agent.findMany.mock.calls[0][0].where).toEqual({
+        ownerId: USER_ID,
+        environment: "SANDBOX",
+      });
+      expect(agent.create.mock.calls[0][0].data).toMatchObject({
+        ownerId: USER_ID,
+        environment: "SANDBOX",
+      });
+      await instance.close();
+    });
+
+    it("keeps sandbox agents on test networks", async () => {
+      const instance = await app();
+
+      const created = await instance.inject({
+        method: "POST",
+        url: "/me/agents",
+        headers: SANDBOX,
+        payload: { name: "Atlas", network: "BASE" },
+      });
+      const moved = await instance.inject({
+        method: "PATCH",
+        url: `/me/agents/${AGENT_ID}`,
+        headers: SANDBOX,
+        payload: { network: "BASE" },
+      });
+
+      expect(created.statusCode).toBe(400);
+      expect(created.json().error).toBe("network_not_in_environment");
+      expect(moved.statusCode).toBe(400);
+      expect(agent.create).not.toHaveBeenCalled();
+      expect(agent.updateMany).not.toHaveBeenCalled();
+      await instance.close();
+    });
+
+    it("shows the tunnel a sandbox agent is served through", async () => {
+      const expiresAt = new Date("2026-12-05T00:00:00.000Z");
+      agent.findFirst.mockResolvedValue(
+        storedAgent({
+          tunnels: [
+            { tunnelUrl: "https://t1.ngrok.app", field: "ENDPOINT", expiresAt },
+          ],
+        }),
+      );
+      const instance = await app();
+
+      const res = await instance.inject({
+        method: "GET",
+        url: `/me/agents/${AGENT_ID}`,
+        headers: SANDBOX,
+      });
+
+      expect(res.json().activeTunnels).toEqual([
+        {
+          url: "https://t1.ngrok.app",
+          field: "ENDPOINT",
+          expiresAt: expiresAt.toISOString(),
+        },
+      ]);
+      expect(res.json()).not.toHaveProperty("tunnels");
+      await instance.close();
+    });
+
+    it("never publishes a sandbox agent", async () => {
+      const instance = await app();
+
+      const published = await instance.inject({
+        method: "POST",
+        url: `/me/agents/${AGENT_ID}/publish`,
+        headers: SANDBOX,
+      });
+      const madePublic = await instance.inject({
+        method: "PATCH",
+        url: `/me/agents/${AGENT_ID}`,
+        headers: SANDBOX,
+        payload: { visibility: "UNLISTED" },
+      });
+
+      expect(published.statusCode).toBe(409);
+      expect(published.json().error).toBe("sandbox_not_publishable");
+      expect(madePublic.statusCode).toBe(409);
+      expect(agent.updateMany).not.toHaveBeenCalled();
+      await instance.close();
+    });
+
+    it("refuses a wallet from the other environment", async () => {
+      wallet.findFirst.mockResolvedValue(null);
+      const instance = await app();
+
+      const res = await instance.inject({
+        method: "POST",
+        url: "/me/agents",
+        headers: SANDBOX,
+        payload: {
+          name: "Atlas",
+          network: "BASE_SEPOLIA",
+          walletId: SELLER_WALLET_ID,
+        },
+      });
+
+      expect(res.statusCode).toBe(400);
+      expect(res.json().error).toBe("wallet_not_found");
+      expect(wallet.findFirst.mock.calls[0][0].where).toEqual({
+        id: SELLER_WALLET_ID,
+        ownerId: USER_ID,
+        environment: "SANDBOX",
+      });
+      await instance.close();
+    });
+  });
 });

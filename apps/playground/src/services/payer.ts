@@ -3,6 +3,7 @@ import "server-only";
 import { cache } from "react";
 import type { PaymentNetwork } from "@/schema/params";
 import { prisma } from "./db";
+import { PUBLIC_ENVIRONMENT } from "./environment";
 import { getViewer } from "./viewer";
 
 export type PayerState =
@@ -21,6 +22,7 @@ const getPayerWallets = cache(async () => {
   return prisma.wallet.findMany({
     where: {
       ownerId: viewer.id,
+      ...PUBLIC_ENVIRONMENT,
       status: "ACTIVE",
       role: { in: ["PAYER", "BOTH"] },
     },

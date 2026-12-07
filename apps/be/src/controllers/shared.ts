@@ -1,3 +1,4 @@
+import type { Environment } from "@4mica/db";
 import type { SellerWalletResult } from "@controllers/wallets/repository";
 import type { FastifyReply, FastifyRequest } from "fastify";
 import * as v from "valibot";
@@ -29,6 +30,42 @@ export const requireUserId = (
 
   return request.user.id;
 };
+
+export interface OwnerScope {
+  ownerId: string;
+  environment: Environment;
+}
+
+export const requireScope = (
+  request: FastifyRequest,
+  reply: FastifyReply,
+): OwnerScope | null => {
+  const ownerId = requireUserId(request, reply);
+  return ownerId ? { ownerId, environment: request.environment } : null;
+};
+
+export const sandboxNetworkOnly = (reply: FastifyReply, path = "network") =>
+  reply.code(400).send({
+    error: "network_not_in_environment",
+    message: "Sandbox only runs on test networks.",
+    issues: [{ path, message: "must be a test network in sandbox" }],
+  });
+
+export const sandboxNotPublishable = (reply: FastifyReply) =>
+  reply.code(409).send({
+    error: "sandbox_not_publishable",
+    message:
+      "Sandbox resources stay private. Create it in production to publish it.",
+    issues: [{ path: "visibility", message: "must stay private in sandbox" }],
+  });
+
+export const publishesInSandbox = (
+  scope: OwnerScope,
+  visibility: string | undefined,
+): boolean =>
+  scope.environment === "SANDBOX" &&
+  visibility !== undefined &&
+  visibility !== "PRIVATE";
 
 export const notFound = (reply: FastifyReply, what: string) =>
   reply.code(404).send({

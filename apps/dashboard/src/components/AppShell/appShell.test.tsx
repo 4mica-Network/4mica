@@ -1,5 +1,7 @@
 import { fireEvent, render, screen } from "@testing-library/react";
+import { Provider } from "react-redux";
 import { Link, MemoryRouter, Route, Routes } from "react-router-dom";
+import { createStore } from "redux";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import "@/i18n";
 
@@ -25,24 +27,30 @@ const setWidth = (width: number) => {
   }) as unknown as typeof window.matchMedia;
 };
 
+const store = createStore(() => ({
+  environment: { environment: "production" },
+}));
+
 const renderShell = () =>
   render(
-    <MemoryRouter>
-      <Routes>
-        <Route element={<AppShell />}>
-          <Route
-            index
-            element={
-              <>
-                <p>page</p>
-                <Link to="/next">next</Link>
-              </>
-            }
-          />
-          <Route path="next" element={<p>next page</p>} />
-        </Route>
-      </Routes>
-    </MemoryRouter>,
+    <Provider store={store}>
+      <MemoryRouter>
+        <Routes>
+          <Route element={<AppShell />}>
+            <Route
+              index
+              element={
+                <>
+                  <p>page</p>
+                  <Link to="/next">next</Link>
+                </>
+              }
+            />
+            <Route path="next" element={<p>next page</p>} />
+          </Route>
+        </Routes>
+      </MemoryRouter>
+    </Provider>,
   );
 
 describe("AppShell", () => {
@@ -124,5 +132,14 @@ describe("AppShell", () => {
     expect(
       screen.queryByRole("button", { name: "Close sidebar" }),
     ).not.toBeInTheDocument();
+  });
+
+  it("spans the environment bar across the sidebar and the page", () => {
+    setWidth(1280);
+    renderShell();
+
+    const bar = screen.getByTestId("environment-bar");
+    expect(bar.closest("main")).toBeNull();
+    expect(bar.nextElementSibling?.querySelector("main")).not.toBeNull();
   });
 });

@@ -105,6 +105,7 @@ const STORED_KEY = {
 const storedKey = (over: Record<string, unknown> = {}) => ({
   id: KEY_ID,
   ownerId: USER_ID,
+  environment: "PRODUCTION",
   listingId: null,
   agentId: null,
   revokedAt: null,
@@ -246,6 +247,7 @@ describe("resource key routes", () => {
       expect(apiListing.findFirst.mock.calls[0][0].where).toEqual({
         id: LISTING_ID,
         ownerId: USER_ID,
+        environment: "PRODUCTION",
         deletedAt: null,
       });
       await instance.close();
@@ -476,6 +478,7 @@ describe("resource key routes", () => {
       expect(apiListing.findFirst.mock.calls[0][0].where).toEqual({
         id: LISTING_ID,
         ownerId: USER_ID,
+        environment: "PRODUCTION",
         deletedAt: null,
       });
       expect(resourcePolicy.findFirst.mock.calls[0][0].where).toEqual({

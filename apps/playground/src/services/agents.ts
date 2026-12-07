@@ -5,6 +5,7 @@ import type { PublicAgent } from "@/schema/agent";
 import type { PaymentNetwork } from "@/schema/params";
 import { cachedPublic, ownerTag } from "./cache";
 import { prisma } from "./db";
+import { PUBLIC_ENVIRONMENT } from "./environment";
 import { PAYABLE_AGENT } from "./payable";
 
 /**
@@ -110,6 +111,7 @@ const queryAgents = async (
   const rows = await prisma.agent.findMany({
     where: {
       ownerId,
+      ...PUBLIC_ENVIRONMENT,
       deletedAt: null,
       ...(includeHidden ? {} : { visibility: "PUBLIC", ...PAYABLE_AGENT }),
     },
@@ -148,6 +150,7 @@ const queryAgent = async (
   const row = await prisma.agent.findFirst({
     where: {
       ownerId,
+      ...PUBLIC_ENVIRONMENT,
       deletedAt: null,
       ...(isOwner
         ? {}

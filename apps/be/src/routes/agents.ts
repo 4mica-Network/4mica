@@ -11,7 +11,7 @@ import {
 import { revalidateOnWrite } from "@plugins/playground-revalidate";
 import { sensitiveRateLimit } from "@plugins/rate-limit";
 import type { FastifyPluginCallback } from "fastify";
-import { guards } from "./guards";
+import { cliGuards, guards } from "./guards";
 import {
   agentListResponseSchema,
   agentResponseSchema,
@@ -55,6 +55,7 @@ const listQuerySchema = {
 
 export const agentRoutes: FastifyPluginCallback = (app, _opts, done) => {
   const base = guards(app);
+  const read = cliGuards(app, "agents:read");
 
   app.addHook("onResponse", revalidateOnWrite);
 
@@ -66,7 +67,7 @@ export const agentRoutes: FastifyPluginCallback = (app, _opts, done) => {
   app.get(
     "/me/agents",
     {
-      ...base,
+      ...read,
       schema: {
         tags: ["agents"],
         summary: "List the account's agents",
@@ -86,7 +87,7 @@ export const agentRoutes: FastifyPluginCallback = (app, _opts, done) => {
   app.get(
     "/me/agents/:id",
     {
-      ...base,
+      ...read,
       schema: {
         tags: ["agents"],
         summary: "Fetch one agent",

@@ -16,6 +16,8 @@ import configReducer from "./config/reducer";
 import configSaga from "./config/saga";
 import type customerReducer from "./customer/reducer";
 import type developerReducer from "./developer/reducer";
+import environmentReducer from "./environment/reducer";
+import environmentSaga from "./environment/saga";
 import type paymentReducer from "./payment/reducer";
 import { onStoreRegistered } from "./registry";
 import type resourceKeyReducer from "./resourceKey/reducer";
@@ -31,6 +33,7 @@ const eagerReducers = {
   user: userReducer,
   config: configReducer,
   banner: bannerReducer,
+  environment: environmentReducer,
 };
 
 export interface LazyReducers {
@@ -75,7 +78,12 @@ export const store = createStore(
   composeEnhancers(applyMiddleware(sagaMiddleware)),
 );
 
-sagaMiddleware.run(sessionScoped, [...userSaga, ...configSaga, ...bannerSaga]);
+sagaMiddleware.run(sessionScoped, [
+  ...userSaga,
+  ...configSaga,
+  ...bannerSaga,
+  ...environmentSaga,
+]);
 
 onStoreRegistered(({ name, reducer, watchers }) => {
   Object.assign(lazyReducers, { [name]: reducer });

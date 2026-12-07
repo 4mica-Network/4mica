@@ -10,6 +10,7 @@ import {
 } from "@/schema/trust";
 import { resourceTag } from "@/services/cache";
 import { prisma } from "@/services/db";
+import { PUBLIC_ENVIRONMENT } from "@/services/environment";
 import {
   hasSettledPayment,
   type ResourceKind,
@@ -44,6 +45,7 @@ const resolveTarget = async (
 ): Promise<Target | null> => {
   const where = {
     id: resource.id,
+    ...PUBLIC_ENVIRONMENT,
     deletedAt: null,
     ...(publicOnly ? { visibility: PUBLIC_VISIBILITY } : {}),
   };

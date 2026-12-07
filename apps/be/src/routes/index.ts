@@ -14,6 +14,7 @@ import { paymentRoutes } from "./payments";
 import { resourceKeyRoutes } from "./resource-keys";
 import { supportRoutes } from "./support";
 import { trustRoutes } from "./trust";
+import { tunnelRoutes } from "./tunnels";
 import { unsubscribeRoutes } from "./unsubscribe";
 import { verificationRoutes } from "./verification";
 import { walletRoutes } from "./wallets";
@@ -42,6 +43,7 @@ export const routes: RouteRegistration[] = [
   { plugin: configRoutes },
   { plugin: supportRoutes },
   { plugin: cliRoutes },
+  { plugin: tunnelRoutes },
 ];
 
 export {
@@ -59,6 +61,7 @@ export {
   resourceKeyRoutes,
   supportRoutes,
   trustRoutes,
+  tunnelRoutes,
   unsubscribeRoutes,
   verificationRoutes,
   walletRoutes,

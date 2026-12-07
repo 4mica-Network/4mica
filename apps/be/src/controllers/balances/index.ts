@@ -1,5 +1,5 @@
 import { networkForChainId, PAYMENT_NETWORKS } from "@4mica/rules";
-import { coreUnavailable, requireUserId } from "@controllers/shared";
+import { coreUnavailable, requireScope } from "@controllers/shared";
 import { appLogger } from "@logger/index";
 import { getCoreClient } from "@services/core";
 import type { RouteHandler } from "fastify";
@@ -7,13 +7,13 @@ import { zeroAddress } from "viem";
 import { activeWalletsOn } from "./repository";
 
 export const listBalancesHandler: RouteHandler = async (request, reply) => {
-  const userId = requireUserId(request, reply);
-  if (!userId) {
+  const scope = requireScope(request, reply);
+  if (!scope) {
     return reply;
   }
 
   try {
-    const core = await getCoreClient();
+    const core = await getCoreClient(scope.environment);
     if (!core) {
       return coreUnavailable(reply);
     }
@@ -24,7 +24,7 @@ export const listBalancesHandler: RouteHandler = async (request, reply) => {
     }
 
     const [wallets, { tokens }] = await Promise.all([
-      activeWalletsOn(userId, network),
+      activeWalletsOn(scope, network),
       core.rpc.getSupportedTokens(),
     ]);
 
@@ -73,7 +73,8 @@ export const listBalancesHandler: RouteHandler = async (request, reply) => {
     return reply.send({ network, wallets: rows });
   } catch (error) {
     appLogger.error("Could not read balances from 4mica core", {
-      userId,
+      userId: scope.ownerId,
+      environment: scope.environment,
       error,
     });
     return coreUnavailable(reply);

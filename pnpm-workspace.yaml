@@ -41,6 +41,7 @@ catalog:
   '@hookform/resolvers': ^5.2.2
   '@modelcontextprotocol/sdk': ^1.30.0
   '@noble/curves': ^2.2.0
+  '@ngrok/ngrok': ^1.8.1
   '@oclif/core': ^5.1.12
   '@oclif/plugin-autocomplete': ^4.0.6
   '@playwright/test': ^1.64.1

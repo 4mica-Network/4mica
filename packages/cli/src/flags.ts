@@ -8,6 +8,13 @@ export const asset = Flags.string({
     "token symbol, ETH, or a token address; FOURMICA_ASSET does the same",
 });
 
+export const env = Flags.string({
+  helpGroup: "GLOBAL",
+  helpValue: "<sandbox|production>",
+  summary:
+    "the environment to act in; `4mica env use` sets the default, production otherwise",
+});
+
 export const dryRun = Flags.boolean({
   char: "n",
   summary: "check that it would work and show it, without sending anything",
