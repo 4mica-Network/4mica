@@ -1,28 +1,3 @@
-//! Sponsored clearing-cycle settlement: creditors' claims and debtors' payments.
-//!
-//! A creditor whose cycle has been funded is owed money, but claiming it costs a transaction — and
-//! a creditor with no native balance cannot send one. A debtor owes money, and paying it costs a
-//! transaction *plus* an allowance. This module lets the relayer send both for them.
-//!
-//! # Trust model
-//!
-//! `claimNetCreditFor` pays the address the committed Merkle leaf names, for the amount that leaf
-//! fixes, so unlike the withdrawal flow there is nothing for the creditor to sign: a relayer cannot
-//! redirect the payout or inflate it, and the worst it can do is decline to submit.
-//!
-//! A payment is different: it pulls money *out of* the debtor's wallet, so it carries the debtor's
-//! signature — EIP-3009 `receiveWithAuthorization`, or a Permit2 `PermitTransferFrom` for tokens
-//! without EIP-3009. Either way the signature binds the receiver/spender (the ClearingHouse), the
-//! exact amount, and — because both entry points require the nonce to equal the cycle id — the
-//! cycle it settles, so a relayer can change none of them.
-//!
-//! What the relayer *could* do is aim at the wrong contract, so the ClearingHouse address, the
-//! amount and the proof are all resolved from core rather than taken from the request — see
-//! [`actions`].
-//!
-//! As with deposits and withdrawals, verification here is a **gas optimisation, not a security
-//! boundary**. Every check is re-enforced on-chain or by the token.
-
 mod actions;
 mod error;
 
@@ -39,7 +14,7 @@ use crate::deposit::{
     ASSET_TRANSFER_METHOD_EIP3009, ASSET_TRANSFER_METHOD_PERMIT2, Eip2612Permit,
     ensure_permit2_allowance, needs_permit2_allowance, submit_permit,
 };
-use crate::limits::{SponsorGuard, SponsorLimits, SponsorPermit};
+use crate::limits::{RequestCharge, SponsorGuard, SponsorLimits, SponsorPermit};
 use crate::relayer::{ClearingHouse, DepositToken, Relayer};
 
 pub use actions::{ClaimTerms, ClearingActions, OpenCredit, PayTerms};
@@ -48,21 +23,11 @@ pub use error::{ClaimError, PayError};
 use error::{classify_call_error, classify_pay_call_error};
 
 impl ClaimTerms {
-    /// Identifies one claim for in-flight deduplication.
-    ///
-    /// A claim has no nonce, so this keys on the cycle. Two concurrent claims for the same
-    /// (creditor, cycle) are a duplicate, and one of them would revert as `AlreadyClaimed` after
-    /// paying gas — which is exactly what the guard exists to prevent.
     fn dedup_key(&self) -> B256 {
         self.cycle_id
     }
 }
 
-/// Runs every check that can be made without broadcasting.
-///
-/// There is no signature and no validity window, so unlike a withdrawal there is nothing to check
-/// locally — whether the cycle is claimable, funded, and unclaimed is all chain state. The
-/// simulation reads it in one round trip and prices the call at the same time.
 pub async fn verify(
     relayer: &Relayer,
     limits: &SponsorLimits,
@@ -94,27 +59,20 @@ async fn estimate_gas(relayer: &Relayer, terms: &ClaimTerms) -> Result<u64, Clai
         .map_err(classify_call_error)
 }
 
-/// Verifies, reserves capacity, then broadcasts and waits for the receipt.
-///
-/// Re-verifies rather than trusting an earlier `/clearing/claim/verify`: the two are separate
-/// requests, and the creditor may have claimed for themselves in between.
-///
-/// Unlike the withdrawal path, the rate-limit reservation can happen against `creditor` immediately:
-/// core proved the leaf before these terms existed, so it is not merely a claim the caller made.
 pub async fn submit(
     relayer: &Relayer,
     guard: &Arc<SponsorGuard>,
     terms: &ClaimTerms,
+    charge: &mut RequestCharge,
 ) -> Result<B256, ClaimError> {
     verify(relayer, guard.limits(), terms).await?;
 
-    let _permit: SponsorPermit = guard.reserve(terms.creditor, terms.dedup_key())?;
+    let _permit: SponsorPermit = guard.reserve_for(terms.creditor, terms.dedup_key(), charge)?;
 
     let balance = relayer.cached_balance().await?;
     guard.check_relayer_balance(balance)?;
 
-    // Explicit gas rather than estimated: an estimate is advisory, a limit is enforced. Unused gas
-    // is refunded, so this caps the worst case without costing anything normally.
+    // Explicit gas limit: an estimate is advisory, a limit is enforced.
     let pending = relayer
         .clearing_house(terms.clearing_house)
         .claimNetCreditFor(
@@ -148,25 +106,14 @@ pub async fn submit(
 }
 
 impl PayTerms {
-    /// Identifies one payment for in-flight deduplication. The cycle id doubles as the
-    /// authorization's nonce in both schemes (the contract requires it), so keying on it collides
-    /// exactly the submissions that would revert as `AlreadyPaid` or a burnt nonce after paying
-    /// gas.
     fn dedup_key(&self) -> B256 {
         self.cycle_id
     }
 }
 
-/// Which signature scheme pulls the debtor's funds. Mirrors
-/// [`crate::deposit::DepositAuthorization`], travelling under the same x402
-/// `assetTransferMethod` names.
 #[derive(Debug, Clone)]
 pub enum PayAuthorization {
-    /// The token itself verifies the signature and enforces the nonce. Truly gasless.
     Eip3009(ReceiveAuthorization),
-    /// Routed through the canonical Permit2 contract, so it works for any ERC-20 — at the cost of
-    /// a one-time `approve(PERMIT2, ...)`, which `permit` sponsors when the token supports
-    /// EIP-2612 and the debtor has not approved already.
     Permit2 {
         authorization: Permit2Authorization,
         permit: Option<Eip2612Permit>,
@@ -186,7 +133,6 @@ impl PayAuthorization {
             ));
         }
 
-        // Exactly one authorization, mirroring the deposit endpoint's shape.
         let authorization = match (eip3009, permit2) {
             (Some(auth), None) => Self::Eip3009(auth),
             (None, Some(authorization)) => Self::Permit2 {
@@ -205,8 +151,6 @@ impl PayAuthorization {
             }
         };
 
-        // The discriminator is optional — the payload shape already says which scheme this is —
-        // but a mismatch means the caller is confused about what it sent.
         match asset_transfer_method.map(str::trim) {
             None | Some("") => {}
             Some(method) if method == authorization.method() => {}
@@ -224,8 +168,6 @@ impl PayAuthorization {
         Ok(authorization)
     }
 
-    /// The debtor — the signer, whose funds pay the debit. Bound inside the signature in both
-    /// schemes, so it can never be the relayer.
     pub fn from(&self) -> Address {
         match self {
             Self::Eip3009(auth) => auth.from,
@@ -241,8 +183,6 @@ impl PayAuthorization {
     }
 }
 
-/// Runs every payment check that can be made without broadcasting: the authorization's window,
-/// nonce binding and signature, the debtor's token balance, and a priced simulation.
 pub async fn verify_pay(
     relayer: &Relayer,
     limits: &SponsorLimits,
@@ -252,8 +192,6 @@ pub async fn verify_pay(
 ) -> Result<(), PayError> {
     let token = DepositToken::new(terms.asset, relayer.provider());
 
-    // Scheme-specific: expiry semantics, which domain the signature is under, and the replay guard
-    // all differ. Everything after this point is common.
     match auth {
         PayAuthorization::Eip3009(auth) => {
             verify_pay_eip3009(relayer, &token, terms, auth, now).await?
@@ -277,9 +215,7 @@ pub async fn verify_pay(
         });
     }
 
-    // A sponsored permit has not been submitted yet at verification time, so Permit2 still has no
-    // allowance and simulating the payment would revert — a guaranteed false negative rather than
-    // a useful signal. The explicit `.gas(max_gas)` on the send still bounds the cost.
+    // The sponsored permit has not landed yet, so simulating now would always revert.
     if matches!(
         auth,
         PayAuthorization::Permit2 {
@@ -327,8 +263,6 @@ async fn verify_pay_eip3009(
         )));
     }
 
-    // The digest binds the ClearingHouse as receiver and the committed amount — the terms core
-    // proved, not anything the caller sent. A signature over different terms simply mismatches.
     let domain_separator = relayer.token_domain_separator(terms.asset).await?;
     let digest = receive_authorization_digest(
         domain_separator,
@@ -348,8 +282,6 @@ async fn verify_pay_eip3009(
         });
     }
 
-    // Cheap and decisive: a used nonce always reverts, so paying gas to discover that is pure
-    // loss. Best-effort — the simulation is authoritative for tokens without the accessor.
     match token.authorizationState(auth.from, auth.nonce).call().await {
         Ok(true) => return Err(PayError::NonceAlreadyUsed),
         Ok(false) => {}
@@ -385,8 +317,6 @@ async fn verify_pay_permit2(
         )));
     }
 
-    // The digest binds the ClearingHouse as spender and the committed amount — the terms core
-    // proved, not anything the caller sent. A signature over different terms simply mismatches.
     let digest = permit_transfer_from_digest(
         permit2_domain_separator(relayer.chain_id()),
         terms.asset,
@@ -397,8 +327,6 @@ async fn verify_pay_permit2(
     );
     require_signer_from_bytes(&digest, auth.signature.as_ref(), auth.from)?;
 
-    // Permit2 tracks nonces in a bitmap rather than a boolean map; the simulation catches a
-    // reused one, so there is no cheap pre-check worth the extra round trip.
     ensure_permit2_allowance(
         relayer,
         token,
@@ -448,10 +376,6 @@ async fn estimate_pay_gas(
     .map_err(classify_pay_call_error)
 }
 
-/// Verifies, reserves capacity, then broadcasts and waits for the receipt.
-///
-/// Re-verifies rather than trusting an earlier `/clearing/pay/verify`: the two are separate
-/// requests, and the debtor may have paid self-funded in between.
 pub async fn submit_pay(
     relayer: &Relayer,
     guard: &Arc<SponsorGuard>,
@@ -466,8 +390,6 @@ pub async fn submit_pay(
     let balance = relayer.cached_balance().await?;
     guard.check_relayer_balance(balance)?;
 
-    // Submit the sponsored approval first, if one is still needed. Deliberately a separate
-    // transaction: see [`crate::deposit::Eip2612Permit`] for why atomicity is not required.
     if let PayAuthorization::Permit2 {
         authorization,
         permit: Some(permit),
@@ -485,8 +407,7 @@ pub async fn submit_pay(
     }
 
     let contract = relayer.clearing_house(terms.clearing_house);
-    // Explicit gas rather than estimated: an estimate is advisory, a limit is enforced. Unused gas
-    // is refunded, so this caps the worst case without costing anything normally.
+    // Explicit gas limit: an estimate is advisory, a limit is enforced.
     let gas = guard.limits().max_gas;
     let pending = match auth {
         PayAuthorization::Eip3009(auth) => {
@@ -535,8 +456,6 @@ pub async fn submit_pay(
     Ok(receipt.transaction_hash)
 }
 
-/// The wire authorization re-shaped into the contract binding's struct — same fields, different
-/// `sol!` type.
 fn chain_auth(auth: &ReceiveAuthorization) -> ClearingHouse::ReceiveAuthorization {
     ClearingHouse::ReceiveAuthorization {
         from: auth.from,
@@ -549,7 +468,6 @@ fn chain_auth(auth: &ReceiveAuthorization) -> ClearingHouse::ReceiveAuthorizatio
     }
 }
 
-/// [`chain_auth`], for the Permit2 shape.
 fn chain_permit2_auth(auth: &Permit2Authorization) -> ClearingHouse::Permit2Authorization {
     ClearingHouse::Permit2Authorization {
         from: auth.from,
@@ -559,7 +477,6 @@ fn chain_permit2_auth(auth: &Permit2Authorization) -> ClearingHouse::Permit2Auth
     }
 }
 
-/// Validates the identifiers a claim request carries. The rest of the transaction comes from core.
 pub fn parse_creditor(value: &str) -> Result<Address, ClaimError> {
     value
         .trim()
@@ -567,13 +484,10 @@ pub fn parse_creditor(value: &str) -> Result<Address, ClaimError> {
         .map_err(|_| ClaimError::InvalidRequest(format!("invalid creditor address: {value}")))
 }
 
-/// [`parse_cycle_id`], for the payment path's error type.
 pub fn parse_pay_cycle_id(value: &str) -> Result<&str, PayError> {
     parse_cycle_id(value).map_err(|err| PayError::InvalidRequest(err.to_string()))
 }
 
-/// The cycle id is core's identifier, not ours, so it stays a string — but it travels in a URL
-/// path, so anything that could restructure that URL is rejected rather than encoded.
 pub fn parse_cycle_id(value: &str) -> Result<&str, ClaimError> {
     let cycle_id = value.trim();
     if cycle_id.is_empty() {
@@ -633,8 +547,6 @@ mod tests {
         }
     }
 
-    /// A claim has no nonce, so two concurrent submissions for the same cycle must still collide —
-    /// otherwise both broadcast and one reverts as `AlreadyClaimed` after paying gas.
     #[test]
     fn a_claim_dedups_on_its_cycle() {
         let cycle = B256::repeat_byte(0xaa);
@@ -696,8 +608,6 @@ mod tests {
         }
     }
 
-    /// The cycle id is spliced into the path of a GET against core, so anything that could
-    /// restructure that URL must be refused, not encoded.
     #[test]
     fn a_cycle_id_that_could_escape_its_path_segment_is_rejected() {
         for hostile in [
@@ -785,8 +695,6 @@ mod tests {
         ));
     }
 
-    /// An EIP-3009 payment never needs an approval, so a permit alongside one means the caller has
-    /// misunderstood the flow — better to say so than to ignore a signature they paid to produce.
     #[test]
     fn parse_rejects_a_permit_without_permit2() {
         let err = PayAuthorization::parse(
@@ -799,8 +707,6 @@ mod tests {
         assert_eq!(err.code(), ErrorCode::InvalidPayload);
     }
 
-    /// The payload shape and the discriminator must agree, or the caller is confused about what it
-    /// sent and we would silently verify under the wrong scheme.
     #[test]
     fn parse_rejects_a_method_that_contradicts_the_payload() {
         let err = PayAuthorization::parse(
@@ -841,7 +747,6 @@ mod tests {
         assert_eq!(err.code(), ErrorCode::UnsupportedTransferMethod);
     }
 
-    /// The debtor is always the signer, whichever scheme travels.
     #[test]
     fn the_debtor_is_the_signer_in_both_schemes() {
         let debtor = address!("00000000000000000000000000000000000000d1");

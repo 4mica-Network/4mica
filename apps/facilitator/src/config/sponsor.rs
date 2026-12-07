@@ -1,14 +1,3 @@
-//! Throttling knobs for sponsored actions, read from the environment.
-//!
-//! Each action gets its own set under its own prefix (`X402_DEPOSIT_*`, `X402_WITHDRAW_*`,
-//! `X402_CLAIM_*`), so a
-//! burst of one cannot exhaust the budget the other needs — they cost different amounts of gas and
-//! deserve different ceilings. Every value defaults to [`SponsorLimits::default`], so a deployment
-//! that predates gas sponsorship picks up protection without a config change.
-//!
-//! Overrides are validated here rather than at the point of use: a limit that is wrong is only
-//! discovered under load, which is exactly when it is most expensive to find out.
-
 use std::str::FromStr;
 use std::time::Duration;
 
@@ -23,8 +12,6 @@ pub(super) const WITHDRAW_PREFIX: &str = "X402_WITHDRAW";
 pub(super) const CLAIM_PREFIX: &str = "X402_CLAIM";
 pub(super) const PAY_PREFIX: &str = "X402_PAY";
 
-/// Env var names for one action's knobs. Built from a prefix so a new sponsored action needs a
-/// constant rather than six.
 struct EnvKeys {
     max_in_flight: String,
     per_address_limit: String,
@@ -47,8 +34,6 @@ impl EnvKeys {
     }
 }
 
-/// Throttling for one sponsored action, defaulting to [`SponsorLimits::default`] so an existing
-/// deployment picks up protection without a config change.
 pub(super) fn sponsor_limits_from_env(prefix: &str) -> Result<SponsorLimits> {
     let keys = EnvKeys::new(prefix);
     let defaults = SponsorLimits::default();
@@ -59,8 +44,6 @@ pub(super) fn sponsor_limits_from_env(prefix: &str) -> Result<SponsorLimits> {
     let window_secs = parse_env(&keys.window_secs, defaults.window.as_secs())?;
     let max_gas = parse_env(&keys.max_gas, defaults.max_gas)?;
 
-    // Zero would disable the limit entirely, which is never what someone setting it explicitly
-    // means — they would unset the variable instead.
     for (key, value) in [
         (&keys.max_in_flight, max_in_flight as u64),
         (&keys.per_address_limit, per_address_limit as u64),
@@ -157,9 +140,6 @@ mod tests {
         );
     }
 
-    /// Zero disables a limit outright. Nobody sets a throttle to zero meaning "no throttle" — they
-    /// unset it — so this is far more likely a typo than an intent, and silently honouring it would
-    /// remove a control the operator believes is on.
     #[test]
     #[serial]
     fn zero_is_rejected_rather_than_treated_as_unlimited() {
@@ -182,7 +162,6 @@ mod tests {
         }
     }
 
-    /// The two actions read different variables, so tuning one must not move the other.
     #[test]
     #[serial]
     fn the_prefixes_are_independent() {
@@ -196,8 +175,6 @@ mod tests {
         assert_eq!(deposit.max_gas, SponsorLimits::default().max_gas);
     }
 
-    /// The balance floor is a `uint256` of wei, well past `u64`, so it is parsed as `U256` rather
-    /// than through [`parse_env`].
     #[test]
     #[serial]
     fn min_relayer_balance_accepts_a_value_beyond_u64() {

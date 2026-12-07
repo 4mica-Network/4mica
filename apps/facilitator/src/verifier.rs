@@ -8,7 +8,6 @@ pub trait ReceiptValidator: Send + Sync {
     fn verify_receipt(&self, receipt: &GuaranteeReceipt) -> Result<Guarantee, String>;
 }
 
-/// Accepts receipts signed by the guarantee signer core names, under the GuaranteeRegistry domain.
 pub struct ReceiptVerifier {
     domain: Eip712Domain,
     signer: Address,
@@ -26,11 +25,6 @@ impl ReceiptValidator for ReceiptVerifier {
     }
 }
 
-/// Checks that `request` is signed by the payer it names, under the ClearingHouse `domain`.
-///
-/// Mirrors core's check, including its canonical-form rule (`v` of 27 or 28, low `s`): core
-/// refuses anything else at `/settle`, so accepting it here would only move the refusal to after
-/// the seller has served the resource.
 pub fn verify_payer_signature(
     request: &PaymentRequest,
     domain: &Eip712Domain,
@@ -204,7 +198,6 @@ mod tests {
         }
     }
 
-    /// Core only accepts `v` of 27 or 28, so the 0/1 form a valid key can also produce is refused.
     #[test]
     fn rejects_a_non_canonical_recovery_id() {
         let payer = PrivateKeySigner::random();

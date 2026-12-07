@@ -11,8 +11,6 @@ use tracing::warn;
 
 const TTL: Duration = Duration::from_secs(300);
 const FETCH_TIMEOUT: Duration = Duration::from_secs(5);
-/// How long a failed fetch is trusted before core is asked again. Without it every deposit to a
-/// network whose core is down would wait out [`FETCH_TIMEOUT`] once more.
 const RETRY_AFTER_FAILURE: Duration = Duration::from_secs(30);
 
 type TokenSet = Arc<HashSet<Address>>;
@@ -57,8 +55,6 @@ impl AcceptedTokens {
         self.load().await.map(|tokens| tokens.contains(&asset))
     }
 
-    /// The accepted tokens, or `None` when core has never answered. A list past its TTL is still
-    /// served while core is failing, since core rarely changes it.
     async fn load(&self) -> Option<TokenSet> {
         let stale = {
             let cache = self.cached.read().await;

@@ -1,13 +1,3 @@
-//! Resolving a clearing cycle's terms from core.
-//!
-//! The client names only a cycle and a participant; everything the transaction actually depends
-//! on — the ClearingHouse address, the amount, the Merkle proof — comes from here. That is the
-//! whole security argument for the endpoints: a caller cannot aim the relayer's key at another
-//! contract, nor settle an amount the committed leaf does not fix.
-//!
-//! Reading another participant's terms needs the facilitator role on core, which is why this
-//! carries the same [`AuthSession`] the guarantee issuer uses.
-
 use std::str::FromStr;
 use std::sync::Arc;
 
@@ -23,7 +13,6 @@ use crate::error_body::parse_error_message;
 
 use super::{ClaimError, PayError};
 
-/// Everything `claimNetCreditFor` needs, resolved from core rather than taken from the caller.
 #[derive(Debug, Clone)]
 pub struct ClaimTerms {
     pub clearing_house: Address,
@@ -33,9 +22,6 @@ pub struct ClaimTerms {
     pub proof: Vec<B256>,
 }
 
-/// Everything `payNetDebitWithAuthorization` needs except the debtor's signature, resolved from
-/// core rather than taken from the caller. `asset` is what the authorization's digest is built
-/// against; core never serves a native-asset debit here (see [`parse_pay_terms`]).
 #[derive(Debug, Clone)]
 pub struct PayTerms {
     pub clearing_house: Address,
@@ -61,7 +47,6 @@ impl ClearingActions {
         }
     }
 
-    /// The terms of `creditor`'s net credit for `cycle_id`.
     pub async fn claim_terms(
         &self,
         cycle_id: &str,
@@ -74,7 +59,6 @@ impl ClearingActions {
         parse_terms(action, creditor)
     }
 
-    /// The terms of `debtor`'s net debit for `cycle_id`.
     pub async fn pay_terms(&self, cycle_id: &str, debtor: Address) -> Result<PayTerms, PayError> {
         let action = self
             .fetch_action(cycle_id, debtor, "pay_net_debit")
@@ -93,7 +77,6 @@ impl ClearingActions {
         Ok(open_credits_in(positions))
     }
 
-    /// GETs core's clearing-action endpoint; the error is the reason the action was unavailable.
     async fn fetch_action(
         &self,
         cycle_id: &str,
@@ -196,8 +179,6 @@ fn open_credits_in(positions: PositionsResponse) -> Vec<OpenCredit> {
         .collect()
 }
 
-/// Converts core's response into typed terms, refusing anything that does not describe the claim
-/// that was asked for.
 fn parse_terms(
     action: ClearingSettlementActionResponse,
     creditor: Address,
@@ -208,8 +189,7 @@ fn parse_terms(
         });
     }
 
-    // Core echoes the participant it proved. A disagreement means the proof belongs to someone
-    // else, and submitting it would pay them instead.
+    // Core echoes the participant it proved: a mismatch means the proof is someone else's.
     let proven =
         parse_address(&action.participant, "participant").map_err(ClaimError::ActionUnavailable)?;
     if proven != creditor {
@@ -235,9 +215,6 @@ fn parse_terms(
     })
 }
 
-/// Converts core's response into typed debit terms, refusing anything that does not describe the
-/// payment that was asked for — including a native-asset cycle, which has no authorization to pull
-/// funds with.
 fn parse_pay_terms(
     action: ClearingSettlementActionResponse,
     debtor: Address,
@@ -248,8 +225,7 @@ fn parse_pay_terms(
         });
     }
 
-    // Core echoes the participant it proved. A disagreement means the proof belongs to someone
-    // else, and the leaf would not verify against this debtor.
+    // Core echoes the participant it proved: a mismatch means the proof is someone else's.
     let proven =
         parse_address(&action.participant, "participant").map_err(PayError::ActionUnavailable)?;
     if proven != debtor {
@@ -334,8 +310,6 @@ mod tests {
         assert_eq!(terms.proof, vec![B256::repeat_byte(0xbb)]);
     }
 
-    /// A debit action carries a payable value and a debtor's proof; submitting it as a claim would
-    /// be a different transaction entirely.
     #[test]
     fn a_debit_action_is_refused() {
         let err = parse_terms(
@@ -346,8 +320,6 @@ mod tests {
         assert_eq!(err.code(), ErrorCode::ClearingActionMismatch);
     }
 
-    /// The proof proves whoever core names. Submitting one for a different creditor would pay them
-    /// instead of the account the caller asked about.
     #[test]
     fn a_proof_for_another_participant_is_refused() {
         let other = address!("000000000000000000000000000000000000dead");
@@ -383,8 +355,6 @@ mod tests {
         assert_eq!(terms.proof, vec![B256::repeat_byte(0xbb)]);
     }
 
-    /// The mirror image of `a_debit_action_is_refused`: a claim action pays out rather than pulls
-    /// in, and submitting it as a payment would be a different transaction entirely.
     #[test]
     fn a_claim_action_is_refused_for_a_payment() {
         let mut action = pay_response(DEBTOR, TOKEN);
@@ -401,8 +371,6 @@ mod tests {
         assert_eq!(err.code(), ErrorCode::ClearingActionMismatch);
     }
 
-    /// A native cycle has no token to sign an authorization against, so the request is refused
-    /// outright rather than failing later as an unusable digest.
     #[test]
     fn a_native_asset_debit_is_refused() {
         let err =
