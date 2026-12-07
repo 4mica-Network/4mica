@@ -94,6 +94,8 @@ response = session.get("http://localhost:5000/premium-content")
 print(response.status_code, response.json())
 ```
 
+x402 pays at most `$1` a payment by default, in the tokens 4Mica core lists for the network. To pay more, raise the cap with `client.set_spend_controls({"max_amount_per_payment": "$5"})`.
+
 ## What happens
 
 1. The buyer requests `/premium-content` without payment.
