@@ -940,6 +940,40 @@ async fn settle_propagates_issue_errors() {
     assert_eq!(issuer.issue_calls(), 1);
 }
 
+/// A failed settlement names the network the request was for, whichever network is configured
+/// first and whether or not this facilitator serves the one asked for.
+#[tokio::test]
+async fn a_failed_settle_reports_the_network_of_the_request() {
+    const BASE_SEPOLIA: &str = "eip155:84532";
+    const NOT_SERVED: &str = "eip155:1";
+    let state = Arc::new(state_serving(&["eip155:11155111", BASE_SEPOLIA]));
+
+    for (network, reason) in [
+        (BASE_SEPOLIA, "invalid_4mica_credit_amount_mismatch"),
+        (NOT_SERVED, "invalid_network"),
+    ] {
+        let mut requirements = sample_requirements();
+        requirements.network = network.into();
+        requirements.max_amount_required = "11".into();
+        let request_body = SettleRequest {
+            x402_version: Some(1),
+            payment_payload: payment_payload_v1_with_scheme("4mica-credit", network, "10"),
+            payment_requirements: requirements,
+        };
+
+        let response = build_router(state.clone())
+            .oneshot(post_json("/settle", &request_body))
+            .await
+            .unwrap();
+        let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        let payload: Value = serde_json::from_slice(&body).unwrap();
+
+        assert_eq!(payload["success"], false);
+        assert_eq!(payload["errorReason"], reason);
+        assert_eq!(payload["network"], network);
+    }
+}
+
 /// Core's refusal reaches the seller with its code and details intact, so the payer can act on
 /// it: checkpoint, re-sign for another cycle, or deposit.
 #[tokio::test]

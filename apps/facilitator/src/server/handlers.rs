@@ -25,6 +25,7 @@ use crate::clearing::{
 };
 use crate::deposit::{self, DepositError, DepositIntent};
 use crate::error_code::{ErrorCode, Refusal};
+use crate::limits::RequestCharge;
 use crate::relayer::{NoRelayer, Relayer};
 use crate::tokens::Acceptance;
 use crate::withdraw::{self, WithdrawError, WithdrawIntent};
@@ -290,7 +291,13 @@ async fn run_claim(
         return claim_open_credits(state, &request).await;
     }
     let (relayer, terms) = resolve_claim(state, &request).await?;
-    let tx_hash = clearing::submit(relayer, state.claim_guard(), &terms).await?;
+    let tx_hash = clearing::submit(
+        relayer,
+        state.claim_guard(),
+        &terms,
+        &mut RequestCharge::default(),
+    )
+    .await?;
     Ok(ClaimResponse::success(tx_hash, relayer.network(), &terms))
 }
 
@@ -319,8 +326,9 @@ async fn claim_open_credits(
     let actions = clearing_actions(state, relayer.network())?;
 
     let mut claims = Vec::new();
+    let mut charge = RequestCharge::default();
     for credit in credits.iter().take(MAX_CYCLES_PER_CLAIM) {
-        match claim_open_credit(state, relayer, actions, credit, creditor).await {
+        match claim_open_credit(state, relayer, actions, credit, creditor, &mut charge).await {
             Ok(claimed) => claims.push(claimed),
             Err(err) => {
                 if err.blocked().is_some() {
@@ -353,10 +361,11 @@ async fn claim_open_credit(
     actions: &ClearingActions,
     credit: &OpenCredit,
     creditor: Address,
+    charge: &mut RequestCharge,
 ) -> Result<CycleClaim, ClaimError> {
     let cycle_id = clearing::parse_cycle_id(&credit.cycle_id_text)?;
     let terms = actions.claim_terms(cycle_id, creditor).await?;
-    let tx_hash = clearing::submit(relayer, state.claim_guard(), &terms).await?;
+    let tx_hash = clearing::submit(relayer, state.claim_guard(), &terms, charge).await?;
     log_claim_submitted(
         &format!("{tx_hash:#x}"),
         &format!("{creditor:#x}"),
@@ -627,7 +636,10 @@ async fn settle_handler(
         Err(err) => {
             let failure = err.failure(ErrorCode::UnexpectedSettleError);
             warn!(reason = %err, code = %failure.reason, "settlement failed");
-            Json(SettleResponse::failed(failure, state.network()))
+            Json(SettleResponse::failed(
+                failure,
+                &request.payment_requirements.network,
+            ))
         }
     }
 }

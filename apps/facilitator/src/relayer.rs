@@ -22,7 +22,7 @@ use sdk_4mica::Address;
 use sdk_4mica::contract::Core4Mica::{self, Core4MicaInstance};
 use tokio::sync::RwLock;
 
-use crate::config::{NetworkConfig, PublicParameters};
+use crate::config::{NetworkConfig, PublicParameters, caip2_chain_id};
 use crate::deposit::{DepositError, revert_without_data};
 use crate::withdraw::WithdrawError;
 
@@ -328,19 +328,6 @@ impl Relayer {
     }
 }
 
-/// Extracts the numeric chain id from a CAIP-2 identifier such as `eip155:84532`.
-fn caip2_chain_id(network: &str) -> Result<u64> {
-    let (namespace, reference) = network
-        .split_once(':')
-        .with_context(|| format!("network {network} is not a CAIP-2 identifier"))?;
-    if namespace != "eip155" {
-        anyhow::bail!("relayer only supports eip155 networks, got {namespace}");
-    }
-    reference
-        .parse::<u64>()
-        .with_context(|| format!("network {network} has a non-numeric chain reference"))
-}
-
 fn token_separator_error(token: Address, err: alloy::contract::Error) -> DepositError {
     match revert_without_data(&err) {
         Some(reason) => DepositError::SimulationReverted(format!(
@@ -409,29 +396,5 @@ mod tests {
             token_separator_error(token, unanswered()),
             DepositError::Chain(_)
         ));
-    }
-
-    #[test]
-    fn caip2_chain_id_extracts_the_reference() {
-        assert_eq!(caip2_chain_id("eip155:84532").unwrap(), 84532);
-    }
-
-    #[test]
-    fn caip2_chain_id_rejects_non_eip155_namespaces() {
-        let err = caip2_chain_id("solana:mainnet").expect_err("expected namespace rejection");
-        assert!(
-            err.to_string().contains("only supports eip155"),
-            "unexpected error: {err}"
-        );
-    }
-
-    #[test]
-    fn caip2_chain_id_rejects_a_missing_reference() {
-        assert!(caip2_chain_id("eip155").is_err());
-    }
-
-    #[test]
-    fn caip2_chain_id_rejects_a_non_numeric_reference() {
-        assert!(caip2_chain_id("eip155:mainnet").is_err());
     }
 }

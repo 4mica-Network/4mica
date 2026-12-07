@@ -39,7 +39,7 @@ use crate::deposit::{
     ASSET_TRANSFER_METHOD_EIP3009, ASSET_TRANSFER_METHOD_PERMIT2, Eip2612Permit,
     ensure_permit2_allowance, needs_permit2_allowance, submit_permit,
 };
-use crate::limits::{SponsorGuard, SponsorLimits, SponsorPermit};
+use crate::limits::{RequestCharge, SponsorGuard, SponsorLimits, SponsorPermit};
 use crate::relayer::{ClearingHouse, DepositToken, Relayer};
 
 pub use actions::{ClaimTerms, ClearingActions, OpenCredit, PayTerms};
@@ -101,14 +101,18 @@ async fn estimate_gas(relayer: &Relayer, terms: &ClaimTerms) -> Result<u64, Clai
 ///
 /// Unlike the withdrawal path, the rate-limit reservation can happen against `creditor` immediately:
 /// core proved the leaf before these terms existed, so it is not merely a claim the caller made.
+///
+/// `charge` is the request's: a sweep passes the same one for every cycle, so the creditor's
+/// per-address limit counts the sweep once rather than once per cycle.
 pub async fn submit(
     relayer: &Relayer,
     guard: &Arc<SponsorGuard>,
     terms: &ClaimTerms,
+    charge: &mut RequestCharge,
 ) -> Result<B256, ClaimError> {
     verify(relayer, guard.limits(), terms).await?;
 
-    let _permit: SponsorPermit = guard.reserve(terms.creditor, terms.dedup_key())?;
+    let _permit: SponsorPermit = guard.reserve_for(terms.creditor, terms.dedup_key(), charge)?;
 
     let balance = relayer.cached_balance().await?;
     guard.check_relayer_balance(balance)?;

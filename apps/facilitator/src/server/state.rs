@@ -286,13 +286,6 @@ impl AppState {
         tokens.contains(asset).await
     }
 
-    pub fn network(&self) -> &str {
-        self.four_mica
-            .first()
-            .map(|handler| handler.network())
-            .unwrap_or("unknown")
-    }
-
     pub fn validate_version(&self, version: u8) -> Result<(), ValidationError> {
         let four_mica_supports = self
             .four_mica
@@ -438,10 +431,6 @@ impl FourMicaHandler {
             payment_domain,
             validators,
         }
-    }
-
-    pub(crate) fn network(&self) -> &str {
-        &self.network
     }
 
     fn matches(&self, scheme: &str, network: &str) -> bool {

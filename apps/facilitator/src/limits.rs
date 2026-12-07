@@ -90,6 +90,17 @@ impl Default for SponsorLimits {
     }
 }
 
+/// Whether a request has already been counted against its address's per-window limit.
+///
+/// The limit counts requests, not transactions: a claim sweep submits one transaction per cycle for
+/// the same creditor, and counting each would stop it at `per_address_limit` cycles however many
+/// it was asked to claim. One of these is shared by every reservation a request makes, so the
+/// first to succeed is counted and the rest are not. The request must be for a single address.
+#[derive(Debug, Default)]
+pub struct RequestCharge {
+    counted: bool,
+}
+
 #[derive(Default)]
 struct GuardState {
     /// Submission times per verified address, pruned to the window on access.
@@ -143,6 +154,18 @@ impl SponsorGuard {
         from: Address,
         nonce: B256,
     ) -> Result<SponsorPermit, ThrottleError> {
+        self.reserve_for(from, nonce, &mut RequestCharge::default())
+    }
+
+    /// [`Self::reserve`] for a request that may submit more than once for `from`: only the first
+    /// reservation `charge` sees counts against the per-address limit. The in-flight cap and the
+    /// duplicate check apply to every one of them.
+    pub fn reserve_for(
+        self: &Arc<Self>,
+        from: Address,
+        nonce: B256,
+        charge: &mut RequestCharge,
+    ) -> Result<SponsorPermit, ThrottleError> {
         let now = Instant::now();
         let mut state = self.lock();
 
@@ -153,6 +176,27 @@ impl SponsorGuard {
             return Err(ThrottleError::DuplicateInFlight);
         }
 
+        if !charge.counted {
+            self.count_against_address(&mut state, from, now)?;
+            charge.counted = true;
+        }
+        // Inserted last: every failure path above returns before reserving, so there is nothing to
+        // roll back and no way to leak a slot.
+        state.in_flight.insert((from, nonce));
+
+        Ok(SponsorPermit {
+            guard: Arc::clone(self),
+            from,
+            nonce,
+        })
+    }
+
+    fn count_against_address(
+        &self,
+        state: &mut GuardState,
+        from: Address,
+        now: Instant,
+    ) -> Result<(), ThrottleError> {
         // Sweep before tracking a new address so the map holds only genuinely-active callers.
         // Rate-limited so address spam cannot make every request re-scan the whole map under the
         // lock — that would amplify exactly the attack the cap defends against.
@@ -182,15 +226,7 @@ impl SponsorGuard {
             return Err(ThrottleError::AddressRateLimited { address: from });
         }
         seen.push_back(now);
-        // Inserted last: every failure path above returns before reserving, so there is nothing to
-        // roll back and no way to leak a slot.
-        state.in_flight.insert((from, nonce));
-
-        Ok(SponsorPermit {
-            guard: Arc::clone(self),
-            from,
-            nonce,
-        })
+        Ok(())
     }
 
     pub fn check_relayer_balance(&self, balance: U256) -> Result<(), ThrottleError> {
@@ -344,6 +380,71 @@ mod tests {
             .reserve(addr(1), B256::repeat_byte(9))
             .expect_err("expected duplicate rejection");
         assert!(matches!(err, ThrottleError::DuplicateInFlight));
+    }
+
+    /// A claim sweep is one request however many cycles it claims, so it must not use up the
+    /// creditor's budget cycle by cycle — and the next request still finds it spent.
+    #[test]
+    fn a_request_counts_once_against_its_address_however_often_it_reserves() {
+        let guard = SponsorGuard::new(SponsorLimits {
+            per_address_limit: 1,
+            ..limits()
+        });
+        let mut request = RequestCharge::default();
+        for cycle in 0..20 {
+            guard
+                .reserve_for(addr(1), B256::repeat_byte(cycle), &mut request)
+                .expect("the request was already counted");
+        }
+
+        let err = guard
+            .reserve(addr(1), B256::repeat_byte(0xff))
+            .expect_err("a second request is over the limit");
+        assert!(matches!(err, ThrottleError::AddressRateLimited { .. }));
+    }
+
+    /// A request refused by the per-address limit was not counted, so its later reservations are
+    /// refused too rather than waved through.
+    #[test]
+    fn a_request_refused_by_the_address_limit_stays_refused() {
+        let guard = SponsorGuard::new(SponsorLimits {
+            per_address_limit: 1,
+            ..limits()
+        });
+        let _earlier = guard.reserve(addr(1), B256::repeat_byte(1)).expect("first");
+
+        let mut request = RequestCharge::default();
+        for cycle in 2..4 {
+            let err = guard
+                .reserve_for(addr(1), B256::repeat_byte(cycle), &mut request)
+                .expect_err("the address is over its limit");
+            assert!(matches!(err, ThrottleError::AddressRateLimited { .. }));
+        }
+    }
+
+    /// Counting once does not lift the other controls: a request's later reservations still take
+    /// an in-flight slot and are still deduplicated.
+    #[test]
+    fn a_counted_request_is_still_bound_by_the_in_flight_checks() {
+        let guard = SponsorGuard::new(SponsorLimits {
+            max_in_flight: 2,
+            ..limits()
+        });
+        let mut request = RequestCharge::default();
+        let _a = guard
+            .reserve_for(addr(1), B256::repeat_byte(1), &mut request)
+            .expect("a");
+        let duplicate = guard
+            .reserve_for(addr(1), B256::repeat_byte(1), &mut request)
+            .expect_err("same authorization");
+        assert!(matches!(duplicate, ThrottleError::DuplicateInFlight));
+        let _b = guard
+            .reserve_for(addr(1), B256::repeat_byte(2), &mut request)
+            .expect("b");
+        let full = guard
+            .reserve_for(addr(1), B256::repeat_byte(3), &mut request)
+            .expect_err("in-flight cap");
+        assert!(matches!(full, ThrottleError::TooManyInFlight));
     }
 
     /// A rejected reservation must not consume the slot it was denied.

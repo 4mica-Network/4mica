@@ -126,12 +126,17 @@ struct NetworkEnvConfig {
 
 const PUBLIC_PARAMS_TIMEOUT: Duration = Duration::from_secs(10);
 
-pub async fn load_public_params(api_base: &Url) -> Result<PublicParameters> {
+/// Reads the public parameters of the core at `api_base`, which must be the core for `network`.
+pub async fn load_public_params(api_base: &Url, network: &str) -> Result<PublicParameters> {
     let params = fetch_public_params(api_base).await?;
-    public_parameters_from_core(params)
+    public_parameters_from_core(params, network)
 }
 
-fn public_parameters_from_core(params: CorePublicParameters) -> Result<PublicParameters> {
+fn public_parameters_from_core(
+    params: CorePublicParameters,
+    network: &str,
+) -> Result<PublicParameters> {
+    ensure_core_is_on_network(params.chain_id, network)?;
     ensure_core_accepts_our_payload_version(&params.supported_payment_payload_versions)?;
     let guarantee_signer = core_address(&params.guarantee_signer, "guarantee_signer")?;
     let guarantee_registry = core_address(
@@ -400,6 +405,35 @@ pub fn validate_caip2_network(value: &str) -> Result<()> {
     Ok(())
 }
 
+/// Extracts the numeric chain id from a CAIP-2 identifier such as `eip155:84532`.
+pub fn caip2_chain_id(network: &str) -> Result<u64> {
+    let (namespace, reference) = network
+        .split_once(':')
+        .with_context(|| format!("network {network} is not a CAIP-2 identifier"))?;
+    if namespace != "eip155" {
+        bail!("only eip155 networks are supported, got {namespace}");
+    }
+    reference
+        .parse::<u64>()
+        .with_context(|| format!("network {network} has a non-numeric chain reference"))
+}
+
+/// Fails unless core runs on the chain its configured network names.
+///
+/// Nothing else ties the two together: the network id is only a label that `/supported` advertises
+/// and requests are matched against, while every address and signing domain comes from core. With
+/// the wrong `coreApiUrl`, the facilitator would advertise one chain and issue guarantees that
+/// settle on another.
+fn ensure_core_is_on_network(core_chain_id: u64, network: &str) -> Result<()> {
+    let expected = caip2_chain_id(network)?;
+    if core_chain_id != expected {
+        bail!(
+            "core reports chain id {core_chain_id}, but it is configured as the core for network              {network} (chain id {expected}); fix the network or its core API URL"
+        );
+    }
+    Ok(())
+}
+
 async fn fetch_public_params(base: &Url) -> Result<CorePublicParameters> {
     let mut url = base.clone();
     url.set_path("core/public-params");
@@ -442,6 +476,9 @@ mod tests {
     use serial_test::serial;
     use std::env;
 
+    /// The network [`sample_core_params`] is the core for.
+    const SEPOLIA: &str = "eip155:11155111";
+
     fn sample_core_params() -> CorePublicParameters {
         CorePublicParameters {
             guarantee_signer: "0x0000000000000000000000000000000000000003".into(),
@@ -477,7 +514,7 @@ mod tests {
         clear_network_env();
         let params = sample_core_params();
 
-        let public_params = public_parameters_from_core(params).expect("public params");
+        let public_params = public_parameters_from_core(params, SEPOLIA).expect("public params");
         assert_eq!(
             public_params.contract_address,
             Address::from_str("0x0000000000000000000000000000000000000001").unwrap()
@@ -497,7 +534,7 @@ mod tests {
         clear_network_env();
         let params = sample_core_params();
 
-        let public_params = public_parameters_from_core(params).expect("public params");
+        let public_params = public_parameters_from_core(params, SEPOLIA).expect("public params");
         assert_eq!(
             public_params.payment_domain,
             clearing_house_domain(
@@ -516,7 +553,7 @@ mod tests {
         let mut params = sample_core_params();
         params.clearing_house_address = String::new();
 
-        let err = public_parameters_from_core(params).unwrap_err();
+        let err = public_parameters_from_core(params, SEPOLIA).unwrap_err();
         assert!(
             err.to_string().contains("invalid clearing_house_address"),
             "unexpected error: {err}"
@@ -530,7 +567,7 @@ mod tests {
         let mut params = sample_core_params();
         params.contract_address = "0xnot-an-address".into();
 
-        let err = public_parameters_from_core(params).unwrap_err();
+        let err = public_parameters_from_core(params, SEPOLIA).unwrap_err();
         assert!(
             err.to_string().contains("invalid contract_address"),
             "unexpected error: {err}"
@@ -546,8 +583,47 @@ mod tests {
         let mut params = sample_core_params();
         params.ethereum_http_rpc_url = String::new();
 
-        let public_params = public_parameters_from_core(params).expect("public params");
+        let public_params = public_parameters_from_core(params, SEPOLIA).expect("public params");
         assert!(public_params.ethereum_http_rpc_url.is_none());
+    }
+
+    /// The pairing `.env.example` once shipped: Ethereum Sepolia's network id with Base Sepolia's
+    /// core. It must not load, or `/supported` advertises a chain no guarantee settles on.
+    #[test]
+    fn public_parameters_from_core_rejects_a_core_on_another_chain() {
+        let mut params = sample_core_params();
+        params.chain_id = 84532;
+
+        let err = public_parameters_from_core(params, SEPOLIA).unwrap_err();
+        let message = err.to_string();
+        assert!(
+            message.contains("84532") && message.contains(SEPOLIA),
+            "the error must name both chains: {message}"
+        );
+    }
+
+    #[test]
+    fn caip2_chain_id_extracts_the_reference() {
+        assert_eq!(caip2_chain_id("eip155:84532").unwrap(), 84532);
+    }
+
+    #[test]
+    fn caip2_chain_id_rejects_non_eip155_namespaces() {
+        let err = caip2_chain_id("solana:mainnet").expect_err("expected namespace rejection");
+        assert!(
+            err.to_string().contains("only eip155 networks"),
+            "unexpected error: {err}"
+        );
+    }
+
+    #[test]
+    fn caip2_chain_id_rejects_a_missing_reference() {
+        assert!(caip2_chain_id("eip155").is_err());
+    }
+
+    #[test]
+    fn caip2_chain_id_rejects_a_non_numeric_reference() {
+        assert!(caip2_chain_id("eip155:mainnet").is_err());
     }
 
     #[test]
@@ -771,7 +847,7 @@ mod tests {
         let mut params = sample_core_params();
         params.supported_payment_payload_versions = vec![PAYMENT_PAYLOAD_VERSION + 1];
 
-        let err = public_parameters_from_core(params).unwrap_err();
+        let err = public_parameters_from_core(params, SEPOLIA).unwrap_err();
         assert!(
             err.to_string().contains("this facilitator decodes"),
             "unexpected error: {err}"
@@ -785,7 +861,7 @@ mod tests {
         clear_network_env();
         let params = sample_core_params();
 
-        let public_params = public_parameters_from_core(params).expect("public params");
+        let public_params = public_parameters_from_core(params, SEPOLIA).expect("public params");
         assert_eq!(
             public_params.guarantee_signer,
             Address::from_str("0x0000000000000000000000000000000000000003").unwrap()
@@ -806,7 +882,7 @@ mod tests {
         let mut params = sample_core_params();
         params.guarantee_signer = String::new();
 
-        let err = public_parameters_from_core(params).unwrap_err();
+        let err = public_parameters_from_core(params, SEPOLIA).unwrap_err();
         assert!(
             err.to_string().contains("invalid guarantee_signer"),
             "unexpected error: {err}"
@@ -819,7 +895,7 @@ mod tests {
         clear_network_env();
         let params = sample_core_params();
 
-        let public_params = public_parameters_from_core(params).expect("public params");
+        let public_params = public_parameters_from_core(params, SEPOLIA).expect("public params");
         assert_eq!(public_params.validators, vec!["https://validator.example"]);
     }
 
@@ -830,7 +906,7 @@ mod tests {
         let mut params = sample_core_params();
         params.validators = vec!["   ".into()];
 
-        let err = public_parameters_from_core(params).unwrap_err();
+        let err = public_parameters_from_core(params, SEPOLIA).unwrap_err();
         assert!(
             err.to_string().contains("validators cannot contain empty"),
             "unexpected error: {err}"

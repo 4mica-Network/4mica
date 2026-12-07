@@ -95,7 +95,7 @@ impl Network {
     }
 
     pub async fn refresh(&mut self) -> anyhow::Result<bool> {
-        let params = load_public_params(&self.config.core_api_base_url)
+        let params = load_public_params(&self.config.core_api_base_url, &self.config.id)
             .await
             .with_context(|| {
                 format!(
