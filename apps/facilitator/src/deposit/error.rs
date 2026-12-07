@@ -1,18 +1,3 @@
-//! Deposit failures, and how chain errors are turned into them.
-//!
-//! Every variant maps to an [`ErrorCode`] so callers branch on an identifier rather than on prose,
-//! and [`is_retryable`](DepositError::is_retryable) says whether repeating the identical request
-//! could ever help.
-//!
-//! The distinctions worth knowing are the ones a client acts on differently:
-//!
-//! * [`Broadcast`](DepositError::Broadcast) — nothing was submitted, safe to retry.
-//! * [`ReceiptUnavailable`](DepositError::ReceiptUnavailable) — it *was* submitted and may still
-//!   land, so retrying risks a second deposit.
-//! * [`RevertedOnChain`](DepositError::RevertedOnChain) — mined and reverted, so gas was spent.
-//! * [`SimulationReverted`](DepositError::SimulationReverted) — we declined before spending
-//!   anything.
-
 use alloy::primitives::{Address, B256, U256};
 use sdk_4mica::contract::Core4Mica::Core4MicaErrors;
 use serde_json::{Value, json};
@@ -58,15 +43,10 @@ pub enum DepositError {
     SimulationReverted(String),
     #[error("chain error: {0:#}")]
     Chain(#[from] anyhow::Error),
-    /// Nothing was submitted — safe to retry with the same authorization.
     #[error("failed to broadcast deposit: {0}")]
     Broadcast(String),
-    /// The transaction *was* broadcast but its outcome is unknown. Distinct from [`Self::Broadcast`]
-    /// because retrying risks a double submission; poll `tx_hash` instead.
     #[error("deposit {tx_hash} was broadcast but its receipt could not be read: {reason}")]
     ReceiptUnavailable { tx_hash: B256, reason: String },
-    /// Mined and reverted, so gas *was* spent. Distinct from [`Self::SimulationReverted`], which
-    /// means we declined before spending anything.
     #[error("deposit {tx_hash} reverted on-chain")]
     RevertedOnChain { tx_hash: B256 },
     #[error("too many deposit requests; retry shortly")]
@@ -81,16 +61,6 @@ pub enum DepositError {
     RelayerBalanceTooLow { balance: U256, floor: U256 },
     #[error("deposit needs {estimated} gas, above the sponsored ceiling of {ceiling}")]
     GasCeilingExceeded { estimated: u64, ceiling: u64 },
-    /// Permit2's one-time on-chain approval is missing. Distinct because the payer can fix it —
-    /// mirrors x402's `PERMIT2_ALLOWANCE_REQUIRED` precondition.
-    ///
-    /// Carries `eip2612_nonce` when the token supports EIP-2612, so a client can sign a sponsored
-    /// permit and retry **without an Ethereum RPC of its own** — the nonce is the only input it
-    /// could not otherwise obtain. `None` means the token has no EIP-2612 surface and the payer
-    /// must submit the approval themselves.
-    ///
-    /// Boxed: it is the largest variant by some margin, and inlining it would widen every
-    /// `Result<_, DepositError>` on the hot path.
     #[error(
         "{} has approved {} of {} to Permit2 but {} is required; sign an EIP-2612 permit or \
          submit a one-time approve(PERMIT2, ...) and retry",
@@ -99,7 +69,6 @@ pub enum DepositError {
     Permit2AllowanceRequired(Box<Permit2AllowanceDetails>),
 }
 
-/// Everything a client needs to fix a missing Permit2 approval without reading the chain.
 #[derive(Debug, Clone)]
 pub struct Permit2AllowanceDetails {
     pub from: Address,
@@ -107,14 +76,10 @@ pub struct Permit2AllowanceDetails {
     pub spender: Address,
     pub allowance: U256,
     pub required: U256,
-    /// Present when the token supports EIP-2612, i.e. when the approval can be sponsored.
     pub eip2612_nonce: Option<U256>,
 }
 
 impl Permit2AllowanceDetails {
-    /// `eip2612Nonce` is the one value a client with no chain access cannot derive. Present means
-    /// the approval can be sponsored: sign an EIP-2612 permit and retry. Absent means the payer
-    /// must submit `approve(PERMIT2, ...)` themselves.
     pub fn to_json(&self) -> Value {
         let mut details = json!({
             "spender": format!("{:#x}", self.spender),
@@ -153,8 +118,6 @@ impl From<ThrottleError> for DepositError {
 }
 
 impl DepositError {
-    /// Structured detail for [`Self::Permit2AllowanceRequired`], so the fix does not have to be
-    /// parsed out of the message.
     pub fn permit2_allowance_details(&self) -> Option<&Permit2AllowanceDetails> {
         match self {
             Self::Permit2AllowanceRequired(details) => Some(details),
@@ -162,8 +125,6 @@ impl DepositError {
         }
     }
 
-    /// Whether this rejection came from throttling rather than the request itself. The single
-    /// source of truth for both [`Self::is_retryable`] and the abuse counters.
     pub fn is_throttling(&self) -> bool {
         matches!(
             self,
@@ -174,16 +135,11 @@ impl DepositError {
         )
     }
 
-    /// Whether the caller should retry the same request later, as opposed to changing it.
-    /// Throttling and chain trouble are transient; a bad signature is not.
-    ///
-    /// Deliberately excludes [`Self::ReceiptUnavailable`]: that transaction may still land, so a
-    /// retry risks depositing twice.
+    /// Excludes `ReceiptUnavailable`: it may still land, so a retry risks a double submission.
     pub fn is_retryable(&self) -> bool {
         self.is_throttling() || matches!(self, Self::RelayerBalanceTooLow { .. } | Self::Chain(_))
     }
 
-    /// The transaction this request already broadcast, when it failed after broadcasting.
     pub fn broadcast_tx_hash(&self) -> Option<B256> {
         match self {
             Self::ReceiptUnavailable { tx_hash, .. } | Self::RevertedOnChain { tx_hash } => {
@@ -255,8 +211,6 @@ impl Refusal for DepositError {
     }
 }
 
-/// Names the Core4Mica reverts a sponsored call can realistically hit. Anything else falls back to
-/// its selector, which is still more useful than an opaque `execution reverted`.
 fn describe_core4mica_error(decoded: &Core4MicaErrors) -> String {
     use alloy::sol_types::SolInterface;
 
@@ -321,14 +275,6 @@ fn describe_core4mica_error(decoded: &Core4MicaErrors) -> String {
     }
 }
 
-/// Decodes a contract error into a readable revert reason, or `None` when the EVM never answered.
-///
-/// Revert data is the primary discriminator: present means the EVM ran and rejected. Absent, the
-/// node may still have answered — a call into a function the target does not implement (a token
-/// without EIP-3009 asked for `receiveWithAuthorization`) reverts with *empty* data, and reaches us
-/// as JSON-RPC error 3 with no `data` field. [`revert_without_data`] catches that case, so it is
-/// reported as `simulation_reverted` — which lets an SDK fall back to another route — rather than
-/// as a retryable outage.
 pub(crate) fn classify_core4mica_revert(err: &alloy::contract::Error) -> Option<String> {
     let Some(data) = err.as_revert_data() else {
         return revert_without_data(err);
@@ -336,18 +282,12 @@ pub(crate) fn classify_core4mica_revert(err: &alloy::contract::Error) -> Option<
     if let Some(decoded) = err.as_decoded_interface_error::<Core4MicaErrors>() {
         return Some(describe_core4mica_error(&decoded));
     }
-    // Not a Core4Mica error — a plain `require` string from a token or Permit2, or an unknown
-    // selector. `decode_revert_reason` recovers the former.
     Some(
         alloy::sol_types::decode_revert_reason(&data)
             .unwrap_or_else(|| format!("revert data 0x{}", hex::encode(&data))),
     )
 }
 
-/// A call the EVM answered without revert data: JSON-RPC error 3 (EIP-1474 "execution error"), a
-/// message that says so, or a result that is empty or does not decode — no contract at the address,
-/// or one without the function. `None` for anything else — a transport failure, a rate limit, a
-/// malformed request — which is genuinely "no answer".
 pub(crate) fn revert_without_data(err: &alloy::contract::Error) -> Option<String> {
     let transport = match err {
         alloy::contract::Error::TransportError(transport) => transport,
@@ -366,10 +306,6 @@ pub(crate) fn revert_without_data(err: &alloy::contract::Error) -> Option<String
     reverted.then(|| format!("execution reverted without data: {}", payload.message))
 }
 
-/// Splits an alloy contract error into "the deposit would revert" and "the node is unreachable".
-///
-/// Reverts are decoded against the Core4Mica error ABI that `sdk-4mica` publishes, so clients see
-/// `DepositsDisabled` rather than a bare selector.
 pub(super) fn classify_call_error(err: alloy::contract::Error) -> DepositError {
     match classify_core4mica_revert(&err) {
         Some(reason) => DepositError::SimulationReverted(reason),

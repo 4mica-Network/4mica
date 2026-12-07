@@ -54,8 +54,6 @@ pub(super) fn build_live_router(state: LiveState) -> Router {
         .with_state(state)
 }
 
-/// Preflight for [`deposit_handler`]. Runs every check without broadcasting, so a client can find
-/// out an authorization is unusable before anyone spends gas on it.
 async fn deposit_verify_handler(
     State(state): State<SharedState>,
     Json(request): Json<DepositRequest>,
@@ -73,8 +71,7 @@ async fn run_deposit_verify(
     state: &SharedState,
     request: DepositRequest,
 ) -> Result<(), DepositError> {
-    // Before any RPC work: /deposit/verify makes several eth_calls per request, so an unbounded
-    // caller could exhaust the node quota without ever submitting anything.
+    // Before any RPC work, so a caller cannot exhaust the node quota through verification alone.
     state.deposit_guard().check_global()?;
     let network = request.network.clone();
     let intent = parse_deposit(request)?;
@@ -82,10 +79,6 @@ async fn run_deposit_verify(
     deposit::verify(relayer, state.deposit_guard().limits(), &intent, now_secs()).await
 }
 
-/// Submits a gasless deposit, with the relayer paying gas.
-///
-/// The collateral is credited to `authorization.from`, never to the relayer — the token binds the
-/// destination and amount inside the signature, so this service cannot alter either.
 async fn deposit_handler(
     State(state): State<SharedState>,
     Json(request): Json<DepositRequest>,
@@ -156,7 +149,6 @@ async fn deposit_relayer<'a>(
     Ok(relayer)
 }
 
-/// Preflight for [`withdraw_handler`], with the same guarantee: every check, no broadcast.
 async fn withdraw_verify_handler(
     State(state): State<SharedState>,
     Json(request): Json<WithdrawRequest>,
@@ -189,10 +181,6 @@ async fn run_withdraw_verify(
     .await
 }
 
-/// Submits a gasless withdrawal step, with the relayer paying gas.
-///
-/// The action always applies to the user named in the authorization, never to the relayer — the
-/// signature binds every field, so this service cannot alter any of them.
 async fn withdraw_handler(
     State(state): State<SharedState>,
     Json(request): Json<WithdrawRequest>,
@@ -234,7 +222,6 @@ async fn run_withdraw(
     ))
 }
 
-/// Preflight for [`claim_handler`]: every check, no broadcast.
 async fn claim_verify_handler(
     State(state): State<SharedState>,
     Json(request): Json<ClaimRequest>,
@@ -254,10 +241,6 @@ async fn run_claim_verify(state: &SharedState, request: ClaimRequest) -> Result<
     clearing::verify(relayer, state.claim_guard().limits(), &terms).await
 }
 
-/// Submits a net-credit claim on the creditor's behalf, with the relayer paying gas.
-///
-/// The payout goes to `creditor` for the amount the committed Merkle leaf fixes — this service
-/// cannot alter either, which is why the request carries no signature.
 async fn claim_handler(
     State(state): State<SharedState>,
     Json(request): Json<ClaimRequest>,
@@ -383,8 +366,6 @@ fn log_claim_submitted(tx_hash: &str, creditor: &str, cycle_id: &str, amount: &s
     );
 }
 
-/// Preflight for [`pay_handler`]. Runs every check without broadcasting, so a debtor can find out
-/// an authorization is unusable before anyone spends gas on it.
 async fn pay_verify_handler(
     State(state): State<SharedState>,
     Json(request): Json<PayRequest>,
@@ -411,11 +392,6 @@ async fn run_pay_verify(state: &SharedState, request: PayRequest) -> Result<(), 
     .await
 }
 
-/// Submits a net-debit payment on the debtor's behalf, with the relayer paying gas.
-///
-/// The funds come from the debtor's own EIP-3009 signature — bound to the ClearingHouse, the
-/// committed amount, and the cycle — so this service can decide only whether to submit, never what
-/// is paid.
 async fn pay_handler(
     State(state): State<SharedState>,
     Json(request): Json<PayRequest>,
@@ -453,9 +429,6 @@ async fn run_pay(state: &SharedState, request: PayRequest) -> Result<PayResponse
     Ok(PayResponse::success(tx_hash, relayer.network(), &terms))
 }
 
-/// Validates the request's identifiers and authorization shape, then resolves the debit's terms
-/// from the network's core. The debtor is the authorization's `from` — core then proves (or
-/// refuses) a leaf for exactly that address, so a stranger's signature simply resolves no terms.
 async fn resolve_pay(
     state: &SharedState,
     request: PayRequest,
@@ -492,7 +465,6 @@ async fn resolve_pay(
     Ok((relayer, terms?, authorization))
 }
 
-/// Validates the request's identifiers, then resolves the claim's terms from the network's core.
 async fn resolve_claim<'a>(
     state: &'a SharedState,
     request: &ClaimRequest,
@@ -532,8 +504,7 @@ pub(super) async fn first_accepted<'a, C: Copy, T, E>(
         if accept(&outcome) {
             return Some((*candidate, outcome));
         }
-        // Keep the first answer, but let a later success replace an earlier failure: one
-        // network's core being down should not hide another's "nothing to do".
+        // A later success replaces an earlier failure: one core being down must not hide another.
         if fallback
             .as_ref()
             .is_none_or(|(_, kept)| kept.is_err() && outcome.is_ok())

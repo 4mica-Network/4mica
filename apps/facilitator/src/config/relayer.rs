@@ -1,9 +1,3 @@
-//! Relayer credentials: which key signs sponsored transactions, and on which endpoint.
-//!
-//! Resolution is two-tier — a per-network entry in `X402_NETWORKS` wins over the process-wide
-//! `X402_RELAYER_*` fallback — so a single-chain deployment needs only a key while a multi-chain
-//! one can give each network its own.
-
 use alloy::signers::local::PrivateKeySigner;
 use anyhow::{Context, Result, bail};
 use reqwest::Url;
@@ -13,24 +7,12 @@ use super::{ENV_NETWORKS, normalize_url, trimmed_env};
 pub(super) const ENV_RELAYER_PRIVATE_KEY: &str = "X402_RELAYER_PRIVATE_KEY";
 pub(super) const ENV_RELAYER_RPC_URL: &str = "X402_RELAYER_RPC_URL";
 
-/// Credentials for submitting sponsored transactions (e.g. gasless deposits) on a network.
-///
-/// Deliberately separate from [`super::NetworkAuthConfig`]: that key is an *identity* used to sign
-/// SIWE logins against core and needs no balance, whereas this one signs real transactions and must
-/// hold native gas. Sharing one key would silently couple the two, and draining the gas account
-/// would take authentication down with it.
 #[derive(Clone, Debug)]
 pub struct NetworkRelayerConfig {
-    /// Parsed at config load so a malformed key fails at startup, and so the raw string is never
-    /// stored. `PrivateKeySigner`'s own `Debug` redacts the key.
     pub signer: PrivateKeySigner,
-    /// `None` means "use the `ethereum_http_rpc_url` core advertises", resolved once public params
-    /// are fetched, so a single-chain deployment needs only a key. Config load happens before that
-    /// fetch, which is why this cannot already be a concrete `Url`.
     pub rpc_url: Option<Url>,
 }
 
-/// Process-wide relayer defaults, applied to any network that does not set its own.
 pub(super) struct RelayerFallback {
     pub private_key: Option<String>,
     pub rpc_url: Option<String>,
@@ -40,8 +22,6 @@ pub(super) fn load_relayer_fallback() -> Result<RelayerFallback> {
     let private_key = trimmed_env(ENV_RELAYER_PRIVATE_KEY);
     let rpc_url = trimmed_env(ENV_RELAYER_RPC_URL);
 
-    // An RPC endpoint alone sponsors nothing. Failing here beats starting up looking configured
-    // and rejecting every deposit at runtime.
     if private_key.is_none() && rpc_url.is_some() {
         bail!("{ENV_RELAYER_RPC_URL} is set without {ENV_RELAYER_PRIVATE_KEY}");
     }
@@ -74,7 +54,6 @@ pub(super) fn resolve_relayer_config(
                  {ENV_RELAYER_PRIVATE_KEY} or `relayerPrivateKey` in the {ENV_NETWORKS} entry"
             );
         }
-        // Gas sponsorship is opt-in; a facilitator without it still serves /verify and /settle.
         return Ok(None);
     };
 
@@ -96,7 +75,6 @@ pub(super) fn resolve_relayer_config(
 mod tests {
     use super::*;
 
-    /// Anvil account 0. Any well-formed secp256k1 key works; this one is recognisable.
     const TEST_RELAYER_KEY: &str =
         "0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80";
 
@@ -153,8 +131,6 @@ mod tests {
         );
     }
 
-    /// An RPC endpoint with no key sponsors nothing; starting up "configured" would mean every
-    /// deposit fails at runtime instead.
     #[test]
     fn relayer_rejects_an_rpc_url_without_a_key() {
         let err = resolve_relayer_config(

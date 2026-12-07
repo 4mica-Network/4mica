@@ -1,10 +1,3 @@
-//! Withdrawal-sponsorship failures, and how chain errors are turned into them.
-//!
-//! Mirrors [`crate::deposit::error`]: every variant maps to an [`ErrorCode`], and
-//! [`is_retryable`](WithdrawError::is_retryable) says whether repeating the identical request could
-//! ever help. Where the meaning is the same the code is too, so a client's handling of
-//! `rate_limited` or `invalid_signature` does not depend on which endpoint produced it.
-
 use alloy::primitives::{Address, B256, U256};
 use thiserror::Error;
 
@@ -38,15 +31,10 @@ pub enum WithdrawError {
     SimulationReverted(String),
     #[error("chain error: {0:#}")]
     Chain(#[from] anyhow::Error),
-    /// Nothing was submitted — safe to retry with the same authorization.
     #[error("failed to broadcast withdrawal: {0}")]
     Broadcast(String),
-    /// The transaction *was* broadcast but its outcome is unknown. Distinct from [`Self::Broadcast`]
-    /// because retrying risks a double submission; poll `tx_hash` instead.
     #[error("withdrawal {tx_hash} was broadcast but its receipt could not be read: {reason}")]
     ReceiptUnavailable { tx_hash: B256, reason: String },
-    /// Mined and reverted, so gas *was* spent. Distinct from [`Self::SimulationReverted`], which
-    /// means we declined before spending anything.
     #[error("withdrawal {tx_hash} reverted on-chain")]
     RevertedOnChain { tx_hash: B256 },
     #[error("too many withdrawal requests; retry shortly")]
@@ -88,8 +76,6 @@ impl From<ThrottleError> for WithdrawError {
 }
 
 impl WithdrawError {
-    /// Whether this rejection came from throttling rather than the request itself. The single
-    /// source of truth for both [`Self::is_retryable`] and the abuse counters.
     pub fn is_throttling(&self) -> bool {
         matches!(
             self,
@@ -100,15 +86,11 @@ impl WithdrawError {
         )
     }
 
-    /// Whether the caller should retry the same request later, as opposed to changing it.
-    ///
-    /// Deliberately excludes [`Self::ReceiptUnavailable`]: that transaction may still land, so a
-    /// retry risks submitting twice.
+    /// Excludes `ReceiptUnavailable`: it may still land, so a retry risks a double submission.
     pub fn is_retryable(&self) -> bool {
         self.is_throttling() || matches!(self, Self::RelayerBalanceTooLow { .. } | Self::Chain(_))
     }
 
-    /// The transaction this request already broadcast, when it failed after broadcasting.
     pub fn broadcast_tx_hash(&self) -> Option<B256> {
         match self {
             Self::ReceiptUnavailable { tx_hash, .. } | Self::RevertedOnChain { tx_hash } => {
@@ -172,10 +154,6 @@ impl Refusal for WithdrawError {
     }
 }
 
-/// Splits an alloy contract error into "the withdrawal would revert" and "the node is unreachable".
-///
-/// Collapsing both into one variant would report an RPC outage as a permanent, non-retryable
-/// revert.
 pub(super) fn classify_call_error(err: alloy::contract::Error) -> WithdrawError {
     match classify_core4mica_revert(&err) {
         Some(reason) => WithdrawError::SimulationReverted(reason),

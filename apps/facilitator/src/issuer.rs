@@ -21,16 +21,12 @@ pub trait GuaranteeIssuer: Send + Sync {
     async fn issue(&self, request: PaymentRequest) -> Result<GuaranteeReceipt, IssueError>;
 }
 
-/// Why core issued no receipt.
 #[derive(Debug, Clone, Error)]
 #[error("{message}")]
 pub struct IssueError {
     pub message: String,
-    /// Core's own code, such as `CHECKPOINT_REQUIRED`. [`Self::code`] translates it.
     pub original_code: Option<String>,
-    /// What core attached to `code`, passed on untouched so the payer can act on it.
     pub details: Option<Value>,
-    /// True when core turned the request itself down, rather than failing to process it.
     pub refused: bool,
     pub recipient: Option<Address>,
 }

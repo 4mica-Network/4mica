@@ -1,18 +1,3 @@
-//! EIP-712 message shapes and the digests derived from them.
-//!
-//! Everything a deposit signature is checked against lives here: the four signed structs, the
-//! `0x1901` wrapper, Permit2's offline domain derivation, and signer recovery. No I/O, no chain
-//! access — given a domain separator and a message, these are pure functions.
-//!
-//! Kept apart from the deposit flow deliberately. These type strings are fixed by their standards
-//! (EIP-712, EIP-2612, EIP-3009, Permit2), so they change for entirely different reasons than the
-//! verification logic that consumes them — and a mistake here is invisible until a signature fails
-//! to recover on-chain.
-//!
-//! The structs are declared rather than imported from `sdk-4mica`, whose `digest` module is
-//! private. That is also the better arrangement: an independently written verifier means a bug in
-//! the SDK's construction fails this check instead of cancelling out against it.
-
 use alloy::primitives::{Address, B256, Signature, U256, normalize_v};
 use alloy::sol;
 use alloy::sol_types::SolStruct;
@@ -21,10 +6,6 @@ use sdk_4mica::contract::PERMIT2_ADDRESS;
 use super::DepositError;
 
 sol! {
-    /// EIP-3009's signed struct, declared here rather than imported: `sdk-4mica` keeps its digest
-    /// module private, and an independently written verifier is preferable anyway — a bug in the
-    /// SDK's construction should fail this check, not cancel out against it. The type string is
-    /// fixed by EIP-3009, so there is nothing to drift against.
     struct ReceiveWithAuthorization {
         address from;
         address to;
@@ -34,13 +15,11 @@ sol! {
         bytes32 nonce;
     }
 
-    /// Permit2 `SignatureTransfer` token permission.
     struct TokenPermissions {
         address token;
         uint256 amount;
     }
 
-    /// EIP-2612's signed struct, used to grant Permit2 its allowance without the payer paying gas.
     struct Permit {
         address owner;
         address spender;
@@ -49,13 +28,6 @@ sol! {
         uint256 deadline;
     }
 
-    /// Permit2's signed struct.
-    ///
-    /// Note the absence of x402's `Witness`: that exists because `exact` pays an arbitrary payee
-    /// and `PermitTransferFrom` binds `spender` but not the destination, so a facilitator could
-    /// otherwise redirect funds. A deposit has no free destination — Core4Mica pulls into itself
-    /// and credits `from` — so binding `spender` to Core4Mica already constrains it fully, and the
-    /// canonical `x402ExactPermit2Proxy` is unnecessary here.
     struct PermitTransferFrom {
         TokenPermissions permitted;
         address spender;
@@ -64,7 +36,6 @@ sol! {
     }
 }
 
-/// `keccak256(0x19 0x01 ‖ domainSeparator ‖ hashStruct(ReceiveWithAuthorization))`.
 pub(crate) fn receive_authorization_digest(
     domain_separator: B256,
     from: Address,
@@ -85,7 +56,6 @@ pub(crate) fn receive_authorization_digest(
     eip712_digest(domain_separator, message.eip712_hash_struct())
 }
 
-/// `keccak256(0x19 0x01 ‖ domainSeparator ‖ structHash)`.
 pub(super) fn eip712_digest(domain_separator: B256, struct_hash: B256) -> B256 {
     let mut buf = [0u8; 66];
     buf[0] = 0x19;
@@ -95,7 +65,6 @@ pub(super) fn eip712_digest(domain_separator: B256, struct_hash: B256) -> B256 {
     alloy::primitives::keccak256(buf)
 }
 
-/// Recovers `(r, s, v)` and asserts it matches the declared signer.
 pub(super) fn require_signer(
     digest: &B256,
     r: B256,
@@ -113,10 +82,6 @@ pub(super) fn require_signer(
     Ok(())
 }
 
-/// Permit2's EIP-712 domain separator for `chain_id`.
-///
-/// Needs neither a chain read nor server-advertised metadata: Permit2 is deployed at one canonical
-/// address on every chain and its domain has a fixed name and no version.
 pub(crate) fn permit2_domain_separator(chain_id: u64) -> B256 {
     let type_hash = alloy::primitives::keccak256(
         b"EIP712Domain(string name,uint256 chainId,address verifyingContract)".as_slice(),
@@ -129,7 +94,6 @@ pub(crate) fn permit2_domain_separator(chain_id: u64) -> B256 {
     alloy::primitives::keccak256(encoded)
 }
 
-/// Permit2 `PermitTransferFrom` signing hash, with the nested `TokenPermissions` hashed first.
 pub(crate) fn permit_transfer_from_digest(
     domain_separator: B256,
     token: Address,
@@ -147,8 +111,6 @@ pub(crate) fn permit_transfer_from_digest(
     eip712_digest(domain_separator, message.eip712_hash_struct())
 }
 
-/// Recovers the signer, accepting `v` in either Electrum (27/28) or raw parity (0/1) form —
-/// EIP-3009 tokens expect the former, but signers differ and rejecting 0/1 would be gratuitous.
 pub(crate) fn recover_signer(
     digest: &B256,
     r: B256,
@@ -164,8 +126,6 @@ pub(crate) fn recover_signer(
         .map_err(|err| DepositError::MalformedSignature(format!("unrecoverable signature: {err}")))
 }
 
-/// EIP-2612 `Permit` signing hash. The owner authorises `spender` to move `value` on their behalf,
-/// bound to the owner's *current* `nonce` — which is what makes a permit single-use.
 pub(super) fn permit_digest(
     domain_separator: B256,
     owner: Address,
@@ -184,10 +144,6 @@ pub(super) fn permit_digest(
     eip712_digest(domain_separator, message.eip712_hash_struct())
 }
 
-/// Recovers a 65-byte compact signature and asserts it matches the declared signer.
-///
-/// Permit2 signs with a packed `bytes` blob rather than split `(v, r, s)`, so this is the
-/// counterpart to [`require_signer`] for that shape.
 pub(crate) fn require_signer_from_bytes(
     digest: &B256,
     signature: &[u8],
@@ -220,8 +176,6 @@ mod tests {
     use sdk_4mica::contract::Core4Mica::ReceiveAuthorization;
 
     const CONTRACT: Address = address!("00000000000000000000000000000000c04e4a1c");
-    /// An arbitrary separator: these tests check the *struct hashing*, so its value is irrelevant
-    /// as long as both sides use the same one.
     const DOMAIN: B256 = b256!("1111111111111111111111111111111111111111111111111111111111111111");
 
     fn auth(from: Address) -> ReceiveAuthorization {
@@ -236,8 +190,6 @@ mod tests {
         }
     }
 
-    /// The EIP-2612 digest must match what the token's own `permit` will check; computed here from
-    /// the literal type string so a swapped field fails rather than cancelling out.
     #[test]
     fn eip2612_digest_matches_an_independently_computed_hash() {
         use alloy::primitives::keccak256;
@@ -279,8 +231,6 @@ mod tests {
         assert_eq!(actual, expected);
     }
 
-    /// Permit2's domain is fixed per chain, so a wrong derivation would silently produce
-    /// signatures no deposit can ever redeem. Computed here from the literal type string.
     #[test]
     fn permit2_domain_matches_an_independently_computed_separator() {
         use alloy::primitives::keccak256;
@@ -300,9 +250,6 @@ mod tests {
         assert_eq!(permit2_domain_separator(chain_id), keccak256(encoded));
     }
 
-    /// The digest must match what the token's own `ecrecover` will check. Computed here from the
-    /// literal EIP-3009 type string rather than via `eip712_hash_struct`, so a wrong field order
-    /// fails instead of cancelling out on both sides.
     #[test]
     fn digest_matches_an_independently_computed_eip3009_hash() {
         use alloy::primitives::keccak256;
