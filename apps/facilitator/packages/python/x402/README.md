@@ -89,6 +89,14 @@ resp = session.get("https://api.example.com/premium")
 print(resp.status_code, resp.text)
 ```
 
+x402's client spend controls are on by default: it pays only in assets the scheme
+recognizes, at most `$1` a payment. `FourMicaEvmScheme` recognizes the tokens 4mica
+core lists for the network (`GET /core/tokens`), so a seller's advertised USDC passes
+and the `$1` cap applies to it. Raise the cap with
+`client.set_spend_controls({"max_amount_per_payment": "$5"})`. The token list comes
+from the core in `core_urls`, or the hosted one, not from the `extra.rpcUrl` a seller
+advertises, so name a self-hosted core in `core_urls` to pay in its tokens.
+
 To pay on a self-hosted core, name it per network:
 `FourMicaEvmScheme("0xYourPrivateKey", core_urls={"eip155:84532": "http://localhost:3000"})`.
 A `core_urls` entry takes precedence over the `extra.rpcUrl` a seller advertises in

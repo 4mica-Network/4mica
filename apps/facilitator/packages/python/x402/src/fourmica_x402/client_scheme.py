@@ -10,7 +10,7 @@ import ssl
 import threading
 import weakref
 from concurrent.futures import Future
-from typing import Any, Dict, Mapping, NamedTuple, Optional
+from typing import Any, Dict, Mapping, NamedTuple, Optional, Tuple
 
 from fourmica_sdk import (
     Client as FourMicaClient,
@@ -18,6 +18,7 @@ from fourmica_sdk import (
 from fourmica_sdk import (
     Config,
     ConfigBuilder,
+    SupportedTokenInfo,
     X402Flow,
     X402PaymentRequired,
     X402ResourceInfo,
@@ -144,10 +145,12 @@ def _patch_web3_ssl_context() -> None:
 
 
 class _Payer(NamedTuple):
-    """A connected core: the flow that signs for it and the client behind it."""
+    """A connected core: the flow that signs for it, the client behind it, and
+    the tokens it accepts guarantees against."""
 
     flow: X402Flow
     payment: RecoveringPayer
+    tokens: Tuple[SupportedTokenInfo, ...] = ()
 
 
 class FourMicaEvmScheme(SchemeNetworkClient, SchemeNetworkClientV1):
@@ -187,7 +190,12 @@ class FourMicaEvmScheme(SchemeNetworkClient, SchemeNetworkClientV1):
         _ensure_ssl_certs()
         _patch_web3_ssl_context()
         client = await FourMicaClient.connect(self._config(rpc_url))
-        return _Payer(flow=X402Flow.from_client(client), payment=client.payment)
+        supported = await client.rpc.get_supported_tokens()
+        return _Payer(
+            flow=X402Flow.from_client(client),
+            payment=client.payment,
+            tokens=tuple(supported.tokens),
+        )
 
     async def _get_payer_async(self, rpc_url: str) -> _Payer:
         if rpc_url in self._payers:
@@ -283,6 +291,34 @@ class FourMicaEvmScheme(SchemeNetworkClient, SchemeNetworkClientV1):
         signed = _run_async(flow.sign_payment(req_v1, req_id=self._retry_req_id(requirements)))
         self._forget_retry_req_id(id(requirements))
         return signed.payload.to_payload()
+
+    def find_default_asset(self, asset: str, network: str) -> Optional[Dict[str, Any]]:
+        """The token core lists at *asset* on *network*, or ``None``.
+
+        x402's client spend controls are on by default: before signing they keep
+        only the requirements whose asset the scheme recognizes, and cap each
+        payment in USD using that token's decimals. Recognizing what core lists
+        (``GET /core/tokens``) lets a seller's advertised stablecoin through
+        under the default cap. A core that can't be reached recognizes nothing,
+        so a seller offering another scheme too can still be paid that way."""
+        rpc_url = self._core_url(str(network))
+        if not rpc_url:
+            return None
+        try:
+            payer = _run_async(self._get_payer_async(rpc_url))
+        except Exception as error:  # noqa: BLE001 - any connection failure
+            logger.warning(
+                "could not reach 4mica core for %s (%s) to read its tokens: %s",
+                network,
+                rpc_url,
+                error,
+            )
+            return None
+        wanted = str(asset).lower()
+        for token in payer.tokens:
+            if token.address.lower() == wanted:
+                return {"asset": token.address, "decimals": token.decimals, "symbol": token.symbol}
+        return None
 
     def _core_url(self, network: str) -> Optional[str]:
         return self._core_urls.get(network) or DEFAULT_RPC_URLS.get(network)
