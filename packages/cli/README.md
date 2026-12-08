@@ -42,6 +42,7 @@ WALLET
 
 PAY
   fetch        request a url, paying it if it asks for payment
+  proxy        pay for every request to a url from a local address
   cycles       show the open settlement cycle for each asset
 
 SELL
@@ -379,6 +380,37 @@ request is sent once, unpaid, with its method, headers and `--data`, because
 that is how a url says what it charges. A url that charges nothing carries
 the request out, and its answer is printed as it would be without
 `--dry-run`. For anything but a GET it warns before sending.
+
+When the seller refuses a payment for something the payer can fix (core
+wants a checkpoint, or the payment carried a stale cycle or clock), `fetch`
+fixes it and pays once more, under the same request id, so the seller can
+redeem only one of the two.
+
+### A paying proxy
+
+```bash
+4mica proxy https://rpc.example.com --max "0.01 USDC" --total "1 USDC"
+cast block-number --rpc-url http://127.0.0.1:<port>/base
+```
+
+`proxy` is `fetch` for tools that cannot pay: it listens on 127.0.0.1 and
+forwards each request to the upstream url, `/path` to `<upstream>/path`,
+paying the ones that answer 402 from this wallet, and passes the answer back.
+It prints its url on stdout (`--port 0`, the default, picks a free port) and
+a line per request on stderr. A request over `--max` or `--total` gets a 402
+with the error as JSON; one the upstream does not answer, a 502.
+
+Anything on this machine that can reach the port can spend through it, so
+keep `--total` small. It pays from one wallet: run one per wallet. The
+`MAX_REQUIRED` rule is the same as for `fetch`.
+
+It runs until Ctrl-C, SIGTERM, or `--idle-timeout <seconds>` without a
+request. `--state-file <path>` lets a script start it once and reuse it: the
+file holds `{ pid, url, upstream, address, network }` while it runs and is
+removed when it stops. A second proxy started for the same file fails with
+`PROXY_RUNNING` while the first is alive, and takes the file over once it is
+gone. The file is written whole once the proxy listens, so a file without
+`url` means it is still starting.
 
 ### Cycles
 

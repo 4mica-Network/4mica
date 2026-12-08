@@ -11,6 +11,11 @@ export const runtime = {
    * meant for it, and this process only waits for it to stop.
    */
   childInForeground: false,
+  /**
+   * Set while `proxy` is serving. Ctrl-C is then the normal way to stop it,
+   * so it prints "stopped" instead of "cancelled; nothing was sent".
+   */
+  serving: false,
 };
 
 /** `DEBUG=4mica`, as the `debug` package spells it, or `FOURMICA_DEBUG=1`. */
