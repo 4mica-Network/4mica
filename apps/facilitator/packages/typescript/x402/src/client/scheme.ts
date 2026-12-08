@@ -1,7 +1,9 @@
 import {
   Client,
   ConfigBuilder,
+  type RecoveringPayer,
   RpcProxy,
+  recoverRefusedPayment,
   resolveNetworkRpcUrl,
   PaymentRequirementsV2 as SdkPaymentRequirementsV2,
   type SupportedTokenInfo,
@@ -19,7 +21,6 @@ import type {
 } from '@x402/core/types'
 import type { Account } from 'viem/accounts'
 import { SUPPORTED_NETWORKS } from '../server/scheme.js'
-import { type RecoveringPayer, recoverRefusedPayment } from './recovery.js'
 
 export interface FourMicaEvmSchemeClientOptions {
   /**

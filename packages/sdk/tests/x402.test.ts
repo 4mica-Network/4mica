@@ -179,6 +179,28 @@ describe("X402Flow", () => {
     expect(signed.x402Version).toBe(2);
   });
 
+  it.each([
+    ["an empty extra", { extra: {} }],
+    ["no extra", {}],
+  ])("sends back an accepted entry with %s as offered", async (_, extra) => {
+    const offered = {
+      scheme: SCHEME_4MICA_CREDIT,
+      network: "testnet",
+      amount: "10",
+      payTo: PAY_TO,
+      asset: NATIVE,
+      maxTimeoutSeconds: 300,
+      ...extra,
+    };
+    const accepted = PaymentRequirementsV2.fromRaw(offered);
+    const flow = new X402Flow(new StubSigner());
+    const signed = await flow.signPaymentV2(
+      paymentRequired(accepted),
+      accepted,
+    );
+    expect(decodeHeader(signed.header).accepted).toEqual(offered);
+  });
+
   it("refuses a v2 signing against a non-v2 challenge", async () => {
     const accepted = v2Accepted();
     const required = paymentRequired(accepted);

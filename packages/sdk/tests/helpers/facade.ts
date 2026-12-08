@@ -92,6 +92,11 @@ export function fakeClient(
       async (payload: PaymentRequestPayload) =>
         new PaymentRequest(payload, `0x${"11".repeat(65)}`),
     ),
+    payment: {
+      activeCycle: vi.fn(async () => ({})),
+      checkpointActiveCycle: vi.fn(async () => undefined),
+      checkpointCycle: vi.fn(async () => undefined),
+    },
     aclose: vi.fn(async () => undefined),
   };
   return { client, gateway, builder, asClient: client as unknown as Client };

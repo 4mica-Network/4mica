@@ -1,8 +1,13 @@
 import { formatUnits, parseAmount, toBaseUnits } from "@/amounts";
 import { SpendLimitError } from "@/errors";
 import type { AssetRef, PaymentRecord, SpendLimits } from "@/facade/models";
-import type { PaymentProtocol, PaymentTerms } from "@/facade/protocols/types";
+import type {
+  PaymentAttempt,
+  PaymentProtocol,
+  PaymentTerms,
+} from "@/facade/protocols/types";
 import { assetRef, type NetworkSession } from "@/facade/session";
+import { recoverRefusedPayment } from "@/x402/recovery";
 
 const asList = (value: string | readonly string[] | undefined) =>
   value === undefined ? [] : typeof value === "string" ? [value] : value;
@@ -149,21 +154,44 @@ export async function payingFetch(
       continue;
     }
 
-    const headers = new Headers(request.headers);
-    try {
-      for (const [name, value] of Object.entries(
-        await protocol.pay(terms, session.client),
-      )) {
+    const sign = async (reqId?: bigint): Promise<PaymentAttempt> => {
+      try {
+        return await protocol.pay(terms, session.client, { reqId });
+      } catch (err) {
+        // Signing failed, so no payment was sent: release the reserved amount.
+        ctx.limiter.release(reservation);
+        throw err;
+      }
+    };
+    const send = (attempt: PaymentAttempt) => {
+      const headers = new Headers(request.headers);
+      for (const [name, value] of Object.entries(attempt.headers)) {
         headers.set(name, value);
       }
-    } catch (err) {
-      // Nothing has left this process.
-      ctx.limiter.release(reservation);
-      throw err;
+      return ctx.fetchFn(new Request(request, { headers }));
+    };
+
+    // If this throws the amount stays reserved: the seller may hold the
+    // payment and redeem it.
+    const attempt = await sign();
+    let paid = await send(attempt);
+    // If the seller refused the payment for a reason the payer can fix (core
+    // wants a checkpoint, or the cycle or timestamp was stale), fix it and
+    // send one more payment with the refused payment's request id. Core
+    // issues at most one guarantee per request id, so the seller cannot
+    // redeem both.
+    if (paid.status === 402 && attempt.reqId !== undefined) {
+      const refusal = protocol.refusal?.(paid);
+      const recovered =
+        refusal !== undefined &&
+        (await recoverRefusedPayment(
+          session.client.payment,
+          terms.asset,
+          refusal,
+        ).catch(() => false));
+      if (recovered) paid = await send(await sign(attempt.reqId));
     }
-    // Retried once; a second 402 goes back to the caller. If this throws the
-    // amount stays reserved: the seller may hold the payment and redeem it.
-    const paid = await ctx.fetchFn(new Request(request, { headers }));
+    // Still refused: return the 402 to the caller and release the amount.
     if (paid.status === 402) {
       ctx.limiter.release(reservation);
       return paid;

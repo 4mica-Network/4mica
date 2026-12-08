@@ -372,6 +372,18 @@ Notes:
 - `client.payment.verifyGuarantee` checks the receipt's ECDSA signature offline against the
   operator signer core publishes in `/core/public-params`.
 
+#### A refused payment
+
+Some refusals are the payer's to fix. `recoverRefusedPayment(client.payment, asset, refusal)`
+checkpoints when core asks for one (`invalid_4mica_credit_checkpoint_required`), relearns the
+active cycle and core's clock after a cycle or timestamp refusal, and waits out a checkpoint
+cutoff of up to 10 seconds. `refusal` is `{ errorReason, extra }` from the settlement response.
+It returns `true` when a payment signed afterwards can go through: sign it under the refused
+one's request id, `signPaymentV2(required, accepted, { reqId })`, since core issues one
+guarantee per request id and the seller can then redeem only one of the two.
+
+`FourMica#fetch` does this itself, once per request.
+
 ### API Methods Summary
 
 Settlement is **cycle-based**: core nets each participant's obligations for a clearing cycle into a

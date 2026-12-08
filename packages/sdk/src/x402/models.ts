@@ -202,6 +202,9 @@ export class PaymentRequirementsV2 {
   payTo: string;
   extra: PaymentRequirementsExtra;
   maxTimeoutSeconds?: number;
+  // Whether `extra` was given, even empty. Sellers using @x402/core refuse an
+  // `accepted` that leaves out an `extra: {}` they offered.
+  #hasExtra: boolean;
 
   constructor(init: {
     scheme: string;
@@ -218,6 +221,7 @@ export class PaymentRequirementsV2 {
     this.amount = String(init.amount);
     this.payTo = init.payTo;
     this.extra = init.extra ?? {};
+    this.#hasExtra = init.extra !== undefined;
     this.maxTimeoutSeconds = init.maxTimeoutSeconds;
   }
 
@@ -232,7 +236,9 @@ export class PaymentRequirementsV2 {
       asset: String(raw.asset),
       amount: String(raw.amount),
       payTo: String(raw.payTo),
-      extra: isRecord(raw.extra) ? (raw.extra as PaymentRequirementsExtra) : {},
+      extra: isRecord(raw.extra)
+        ? (raw.extra as PaymentRequirementsExtra)
+        : undefined,
       maxTimeoutSeconds:
         raw.maxTimeoutSeconds === undefined || raw.maxTimeoutSeconds === null
           ? undefined
@@ -248,7 +254,8 @@ export class PaymentRequirementsV2 {
       amount: this.amount,
       payTo: this.payTo,
     };
-    if (Object.keys(this.extra).length > 0) payload.extra = { ...this.extra };
+    if (this.#hasExtra || Object.keys(this.extra).length > 0)
+      payload.extra = { ...this.extra };
     if (this.maxTimeoutSeconds !== undefined)
       payload.maxTimeoutSeconds = this.maxTimeoutSeconds;
     return payload;
