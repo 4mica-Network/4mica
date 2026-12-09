@@ -14,6 +14,7 @@ const sent = {
   network: "eip155:84532",
   explorerUrl: "https://sepolia.basescan.org/tx/0xsent",
 };
+const deposited = vi.fn();
 const client = {
   address: "0xWallet",
   withdraw: vi.fn(),
@@ -21,7 +22,12 @@ const client = {
   cancelWithdrawal: vi.fn(),
   withdrawals: vi.fn(),
   balance: vi.fn(),
-  lowLevel: async () => ({ ctx: { contractAddress: "0xCore" } }),
+  lowLevel: async () => ({
+    ctx: {
+      contractAddress: "0xCore",
+      gateway: async () => ({ getUserAssets: deposited }),
+    },
+  }),
 };
 
 vi.mock("../../core/session.js", () => ({
@@ -37,6 +43,7 @@ beforeEach(() => {
     locked: "0",
     raw: { available: 10_000_000n },
   });
+  deposited.mockResolvedValue([{ asset: "0xTOKEN", collateral: 10_000_000n }]);
   client.withdraw.mockResolvedValue(sent);
   client.finalizeWithdrawal.mockResolvedValue(sent);
   client.cancelWithdrawal.mockResolvedValue(sent);
@@ -87,6 +94,61 @@ describe("withdrawals", () => {
     });
     expect(json).toMatchObject({ txHash: "0xsent" });
     pinJson("withdrawals request", json);
+  });
+
+  it("requests up to the whole deposit, saying when it takes locked collateral", async () => {
+    client.balance.mockResolvedValue({
+      asset: USDC,
+      total: "10",
+      available: "7",
+      locked: "3",
+      raw: { available: 7_000_000n },
+    });
+    const dryRun = (amount: string) =>
+      runCommand(WithdrawalsRequest, [amount, "-a", "USDC", "-n", "--json"]);
+
+    expect((await dryRun("5")).json).toMatchObject({ ready: true });
+    expect((await dryRun("5")).json).not.toHaveProperty("details.note");
+    expect((await dryRun("all")).json).toMatchObject({
+      action: "request a withdrawal of 10 USDC",
+      details: {
+        deposited: "10 USDC",
+        note:
+          "3 USDC of it is locked and pays for unsettled payments first. " +
+          "Until the withdrawal is finalized or cancelled, this wallet cannot pay from its deposit.",
+      },
+      ready: true,
+    });
+    expect((await dryRun("11")).json).toMatchObject({
+      problems: ["only 10 USDC is deposited; this needs 11"],
+    });
+
+    await runCommand(WithdrawalsRequest, ["all USDC", "--yes", "--json"]);
+    expect(client.withdraw).toHaveBeenCalledWith({
+      amount: "10",
+      asset: "USDC",
+    });
+  });
+
+  it("refuses all when nothing is deposited", async () => {
+    deposited.mockResolvedValue([]);
+    const { error } = await runCommand(WithdrawalsRequest, [
+      "all",
+      "-a",
+      "USDC",
+      "--yes",
+    ]);
+    expect(error).toMatchObject({ code: "NOT_READY" });
+    expect(client.withdraw).not.toHaveBeenCalled();
+  });
+
+  it("refuses an asset given both in all and --asset", async () => {
+    const { error } = await runCommand(WithdrawalsRequest, [
+      "all USDC",
+      "-a",
+      "USDC",
+    ]);
+    expect(error).toMatchObject({ code: "ASSET_GIVEN_TWICE" });
   });
 
   it("finalizes and cancels by asset", async () => {

@@ -37,7 +37,7 @@ WALLET
   whoami       show the wallet and network the cli will use
   balance      show collateral: total, locked and available
   deposit      deposit collateral
-  withdraw     request a withdrawal of available collateral
+  withdraw     request a withdrawal from the deposit
   withdrawals  list pending withdrawals and when each can be finalized
 
 PAY
@@ -247,6 +247,11 @@ A withdrawal takes two steps, with a grace period between them:
 4mica withdrawals finalize --asset USDC
 4mica withdrawals cancel --asset USDC  # instead of finalizing
 ```
+
+A withdrawal can ask for up to the whole deposit; `4mica withdraw all --asset
+USDC` asks for all of it. A part that is locked pays for unsettled payments
+first, and until the withdrawal is finalized or cancelled, the wallet cannot
+pay with what it requested.
 
 ## Account
 
