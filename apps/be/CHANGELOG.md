@@ -1,5 +1,12 @@
 # @4mica/be
 
+## 0.1.3
+
+### Patch Changes
+
+- Updated dependencies [ff231a7]
+  - @4mica/sdk@2.2.0
+
 ## 0.1.2
 
 ### Patch Changes

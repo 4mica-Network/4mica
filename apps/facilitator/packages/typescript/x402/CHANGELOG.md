@@ -1,5 +1,18 @@
 # @4mica/x402
 
+## 2.3.0
+
+### Minor Changes
+
+- ff231a7: The client `FourMicaEvmScheme` has `recover(requirements, refusal)`, which fixes what a refused settlement says is stale, for payments settled outside an x402 request, such as a seller's refunds.
+
+### Patch Changes
+
+- ff231a7: `FourMicaEvmScheme` recovers refused payments with `recoverRefusedPayment`
+  from `@4mica/sdk`, where it moved. Its behaviour is unchanged.
+- Updated dependencies [ff231a7]
+  - @4mica/sdk@2.2.0
+
 ## 2.2.0
 
 ### Minor Changes

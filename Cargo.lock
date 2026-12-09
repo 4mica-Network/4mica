@@ -2924,7 +2924,7 @@ dependencies = [
 
 [[package]]
 name = "facilitator-4mica"
-version = "2.1.0"
+version = "2.1.1"
 dependencies = [
  "alloy",
  "anyhow",
