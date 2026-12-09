@@ -76,9 +76,9 @@ catalog:
   '@wagmi/connectors': ^8.0.15
   '@wagmi/core': ^3.5.0
   '@walletconnect/ethereum-provider': 2.23.4
-  '@x402/core': 2.28.0
-  '@x402/express': 2.28.0
-  '@x402/fetch': 2.28.0
+  '@x402/core': 2.33.0
+  '@x402/express': 2.33.0
+  '@x402/fetch': 2.33.0
   accounts: ^0.14.6
   ahooks: ^3.9.7
   autoprefixer: ^10.5.0
@@ -94,7 +94,7 @@ catalog:
   dotenv: ^17.4.2
   esbuild: ^0.28.0
   execa: ^9.6.1
-  express: ^5.1.0
+  express: ^5.3.0
   fastify: ^5.12.5
   fastify-plugin: ^5.1.0
   find-up: ^8.0.0
@@ -168,10 +168,14 @@ catalogs:
     zod: ^4.6.7
 
 overrides:
+  "@coinbase/cdp-sdk>zod": ^4.6.7
+  "@reown/appkit-wallet>zod": ^4.6.7
   "axios@>=1.0.0 <1.20.0": ^1.21.1
+  "body-parser@>=2.0.0 <2.4.0": ^2.4.0
   "brace-expansion@>=2.0.0 <2.1.7": ^2.1.8
   "brace-expansion@>=5.0.0 <5.0.12": ^5.0.13
   "cross-spawn@>=7.0.0 <7.1.0": ^7.1.2
+  "decode-uri-component@<=0.5.0": ^0.5.1
   "effect@<3.22.1": ^3.22.5
   "engine.io@>=6.0.0 <6.6.12": ^6.6.13
   "follow-redirects@<1.16.2": ^1.16.3
@@ -179,5 +183,7 @@ overrides:
   "ip-address@>=10.0.0 <10.7.4": ^10.7.6
   "js-yaml@>=3.0.0 <3.15.2": ^3.15.2
   "mysql2@>=3.0.0 <3.23.1": ^3.24.6
+  "proxy-addr@>=1.1.0 <2.0.8": ^2.0.8
+  "uuid@<11.1.1": ^11.1.1
   "ws@>=7.0.0 <7.5.14": ^7.5.14
   "ws@>=8.0.0 <8.23.0": ^8.23.0
