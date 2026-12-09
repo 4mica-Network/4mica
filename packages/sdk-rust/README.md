@@ -143,7 +143,7 @@ Hosted networks:
 | `EthereumSepolia`  | `eip155:11155111` | `https://ethereum.sepolia.api.4mica.io/` |
 
 `Network` also parses from the shorthand (`"base"`) or CAIP-2 id, which is how the
-`4MICA_NETWORK` environment variable is read.
+`FOURMICA_NETWORK` environment variable is read.
 
 The following parameters are **optional** and will be automatically fetched from the server if not provided.
 
@@ -183,26 +183,32 @@ itself; pass it to `Client::connect(config)` later.
 
 `ClientBuilder::from_env()` reads these keys:
 
-- `4MICA_WALLET_PRIVATE_KEY` (required)
-- `4MICA_NETWORK` (optional; shorthand or CAIP-2 id; takes precedence over `4MICA_RPC_URL`)
-- `4MICA_RPC_URL` (optional; defaults to `https://base.api.4mica.io/`)
-- `4MICA_ETHEREUM_HTTP_RPC_URL` (optional)
-- `4MICA_CONTRACT_ADDRESS` (optional)
-- `4MICA_FACILITATOR_URL` (optional)
-- `4MICA_BEARER_TOKEN` (optional; selects bearer credentials in place of SIWE)
-- `4MICA_AUTH_URL` (optional)
-- `4MICA_AUTH_REFRESH_MARGIN_SECS` (optional)
+- `FOURMICA_WALLET_PRIVATE_KEY` (required)
+- `FOURMICA_NETWORK` (optional; shorthand or CAIP-2 id; takes precedence over `FOURMICA_RPC_URL`)
+- `FOURMICA_RPC_URL` (optional; defaults to `https://base.api.4mica.io/`)
+- `FOURMICA_ETHEREUM_HTTP_RPC_URL` (optional)
+- `FOURMICA_CONTRACT_ADDRESS` (optional)
+- `FOURMICA_FACILITATOR_URL` (optional)
+- `FOURMICA_BEARER_TOKEN` (optional; selects bearer credentials in place of SIWE)
+- `FOURMICA_AUTH_URL` (optional)
+- `FOURMICA_AUTH_REFRESH_MARGIN_SECS` (optional)
 
-Because these variable names start with a digit, use a `.env` file (or set process env programmatically) instead of `export` in a shell.
+Each is also read under its older `4MICA_` name (`4MICA_WALLET_PRIVATE_KEY`, …), as the
+TypeScript and Python SDKs do. `FOURMICA_` wins when only it is set; setting both names to
+different values is a `ConfigError` rather than one of them silently winning. An empty value
+counts as unset.
+
+A shell cannot `export` a `4MICA_` name, since it starts with a digit; the `FOURMICA_` names
+can be exported or put in a `.env` file.
 
 Example `.env`:
 
 ```ini
-4MICA_WALLET_PRIVATE_KEY=0x...
-4MICA_NETWORK=base-sepolia    # base for mainnet, where funds are real
+FOURMICA_WALLET_PRIVATE_KEY=0x...
+FOURMICA_NETWORK=base-sepolia    # base for mainnet, where funds are real
 # Optional, normally from core: an Ethereum RPC and the Core4Mica address.
-# 4MICA_ETHEREUM_HTTP_RPC_URL=http://localhost:8545
-# 4MICA_CONTRACT_ADDRESS=0x...
+# FOURMICA_ETHEREUM_HTTP_RPC_URL=http://localhost:8545
+# FOURMICA_CONTRACT_ADDRESS=0x...
 ```
 
 Then in your code:
@@ -443,7 +449,8 @@ All withdraw terminals return `Result<WithdrawReceipt, WithdrawError>`; `receipt
 - `sign_request(payload: PaymentRequestPayload) -> Result<PaymentRequest, PaymentError>`: Sign a payment as the payer
 - `issue_guarantee(request: PaymentRequest) -> Result<GuaranteeReceipt, PaymentError>`: Redeem a payer's signed payment for a guarantee, as the recipient
 - `verify_guarantee(receipt: &GuaranteeReceipt) -> Result<Guarantee, PaymentError>`: Check a receipt came from the operator and read the guarantee it attests
-- `list_received() -> Result<Vec<RecipientPaymentInfo>, PaymentError>`: Payments guaranteed to the signer as a recipient
+- `list_issued(cycle_id: B256, limit: Option<u64>, after: Option<String>) -> Result<PayerGuaranteesResponse, PaymentError>`: One page of the guarantees the signer issued as a payer in a cycle, with each one's status; pass `next_cursor` back as `after` for the next page
+- `list_received(cycle_id: B256, limit: Option<u64>, after: Option<String>) -> Result<RecipientGuaranteesResponse, PaymentError>`: The same, for guarantees issued to the signer as a recipient
 - `active_cycle(asset: Asset) -> Result<ActiveCycleResponse, PaymentError>`: The cycle payments must be signed for right now
 - `checkpoint_active_cycle(asset: Asset) -> Result<Option<CheckpointAcceptedResponse>, PaymentError>`: Sign and submit the checkpoint covering everything outstanding in the asset's active cycle
 - `checkpoint_cycle(asset: Asset, cycle_id: B256) -> Result<Option<CheckpointAcceptedResponse>, PaymentError>`: Sign and submit the checkpoint covering everything outstanding in `cycle_id`
@@ -454,6 +461,8 @@ All withdraw terminals return `Result<WithdrawReceipt, WithdrawError>`; `receipt
 #### `client.settlement`
 
 Entries: `pay(cycle_id)`, `claim(cycle_id)`.
+
+- `positions() -> Result<Vec<ClearingPositionInfo>, SettlementError>`: What the signer still owes and is still owed, one entry per asset and cycle, soonest payment deadline first. Pass a position's `cycle_id_text` to `pay` or `claim`; its `cycle_id` is the on-chain id `list_issued` and `list_received` take
 
 - `pay(…).send()`: Pay the caller's committed net debit, gaslessly via the facilitator where possible, falling back to the caller's own transaction
 - `pay(…).gasless().send()`: Any gasless scheme, no fallback

@@ -17,7 +17,7 @@ use alloy::{
     rpc::types::TransactionReceipt,
     signers::{Signature, Signer},
 };
-use rpc::ClearingSettlementActionResponse;
+use rpc::{ClearingPositionInfo, ClearingSettlementActionResponse};
 use serde::{Deserialize, Serialize};
 
 use crate::{
@@ -54,6 +54,20 @@ impl<S> SettlementClient<S> {
     /// rather than let the auto route fall back can branch on this instead of on an error.
     pub fn is_gasless_available(&self) -> bool {
         self.ctx.facilitator().is_configured()
+    }
+
+    pub async fn positions(&self) -> Result<Vec<ClearingPositionInfo>, SettlementError>
+    where
+        S: Signer + Sync,
+    {
+        let participant = self.ctx.signer_address().to_string();
+        Ok(self
+            .ctx
+            .rpc_proxy()
+            .await?
+            .list_participant_positions(participant)
+            .await?
+            .positions)
     }
 
     /// Starts a net-debit payment for `cycle_id`. Nothing happens until a terminal (`send()`,
