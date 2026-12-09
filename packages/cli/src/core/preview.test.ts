@@ -113,18 +113,32 @@ describe("withdrawal previews", () => {
       address: "0xWallet",
       balance: async () => balance,
       withdrawals: async () => withdrawals,
-      lowLevel: async () => ({ ctx: { contractAddress: "0xCore" } }),
+      lowLevel: async () => ({
+        ctx: {
+          contractAddress: "0xCore",
+          gateway: async () => ({
+            getUserAssets: async () => [
+              { asset: USDC.address, collateral: deposited },
+            ],
+          }),
+        },
+      }),
     }) as unknown as Client;
+  let deposited = 5_000_000n;
 
-  it("checks a request against available collateral, not the total", async () => {
+  it("takes locked collateral up to the deposit, and says so", async () => {
     const preview = await previewWithdrawalRequest(
       settings,
       withState([]),
       five,
     );
-    expect(preview.problems).toEqual([
-      "only 2 USDC is available; this needs 5",
-    ]);
+    expect(preview.problems).toEqual([]);
+    expect(preview.details.note).toMatch(/^3 USDC of it is locked/);
+
+    deposited = 4_000_000n;
+    const over = await previewWithdrawalRequest(settings, withState([]), five);
+    expect(over.problems).toEqual(["only 4 USDC is deposited; this needs 5"]);
+    expect(over.details.note).toBeUndefined();
   });
 
   it("says when a withdrawal can be finalized", async () => {

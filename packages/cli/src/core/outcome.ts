@@ -82,6 +82,11 @@ export function recordPayment(payment: SentPayment): void {
   state.payments.push(payment);
 }
 
+/** Clears the recorded payments, once each has been answered, so Ctrl-C does not report them as in flight. */
+export function forgetPayments(): void {
+  state.payments = [];
+}
+
 /**
  * One sentence on what may already be out, for an error or an interrupt.
  * Undefined when nothing has begun.

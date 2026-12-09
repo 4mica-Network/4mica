@@ -360,7 +360,7 @@ describe('FourMicaEvmScheme recovers refused payments', () => {
     const reqIds: (bigint | undefined)[] = []
     let fresh = 0n
     const sign = async (...args: unknown[]) => {
-      const { reqId } = args.at(-1) as { reqId?: bigint }
+      const { reqId } = args[args.length - 1] as { reqId?: bigint }
       reqIds.push(reqId)
       if (failSigning()) throw new Error('wallet unavailable')
       const id = reqId ?? ++fresh
@@ -515,6 +515,21 @@ describe('FourMicaEvmScheme recovers refused payments', () => {
       await payAndRespond(scheme, { success: true, transaction: '', network: 'eip155:84532' })
     ).toBeUndefined()
     expect(await payAndRespond(scheme, refusal('insufficient_funds'))).toBeUndefined()
+  })
+
+  it('recovers a refusal outside an x402 request, and throws when the fix fails', async () => {
+    const checkpointActiveCycle = vi
+      .fn()
+      .mockResolvedValueOnce(undefined)
+      .mockRejectedValueOnce(new Error('core unreachable'))
+    const { scheme } = await connectedScheme({ checkpointActiveCycle })
+    const requirements = { ...REQUIREMENTS } as never
+    const reason = refusal('invalid_4mica_credit_checkpoint_required')
+
+    expect(await scheme.recover(requirements, reason)).toBe(true)
+    expect(checkpointActiveCycle).toHaveBeenCalledWith(USDC)
+    await expect(scheme.recover(requirements, reason)).rejects.toThrow('core unreachable')
+    expect(await scheme.recover(requirements, refusal('insufficient_funds'))).toBe(false)
   })
 
   it('leaves the refusal for the caller when the checkpoint fails', async () => {
