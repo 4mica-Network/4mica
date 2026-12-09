@@ -36,6 +36,7 @@ import {
 
 export { parsePaymentHeader } from "@/x402/envelope";
 export * from "@/x402/models";
+export * from "@/x402/recovery";
 
 /**
  * What {@link X402Flow} needs of a payer: a payload scoped to the live

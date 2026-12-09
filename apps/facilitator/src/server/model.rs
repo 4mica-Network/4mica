@@ -110,12 +110,6 @@ impl SupportedResponse {
     }
 }
 
-/// Health, as much as a public endpoint should say.
-///
-/// A bare `{"status":"ok"}` cannot distinguish a working facilitator from one whose relayer ran dry
-/// hours ago, so `status` is `degraded` when any relayer has fallen to or below its configured
-/// floor and a plain HTTP check is enough to page on. Balances, addresses and request counts stay
-/// in the logs: none of them is something a caller needs.
 #[derive(Serialize)]
 pub struct HealthResponse {
     pub status: &'static str,
@@ -129,9 +123,6 @@ pub struct HealthResponse {
 #[serde(rename_all = "camelCase")]
 pub struct RelayerHealth {
     pub network: String,
-    /// True when at or below `X402_DEPOSIT_MIN_RELAYER_BALANCE_WEI`, or when the balance could not
-    /// be read — either way sponsorship cannot be relied on. Always false for a readable balance
-    /// when no floor is configured.
     pub below_floor: bool,
 }
 
@@ -188,18 +179,13 @@ impl SettleRequest {
     }
 }
 
-/// 4mica's additions to a response, under the `extra` key x402 leaves to schemes so a generic x402
-/// client passes them through.
 #[derive(Debug, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ResponseExtra {
-    /// Whether repeating the identical request later may succeed. Set on failures only.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub retryable: Option<bool>,
-    /// What the caller needs to act on the failure, when the message alone is not enough.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub details: Option<Value>,
-    /// The operator's receipt for the guarantee core issued.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub receipt: Option<GuaranteeReceipt>,
 }
@@ -214,12 +200,10 @@ impl ResponseExtra {
     }
 }
 
-/// The answer from every verify endpoint: x402's `/verify` and the sponsored actions' preflights.
 #[derive(Debug, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct VerifyResponse {
     pub is_valid: bool,
-    /// A machine-readable reason, such as `insufficient_funds`. Absent when valid.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub invalid_reason: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -251,42 +235,26 @@ impl VerifyResponse {
     }
 }
 
-/// A gasless deposit: the payer's EIP-3009 authorization plus the amount and asset it was signed
-/// over. Both must match the signature exactly or the token's `ecrecover` fails on-chain.
 #[derive(Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DepositRequest {
-    /// CAIP-2 network. Omitted picks the first configured network whose core accepts the asset.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub network: Option<String>,
     pub asset: String,
-    /// Decimal or `0x`-prefixed hex, in the token's own decimals.
     pub amount: String,
-    /// `eip3009` (default) or `permit2`, matching x402's `scheme_exact_evm`. Optional — the
-    /// authorization field that is present already identifies the scheme — but a mismatch is
-    /// rejected rather than silently ignored.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub asset_transfer_method: Option<String>,
-    /// EIP-3009 `receiveWithAuthorization`. Exactly one of this and `permit2Authorization` must be
-    /// present, mirroring how x402's `exact` scheme names the two shapes.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub authorization: Option<ReceiveAuthorization>,
-    /// Permit2 `PermitTransferFrom`, for tokens without EIP-3009. Requires the payer to have made
-    /// a one-time on-chain `approve(PERMIT2, ...)`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub permit2_authorization: Option<Permit2Authorization>,
-    /// Optional EIP-2612 permit granting Permit2 its allowance, so the payer never needs gas.
-    /// Only meaningful alongside `permit2Authorization`; x402 calls this `eip2612GasSponsoring`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub eip2612_permit: Option<Eip2612PermitRequest>,
 }
 
-/// Wire form of an EIP-2612 permit. `owner` and `spender` are implied — the payer and the
-/// canonical Permit2 — so only the signed values travel.
 #[derive(Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Eip2612PermitRequest {
-    /// Approval amount. Typically `MaxUint256` so one permit covers future deposits too.
     pub value: String,
     pub deadline: String,
     pub v: u8,
@@ -319,8 +287,6 @@ pub struct DepositResponse {
     pub transaction: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub network: Option<String>,
-    /// Echoed back so a caller can reconcile without re-parsing its own request. Collateral is
-    /// always credited to `from` — the relayer cannot redirect it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub from: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -361,11 +327,6 @@ impl DepositResponse {
     }
 }
 
-/// A gasless withdrawal step. `action` selects which one, and the fields it needs travel alongside.
-///
-/// Finalization carries no authorization: `finalizeWithdrawalFor` pays the user whoever submits it,
-/// so there is nothing for the user to sign — and the grace period is weeks long, which would
-/// otherwise mean signing a fresh authorization long after the request.
 #[derive(Debug, Deserialize, Serialize)]
 #[serde(
     tag = "action",
@@ -388,7 +349,6 @@ pub enum WithdrawAction {
 #[derive(Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct WithdrawRequest {
-    /// CAIP-2 network. Omitted picks the first configured network whose core accepts the asset.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub network: Option<String>,
     #[serde(flatten)]
@@ -421,13 +381,10 @@ pub struct WithdrawResponse {
     pub transaction: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub network: Option<String>,
-    /// Echoed back so a caller can reconcile without re-parsing its own request. The action always
-    /// applies to `user` — the relayer cannot redirect it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub user: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub asset: Option<String>,
-    /// Present for `request` only; the other actions carry no amount.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub amount: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -464,16 +421,11 @@ impl WithdrawResponse {
     }
 }
 
-/// A sponsored net-credit claim. Deliberately thin: everything the transaction depends on — the
-/// contract, the amount, the proof — is resolved from core, so the caller can only name *which*
-/// claim to submit, not what it does.
 #[derive(Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ClaimRequest {
-    /// CAIP-2 network. Omitted picks the first configured network whose core knows the cycle.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub network: Option<String>,
-    /// The cycle as core names it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cycle_id: Option<String>,
     pub creditor: String,
@@ -487,14 +439,10 @@ pub struct ClaimResponse {
     pub transaction: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub network: Option<String>,
-    /// Echoed back so a caller can reconcile without re-parsing its own request. The payout always
-    /// goes to `creditor` — the relayer cannot redirect it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub creditor: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cycle_id: Option<String>,
-    /// The committed net credit, as core proved it. In a Shortfall cycle the on-chain payout can
-    /// be a pro-rata fraction of this.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub amount: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -550,35 +498,18 @@ impl CycleClaim {
     }
 }
 
-/// A sponsored net-debit payment. The caller names the cycle and supplies the debtor's
-/// authorization; the contract, the amount and the proof are resolved from core, and the
-/// authorization's signature binds the receiver/spender, the amount and (as its nonce) the
-/// cycle — so the caller can only decide *whether* this debit is paid, never what it pays or to
-/// whom.
 #[derive(Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PayRequest {
-    /// CAIP-2 network. Omitted picks the first configured network whose core knows the cycle.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub network: Option<String>,
-    /// The cycle as core names it.
     pub cycle_id: String,
-    /// `eip3009` (default) or `permit2`, matching the deposit endpoint. Optional — the
-    /// authorization field that is present already identifies the scheme — but a mismatch is
-    /// rejected rather than silently ignored.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub asset_transfer_method: Option<String>,
-    /// EIP-3009 `receiveWithAuthorization`. Exactly one of this and `permit2Authorization` must
-    /// be present. The debtor is the authorization's `from`; there is no separate field to
-    /// disagree with it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub authorization: Option<ReceiveAuthorization>,
-    /// Permit2 `PermitTransferFrom`, for tokens without EIP-3009. Requires the debtor to have made
-    /// a one-time on-chain `approve(PERMIT2, ...)`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub permit2_authorization: Option<Permit2Authorization>,
-    /// Optional EIP-2612 permit granting Permit2 its allowance, so the debtor never needs gas.
-    /// Only meaningful alongside `permit2Authorization`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub eip2612_permit: Option<Eip2612PermitRequest>,
 }
@@ -591,13 +522,10 @@ pub struct PayResponse {
     pub transaction: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub network: Option<String>,
-    /// Echoed back so a caller can reconcile without re-parsing its own request. The funds always
-    /// come from `debtor` — the signer — and go into the cycle's escrow.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub debtor: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cycle_id: Option<String>,
-    /// The committed net debit, as core proved it and the debtor signed it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub amount: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -670,20 +598,16 @@ impl ClaimResponse {
     }
 }
 
-/// The answer from x402's `/settle`.
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SettleResponse {
     pub success: bool,
-    /// A machine-readable reason, such as `invalid_4mica_credit_checkpoint_required`. Absent on
-    /// success.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error_reason: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error_message: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub payer: Option<String>,
-    /// The settlement transaction, or empty when none was broadcast, as for an issued guarantee.
     #[serde(default)]
     pub transaction: String,
     pub network: String,
@@ -799,9 +723,6 @@ mod tests {
         assert!(failure.retryable);
     }
 
-    /// The secrets a response must never carry: an RPC URL with its key, the relayer's balance and
-    /// floor, and the configured gas ceiling. Each is still in the error's `Display`, which is
-    /// what the logs record.
     #[test]
     fn sponsored_failures_keep_upstream_and_internal_detail_out_of_the_response() {
         const RPC: &str = "https://rpc.example/v2/secret-key";
@@ -849,7 +770,6 @@ mod tests {
         }
     }
 
-    /// A broadcast transaction's hash is the one thing the caller does need from that failure.
     #[test]
     fn an_unread_receipt_still_reports_its_transaction() {
         let tx_hash = B256::repeat_byte(0xab);

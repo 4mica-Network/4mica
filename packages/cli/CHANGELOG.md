@@ -1,5 +1,28 @@
 # @4mica/cli
 
+## 0.5.0
+
+### Minor Changes
+
+- ff231a7: **`4mica proxy <upstream>` pays for tools that cannot.** It listens on
+  127.0.0.1 and forwards each request to the upstream url, paying the ones that
+  answer 402 from this wallet, within `--max` and `--total`, so a tool such as
+  `cast` can use a paid RPC endpoint by url. `--port` picks the port (any free
+  one by default), `--idle-timeout` stops it after that many seconds without a
+  request, and `--state-file` writes its pid and url to a file while it runs, so
+  a script can start one and reuse it; a second proxy for the same file fails
+  with `PROXY_RUNNING`.
+
+  `fetch` now fixes a refused payment the payer can fix, such as a checkpoint
+  core asks for, and pays once more, through `@4mica/sdk`.
+
+- ff231a7: `withdrawals request` can ask for up to the whole deposit, not only what is available, and `all` asks for all of it. When the amount includes locked collateral, the preview says so.
+
+### Patch Changes
+
+- Updated dependencies [ff231a7]
+  - @4mica/sdk@2.2.0
+
 ## 0.4.0
 
 ### Minor Changes

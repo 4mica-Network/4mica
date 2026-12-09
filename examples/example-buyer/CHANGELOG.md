@@ -1,5 +1,15 @@
 # @4mica/example-buyer
 
+## 0.0.4
+
+### Patch Changes
+
+- Updated dependencies [ff231a7]
+- Updated dependencies [ff231a7]
+- Updated dependencies [ff231a7]
+  - @4mica/sdk@2.2.0
+  - @4mica/x402@2.3.0
+
 ## 0.0.3
 
 ### Patch Changes

@@ -127,8 +127,12 @@ describe("x402 adapter", () => {
   it("pays v2 in PAYMENT-SIGNATURE and v1 in X-PAYMENT", async () => {
     const fake = fakeClient();
     const [v2] = await x402Protocol.terms(v2Challenge([entry()]));
-    const v2Headers = await x402Protocol.pay(v2, fake.asClient);
+    const { headers: v2Headers, reqId } = await x402Protocol.pay(
+      v2,
+      fake.asClient,
+    );
     const v2Envelope = JSON.parse(base64ToUtf8(v2Headers["PAYMENT-SIGNATURE"]));
+    expect(BigInt(v2Envelope.payload.payload.req_id)).toBe(reqId);
     expect(v2Envelope.x402Version).toBe(2);
     expect(v2Envelope.accepted.payTo).toBe(SELLER);
     expect(v2Envelope.payload.payload.user_address.toLowerCase()).toBe(
@@ -136,7 +140,7 @@ describe("x402 adapter", () => {
     );
 
     const [v1] = await x402Protocol.terms(v1Challenge([entry()]));
-    const v1Headers = await x402Protocol.pay(v1, fake.asClient);
+    const { headers: v1Headers } = await x402Protocol.pay(v1, fake.asClient);
     const v1Envelope = JSON.parse(base64ToUtf8(v1Headers["X-PAYMENT"]));
     expect(v1Envelope).toMatchObject({
       x402Version: 1,
@@ -153,7 +157,7 @@ describe("x402 adapter", () => {
       ]),
     );
     expect(terms).toHaveLength(1);
-    const headers = await x402Protocol.pay(terms[0], fakeClient().asClient);
+    const { headers } = await x402Protocol.pay(terms[0], fakeClient().asClient);
     const envelope = JSON.parse(base64ToUtf8(headers["PAYMENT-SIGNATURE"]));
     expect(envelope.accepted).toMatchObject({
       scheme: "4mica-credit",
@@ -221,6 +225,149 @@ describe("paying fetch", () => {
     const ok = seller(challenge);
     await payingFetch({ ...ctx, fetchFn: ok.fetchFn }, URL_);
     expect(ok.calls).toHaveLength(2);
+  });
+
+  describe("when the seller refuses the payment", () => {
+    const CYCLE = `0x${"33".repeat(32)}`;
+    const settleRefused = (errorReason: string, details?: unknown) =>
+      new Response("{}", {
+        status: 402,
+        headers: {
+          "PAYMENT-RESPONSE": utf8ToBase64(
+            JSON.stringify({
+              success: false,
+              errorReason,
+              extra: details ? { retryable: false, details } : {},
+            }),
+          ),
+        },
+      });
+    const verifyRefused = (error: string) =>
+      new Response("{}", {
+        status: 402,
+        headers: {
+          "PAYMENT-REQUIRED": utf8ToBase64(
+            JSON.stringify({
+              x402Version: 2,
+              error,
+              resource: { url: URL_ },
+              accepts: [entry()],
+            }),
+          ),
+        },
+      });
+    /** A seller that answers unpaid requests with the 402, and paid ones with `answers` in order, then "ok". */
+    function refusing(...answers: (() => Response)[]) {
+      const calls: Request[] = [];
+      const fetchFn = vi.fn(async (input: RequestInfo | URL) => {
+        const request = input as Request;
+        calls.push(request);
+        if (!request.headers.has("PAYMENT-SIGNATURE")) {
+          return v2Challenge([entry()]);
+        }
+        return answers.shift()?.() ?? new Response("ok");
+      }) as unknown as typeof fetch;
+      return { calls, fetchFn };
+    }
+    const reqIdOf = (request: Request) => {
+      const envelope = JSON.parse(
+        base64ToUtf8(request.headers.get("PAYMENT-SIGNATURE") ?? ""),
+      );
+      return envelope.payload.payload.req_id as string;
+    };
+
+    it("checkpoints the cycle core names, then pays again under the same request id", async () => {
+      const { calls, fetchFn } = refusing(() =>
+        settleRefused("invalid_4mica_credit_checkpoint_required", {
+          cycle_id: CYCLE,
+          cycle_id_text: "7",
+          asset_address: USDC,
+          payer: USER,
+          uncheckpointed: 64,
+          max_uncheckpointed: 64,
+        }),
+      );
+      const fake = fakeClient();
+      const { ctx, records } = context(fetchFn, { fake });
+      const res = await payingFetch(ctx, URL_);
+      expect(await res.text()).toBe("ok");
+      expect(calls).toHaveLength(3);
+      expect(fake.client.payment.checkpointCycle).toHaveBeenCalledWith(
+        USDC,
+        CYCLE,
+      );
+      expect(reqIdOf(calls[2])).toBe(reqIdOf(calls[1]));
+      expect(records).toHaveLength(1);
+    });
+
+    it("sends the request body again with the payment after a recovery", async () => {
+      const { calls, fetchFn } = refusing(() =>
+        verifyRefused("invalid_4mica_credit_cycle_mismatch"),
+      );
+      const { ctx } = context(fetchFn);
+      const res = await payingFetch(ctx, URL_, {
+        method: "POST",
+        body: '{"method":"eth_blockNumber"}',
+      });
+      expect(await res.text()).toBe("ok");
+      expect(calls).toHaveLength(3);
+      for (const call of calls) {
+        expect(await call.text()).toBe('{"method":"eth_blockNumber"}');
+      }
+    });
+
+    it("relearns the cycle when the payment is refused before settling", async () => {
+      const { calls, fetchFn } = refusing(() =>
+        verifyRefused("invalid_4mica_credit_cycle_mismatch"),
+      );
+      const fake = fakeClient();
+      const { ctx } = context(fetchFn, { fake });
+      const res = await payingFetch(ctx, URL_);
+      expect(res.status).toBe(200);
+      expect(calls).toHaveLength(3);
+      expect(fake.client.payment.activeCycle).toHaveBeenCalledWith(USDC);
+    });
+
+    it("recovers once: a second refusal goes back to the caller, and the amount is released", async () => {
+      const stale = () => settleRefused("invalid_4mica_credit_stale_timestamp");
+      const { calls, fetchFn } = refusing(stale, stale);
+      const limiter = new SpendLimiter({ total: "0.01 USDC" });
+      const { ctx, records } = context(fetchFn, { limiter });
+      const res = await payingFetch(ctx, URL_);
+      expect(res.status).toBe(402);
+      expect(calls).toHaveLength(3);
+      expect(records).toEqual([]);
+      // The reservation was released, so a payment of the whole total still fits.
+      const ok = seller(() => v2Challenge([entry()]));
+      await payingFetch({ ...ctx, fetchFn: ok.fetchFn }, URL_);
+      expect(ok.calls).toHaveLength(2);
+    });
+
+    it("does not sign again for a refusal the payer cannot fix", async () => {
+      const { calls, fetchFn } = refusing(() =>
+        settleRefused("invalid_4mica_credit_amount_mismatch"),
+      );
+      const fake = fakeClient();
+      const { ctx } = context(fetchFn, { fake });
+      const res = await payingFetch(ctx, URL_);
+      expect(res.status).toBe(402);
+      expect(calls).toHaveLength(2);
+      expect(fake.client.signPayment).toHaveBeenCalledTimes(1);
+    });
+
+    it("returns the refusal when the recovery itself fails", async () => {
+      const { calls, fetchFn } = refusing(() =>
+        settleRefused("invalid_4mica_credit_checkpoint_required"),
+      );
+      const fake = fakeClient();
+      fake.client.payment.checkpointActiveCycle.mockRejectedValue(
+        new Error("core is down"),
+      );
+      const { ctx } = context(fetchFn, { fake });
+      const res = await payingFetch(ctx, URL_);
+      expect(res.status).toBe(402);
+      expect(calls).toHaveLength(2);
+    });
   });
 
   describe("when the paid request comes back", () => {
@@ -392,7 +539,7 @@ describe("paying fetch", () => {
           offer: undefined,
         } satisfies PaymentTerms,
       ],
-      pay: vi.fn(async () => ({ "X-PAYMENT": name })),
+      pay: vi.fn(async () => ({ headers: { "X-PAYMENT": name } })),
       settled: () => undefined,
     });
 

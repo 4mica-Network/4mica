@@ -1,10 +1,3 @@
-//! Clearing-sponsorship failures — claims and debit payments — and how chain errors are turned
-//! into them.
-//!
-//! Mirrors [`crate::withdraw::error`], reusing the same code wherever the meaning is the same, so a
-//! client's handling of `rate_limited` or `simulation_reverted` does not depend on which endpoint
-//! produced it.
-
 use alloy::primitives::{Address, B256, U256};
 use alloy::sol_types::SolInterface;
 use serde_json::Value;
@@ -23,11 +16,8 @@ pub enum ClaimError {
     NoRelayerConfigured,
     #[error("no relayer is configured for network {0}")]
     NoRelayer(String),
-    /// Core would not serve the cycle's terms — an unknown cycle, a participant with no committed
-    /// leaf, or an authorization problem between this facilitator and core.
     #[error("could not resolve the clearing action from core: {0}")]
     ActionUnavailable(String),
-    /// Core answered, but about a debit rather than the credit that was asked for.
     #[error("core returned a {returned} action for a net-credit claim")]
     ActionMismatch { returned: String },
     #[error("claim would revert: {reason}")]
@@ -37,15 +27,10 @@ pub enum ClaimError {
     },
     #[error("chain error: {0:#}")]
     Chain(#[from] anyhow::Error),
-    /// Nothing was submitted — safe to retry.
     #[error("failed to broadcast claim: {0}")]
     Broadcast(String),
-    /// The transaction *was* broadcast but its outcome is unknown. Distinct from [`Self::Broadcast`]
-    /// because retrying risks a double submission; poll `tx_hash` instead.
     #[error("claim {tx_hash} was broadcast but its receipt could not be read: {reason}")]
     ReceiptUnavailable { tx_hash: B256, reason: String },
-    /// Mined and reverted, so gas *was* spent. Distinct from [`Self::SimulationReverted`], which
-    /// means we declined before spending anything.
     #[error("claim {tx_hash} reverted on-chain")]
     RevertedOnChain { tx_hash: B256 },
     #[error("too many claim requests; retry shortly")]
@@ -124,8 +109,6 @@ impl From<ThrottleError> for ClaimError {
 }
 
 impl ClaimError {
-    /// Whether this rejection came from throttling rather than the request itself. The single
-    /// source of truth for both [`Self::is_retryable`] and the abuse counters.
     pub fn is_throttling(&self) -> bool {
         matches!(
             self,
@@ -136,14 +119,7 @@ impl ClaimError {
         )
     }
 
-    /// Whether the caller should retry the same request later, as opposed to changing it.
-    ///
-    /// A claim is unusual among the sponsored actions in that an underfunded cycle *does* become
-    /// claimable once debtors pay, but that is not visible from the revert alone, so it is left to
-    /// the caller rather than guessed at here.
-    ///
-    /// Deliberately excludes [`Self::ReceiptUnavailable`]: that transaction may still land, so a
-    /// retry risks paying the creditor twice.
+    /// Excludes `ReceiptUnavailable`: it may still land, so a retry risks a double submission.
     pub fn is_retryable(&self) -> bool {
         self.is_throttling()
             || matches!(
@@ -152,7 +128,6 @@ impl ClaimError {
             )
     }
 
-    /// The transaction this request already broadcast, when it failed after broadcasting.
     pub fn broadcast_tx_hash(&self) -> Option<B256> {
         match self {
             Self::ReceiptUnavailable { tx_hash, .. } | Self::RevertedOnChain { tx_hash } => {
@@ -187,9 +162,6 @@ impl ClaimError {
     }
 }
 
-/// Debit-payment sponsorship failures. A payment differs from a claim in carrying the debtor's
-/// EIP-3009 signature, so it inherits the deposit flow's signature-shaped rejections on top of the
-/// claim flow's action-resolution and throttling ones.
 #[derive(Debug, Error)]
 pub enum PayError {
     #[error("{0}")]
@@ -202,11 +174,8 @@ pub enum PayError {
     NoRelayerConfigured,
     #[error("no relayer is configured for network {0}")]
     NoRelayer(String),
-    /// Core would not serve the cycle's terms — an unknown cycle, a participant with no committed
-    /// leaf, or an authorization problem between this facilitator and core.
     #[error("could not resolve the clearing action from core: {0}")]
     ActionUnavailable(String),
-    /// Core answered, but about a credit rather than the debit that was asked for.
     #[error("core returned a {returned} action for a net-debit payment")]
     ActionMismatch { returned: String },
     #[error("authorization expired at {valid_before} (now {now})")]
@@ -226,15 +195,10 @@ pub enum PayError {
     SimulationReverted(String),
     #[error("chain error: {0:#}")]
     Chain(#[from] anyhow::Error),
-    /// Nothing was submitted — safe to retry.
     #[error("failed to broadcast payment: {0}")]
     Broadcast(String),
-    /// The transaction *was* broadcast but its outcome is unknown. Distinct from [`Self::Broadcast`]
-    /// because retrying risks a double submission; poll `tx_hash` instead.
     #[error("payment {tx_hash} was broadcast but its receipt could not be read: {reason}")]
     ReceiptUnavailable { tx_hash: B256, reason: String },
-    /// Mined and reverted, so gas *was* spent. Distinct from [`Self::SimulationReverted`], which
-    /// means we declined before spending anything.
     #[error("payment {tx_hash} reverted on-chain")]
     RevertedOnChain { tx_hash: B256 },
     #[error("too many payment requests; retry shortly")]
@@ -249,9 +213,6 @@ pub enum PayError {
     RelayerBalanceTooLow { balance: U256, floor: U256 },
     #[error("payment needs {estimated} gas, above the sponsored ceiling of {ceiling}")]
     GasCeilingExceeded { estimated: u64, ceiling: u64 },
-    /// Permit2's one-time on-chain approval is missing — see
-    /// [`DepositError::Permit2AllowanceRequired`], whose semantics (and `eip2612_nonce` escape
-    /// hatch) this shares.
     #[error(
         "{} has approved {} of {} to Permit2 but {} is required; sign an EIP-2612 permit or \
          submit a one-time approve(PERMIT2, ...) and retry",
@@ -260,9 +221,6 @@ pub enum PayError {
     Permit2AllowanceRequired(Box<Permit2AllowanceDetails>),
 }
 
-/// Re-shapes a failure from the shared Permit2 machinery in [`crate::deposit`] into the payment
-/// error space. The variants those helpers can actually produce map one-to-one; anything else is
-/// chain trouble and is reported as such rather than invented a new meaning.
 impl From<DepositError> for PayError {
     fn from(err: DepositError) -> Self {
         match err {
@@ -316,8 +274,6 @@ impl From<ThrottleError> for PayError {
 }
 
 impl PayError {
-    /// Structured detail for [`Self::Permit2AllowanceRequired`], so the fix does not have to be
-    /// parsed out of the message.
     pub fn permit2_allowance_details(&self) -> Option<&Permit2AllowanceDetails> {
         match self {
             Self::Permit2AllowanceRequired(details) => Some(details),
@@ -325,8 +281,6 @@ impl PayError {
         }
     }
 
-    /// Whether this rejection came from throttling rather than the request itself. The single
-    /// source of truth for both [`Self::is_retryable`] and the abuse counters.
     pub fn is_throttling(&self) -> bool {
         matches!(
             self,
@@ -337,10 +291,7 @@ impl PayError {
         )
     }
 
-    /// Whether the caller should retry the same request later, as opposed to changing it.
-    ///
-    /// Deliberately excludes [`Self::ReceiptUnavailable`]: that transaction may still land, and its
-    /// EIP-3009 nonce with it, so a retry risks paying gas to rediscover `AlreadyPaid`.
+    /// Excludes `ReceiptUnavailable`: it may still land, so a retry just pays gas to revert.
     pub fn is_retryable(&self) -> bool {
         self.is_throttling()
             || matches!(
@@ -349,7 +300,6 @@ impl PayError {
             )
     }
 
-    /// The transaction this request already broadcast, when it failed after broadcasting.
     pub fn broadcast_tx_hash(&self) -> Option<B256> {
         match self {
             Self::ReceiptUnavailable { tx_hash, .. } | Self::RevertedOnChain { tx_hash } => {
@@ -470,11 +420,6 @@ impl Refusal for PayError {
     }
 }
 
-/// Splits an alloy contract error into "the claim would revert" and "the node is unreachable".
-///
-/// Collapsing both into one variant would report an RPC outage as a permanent, non-retryable
-/// revert. Reverts decode against the ClearingHouse error ABI, so a caller sees `AlreadyClaimed`
-/// rather than a bare selector.
 pub(super) fn classify_call_error(err: alloy::contract::Error) -> ClaimError {
     match split_call_error(err, "claim simulation") {
         CallFailure::Reverted { reason, decoded } => ClaimError::SimulationReverted {
@@ -485,7 +430,6 @@ pub(super) fn classify_call_error(err: alloy::contract::Error) -> ClaimError {
     }
 }
 
-/// [`classify_call_error`], for the debit-payment path.
 pub(super) fn classify_pay_call_error(err: alloy::contract::Error) -> PayError {
     match split_call_error(err, "payment simulation") {
         CallFailure::Reverted { reason, .. } => PayError::SimulationReverted(reason),
@@ -503,7 +447,6 @@ enum CallFailure {
 
 fn split_call_error(err: alloy::contract::Error, context: &'static str) -> CallFailure {
     let Some(data) = err.as_revert_data() else {
-        // A revert with empty data is still the EVM answering; see `revert_without_data`.
         return match revert_without_data(&err) {
             Some(reason) => CallFailure::Reverted {
                 reason,

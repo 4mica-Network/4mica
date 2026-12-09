@@ -1,11 +1,16 @@
 import gc
 
 import pytest
+from fourmica_sdk import SupportedTokenInfo
+from x402 import x402ClientSync
 from x402.schemas import (
+    NoMatchingRequirementsError,
     PaymentPayload,
+    PaymentRequired,
     PaymentRequirements,
     PaymentResponseContext,
     RecoveredResponseResult,
+    ResourceInfo,
     SettleResponse,
 )
 from x402.schemas.v1 import PaymentRequirementsV1
@@ -486,19 +491,107 @@ def test_each_payer_connects_with_its_own_core_and_the_given_key(monkeypatch):
 
     configs = []
 
+    token = SupportedTokenInfo(symbol="USDC", address="0x" + "22" * 20, decimals=6)
+
+    async def tokens():
+        return SimpleNamespace(tokens=[token])
+
     async def connect(cfg):
         configs.append(cfg)
-        return SimpleNamespace(payment=StubPayment())
+        rpc = SimpleNamespace(get_supported_tokens=tokens)
+        return SimpleNamespace(payment=StubPayment(), rpc=rpc)
 
     monkeypatch.setattr(client_scheme.FourMicaClient, "connect", connect)
     monkeypatch.setattr(client_scheme.X402Flow, "from_client", lambda client: StubFlow())
     _environment(monkeypatch, MAINNET_ENV)
 
     scheme = FourMicaEvmScheme(KEY)
-    asyncio.run(scheme._connect(SEPOLIA_CORE))
+    payer = asyncio.run(scheme._connect(SEPOLIA_CORE))
     asyncio.run(scheme._connect(MAINNET_CORE))
 
     sepolia, mainnet = configs
     assert (sepolia.rpc_url, mainnet.rpc_url) == (SEPOLIA_CORE, MAINNET_CORE)
     assert sepolia.wallet_private_key == mainnet.wallet_private_key == KEY
     assert (sepolia.bearer_token, mainnet.bearer_token) == (None, "mainnet-token")
+    assert payer.tokens == (token,)
+
+
+# What Base Sepolia's core lists at GET /core/tokens: Aave's test USDC, not the
+# Circle USDC x402 knows for that chain.
+AAVE_USDC = "0xba50Cd2A20f6DA35D788639E581bca8d0B5d4D5f"
+LISTED = (SupportedTokenInfo(symbol="USDC", address=AAVE_USDC, decimals=6),)
+
+
+class ListingScheme(StubScheme):
+    """A scheme whose core lists *tokens*."""
+
+    def __init__(self, tokens=LISTED, **kwargs):
+        super().__init__("0x" + "1" * 64, **kwargs)
+        self.tokens = tokens
+
+    async def _connect(self, rpc_url: str):
+        self.connected.append(rpc_url)
+        return _Payer(flow=StubFlow(), payment=self.payment, tokens=self.tokens)
+
+
+def _offer(amount, asset=AAVE_USDC):
+    requirements = PaymentRequirements(
+        scheme="4mica-credit",
+        network="eip155:84532",
+        asset=asset,
+        amount=amount,
+        pay_to="0x1111111111111111111111111111111111111111",
+        max_timeout_seconds=300,
+    )
+    return PaymentRequired(
+        x402_version=2,
+        resource=ResourceInfo(url="https://api.example.com/premium"),
+        accepts=[requirements],
+    )
+
+
+def _buyer(scheme):
+    """An x402 client with its default spend controls, as a user builds one."""
+    client = x402ClientSync()
+    client.register("eip155:84532", scheme)
+    return client
+
+
+def test_recognizes_the_tokens_core_lists_for_the_network():
+    scheme = ListingScheme()
+
+    assert scheme.find_default_asset(AAVE_USDC.lower(), "eip155:84532") == {
+        "asset": AAVE_USDC,
+        "decimals": 6,
+        "symbol": "USDC",
+    }
+    assert scheme.find_default_asset("0x" + "33" * 20, "eip155:84532") is None
+    assert scheme.find_default_asset(AAVE_USDC, "eip155:137") is None
+    assert scheme.connected == ["https://base.sepolia.api.4mica.io"]
+
+
+def test_default_spend_controls_pay_a_listed_token_under_the_cap():
+    payload = _buyer(ListingScheme()).create_payment_payload(_offer("250000"))
+
+    assert payload.accepted.asset == AAVE_USDC
+    assert payload.payload["v"] == 2
+
+
+def test_default_spend_controls_refuse_more_than_the_cap():
+    with pytest.raises(NoMatchingRequirementsError, match="max_amount_per_payment"):
+        _buyer(ListingScheme()).create_payment_payload(_offer("1000001"))
+
+
+def test_default_spend_controls_refuse_an_asset_core_does_not_list():
+    with pytest.raises(NoMatchingRequirementsError, match="allowed_assets"):
+        _buyer(ListingScheme(tokens=())).create_payment_payload(_offer("1000"))
+
+
+def test_recognizes_nothing_on_a_core_it_cannot_reach(monkeypatch, caplog):
+    _connect_failing_on(monkeypatch, "https://base.sepolia.api.4mica.io")
+    scheme = FourMicaEvmScheme("0x" + "11" * 32)
+
+    with caplog.at_level("WARNING"):
+        assert scheme.find_default_asset(AAVE_USDC, "eip155:84532") is None
+
+    assert "eip155:84532" in caplog.text

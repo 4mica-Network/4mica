@@ -1,23 +1,24 @@
 import { Args } from "@oclif/core";
-import { amountInput } from "../../core/amount.js";
+import { allOf, amountInput } from "../../core/amount.js";
 import { confirmFunds } from "../../core/confirm.js";
 import { beginSending } from "../../core/outcome.js";
 import { previewWithdrawalRequest } from "../../core/preview.js";
 import { withSession } from "../../core/session.js";
-import { withdrawalFields } from "../../core/withdrawal.js";
+import { wholeDeposit, withdrawalFields } from "../../core/withdrawal.js";
 import { asset, dryRun, yes } from "../../flags.js";
 import { NetworkCommand } from "../../network-command.js";
 import { step } from "../../ui/log.js";
 
 export default class WithdrawalsRequest extends NetworkCommand {
-  static summary = "request a withdrawal of available collateral";
+  static summary = "request a withdrawal from the deposit";
   static description =
     "Starts the grace period. Nothing is paid out until " +
-    "`withdrawals finalize` is run after it.";
+    "`withdrawals finalize` is run after it. `all` asks for the whole deposit.";
   static aliases = ["withdraw"];
   static args = {
     amount: Args.string({
-      description: 'in whole units, such as 5 or 0.10; "5 USDC" also works',
+      description:
+        'in whole units, such as 5 or 0.10, or all; "5 USDC" also works',
       required: true,
     }),
   };
@@ -25,15 +26,18 @@ export default class WithdrawalsRequest extends NetworkCommand {
   static examples = [
     "<%= config.bin %> <%= command.id %> 5 --asset USDC",
     "<%= config.bin %> withdraw 5 --asset USDC --yes",
+    "<%= config.bin %> <%= command.id %> all --asset USDC",
   ];
 
   async run() {
     const { args, flags } = await this.parse(WithdrawalsRequest);
     const settings = await this.settings(flags);
-    const amount = amountInput(args.amount, settings.asset);
-    const label = `${amount.amount} ${amount.asset}`;
+    const all = allOf(args.amount, settings.asset);
+    const given = all ? undefined : amountInput(args.amount, settings.asset);
 
     return withSession(settings, async (client) => {
+      const amount = given ?? (await wholeDeposit(client, all as string));
+      const label = `${amount.amount} ${amount.asset}`;
       const preview = await previewWithdrawalRequest(settings, client, amount);
       if (flags["dry-run"]) {
         this.showPreview(preview);

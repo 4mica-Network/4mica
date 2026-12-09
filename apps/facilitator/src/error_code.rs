@@ -1,10 +1,3 @@
-//! The reasons the facilitator gives when it refuses a request.
-//!
-//! Standard x402 reasons are used wherever one fits, so a generic x402 client can act on them.
-//! Reasons specific to the `4mica-credit` scheme follow the x402 convention of prefixing the
-//! scheme (`invalid_4mica_credit_*`); the sponsored endpoints, which are not part of x402, use
-//! plain names.
-
 use std::fmt;
 
 use alloy::primitives::B256;
@@ -12,7 +5,6 @@ use serde_json::Value;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ErrorCode {
-    // Standard x402 reasons.
     InsufficientFunds,
     InvalidNetwork,
     InvalidPayload,
@@ -24,7 +16,6 @@ pub enum ErrorCode {
     UnexpectedVerifyError,
     UnsupportedScheme,
 
-    // The 4mica-credit scheme.
     AmountMismatch,
     AssetMismatch,
     CheckpointRequired,
@@ -40,7 +31,6 @@ pub enum ErrorCode {
     ValidationMismatch,
     ValidatorNotAllowed,
 
-    // Sponsored deposits, withdrawals, claims and payments.
     BroadcastFailed,
     ChainUnavailable,
     ClearingActionMismatch,
@@ -114,36 +104,24 @@ impl fmt::Display for ErrorCode {
     }
 }
 
-/// An error the facilitator reports to its caller.
-///
-/// `Display` is the full story and goes to the logs. [`Self::public_message`] is what the caller
-/// reads, and the two differ wherever the full story would carry something that is not the
-/// caller's business: an upstream error string (which can embed an RPC or core URL, credentials
-/// included), the relayer's balance, or a configured limit.
 pub trait Refusal: fmt::Display {
     fn code(&self) -> ErrorCode;
 
-    /// The message put in the response. Defaults to `Display`; override for variants that wrap
-    /// upstream errors or internal state.
     fn public_message(&self) -> String {
         self.to_string()
     }
 
-    /// Whether repeating the identical request later may succeed.
     fn retryable(&self) -> bool;
 
-    /// What the caller needs to act on [`Self::code`], when the message alone is not enough.
     fn details(&self) -> Option<Value> {
         None
     }
 
-    /// The transaction this request already broadcast, when it failed after broadcasting.
     fn transaction(&self) -> Option<B256> {
         None
     }
 }
 
-/// A refusal reduced to what every response reports.
 #[derive(Debug, Clone)]
 pub struct Failure {
     pub reason: String,

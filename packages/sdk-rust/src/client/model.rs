@@ -1,5 +1,5 @@
 use alloy::primitives::{Address, B256, U256};
-use rpc::{AssetBalanceInfo as RpcAssetBalanceInfo, UserTransactionInfo as RpcUserTransactionInfo};
+use rpc::AssetBalanceInfo as RpcAssetBalanceInfo;
 
 use crate::contract::Core4Mica;
 
@@ -71,44 +71,6 @@ impl TryFrom<RpcAssetBalanceInfo> for AssetBalanceInfo {
             locked: value.locked,
             version: value.version,
             updated_at: value.updated_at,
-        })
-    }
-}
-
-#[derive(Debug, Clone)]
-pub struct RecipientPaymentInfo {
-    pub user: Address,
-    pub recipient: Address,
-    pub tx_hash: B256,
-    pub amount: U256,
-    pub verified: bool,
-    pub finalized: bool,
-    pub failed: bool,
-    pub created_at: i64,
-}
-
-impl TryFrom<RpcUserTransactionInfo> for RecipientPaymentInfo {
-    type Error = String;
-
-    fn try_from(value: RpcUserTransactionInfo) -> Result<Self, Self::Error> {
-        Ok(Self {
-            user: value
-                .user_address
-                .parse()
-                .map_err(|_| format!("invalid user address: {}", value.user_address))?,
-            recipient: value
-                .recipient_address
-                .parse()
-                .map_err(|_| format!("invalid recipient address: {}", value.recipient_address))?,
-            tx_hash: value
-                .tx_hash
-                .parse()
-                .map_err(|_| format!("invalid tx hash: {}", value.tx_hash))?,
-            amount: value.amount,
-            verified: value.verified,
-            finalized: value.finalized,
-            failed: value.failed,
-            created_at: value.created_at,
         })
     }
 }

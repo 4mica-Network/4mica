@@ -3,6 +3,7 @@ import { fields } from "../ui/output.js";
 import { formatAmount } from "./assets.js";
 import type { withSession } from "./session.js";
 import { networkName, type Settings } from "./settings.js";
+import { depositOnChain } from "./withdrawal.js";
 
 type Client = Parameters<Parameters<typeof withSession>[1]>[0];
 
@@ -120,32 +121,47 @@ export async function previewDeposit(
   );
 }
 
+/**
+ * Any amount up to the deposit on chain. Above what is available it includes
+ * locked collateral, so the preview says what that means.
+ */
 export async function previewWithdrawalRequest(
   settings: Settings,
   client: Client,
   amount: AmountSpec,
 ): Promise<Preview> {
-  const { toBaseUnits } = await import("@4mica/sdk/amounts");
+  const { formatUnits, toBaseUnits } = await import("@4mica/sdk/amounts");
   const balance = await client.balance(amount.asset);
-  const raw = toBaseUnits(amount.amount, balance.asset.decimals);
+  const { symbol, decimals } = balance.asset;
+  const deposited = await depositOnChain(client, balance.asset.address);
+  const raw = toBaseUnits(amount.amount, decimals);
   const problems: string[] = [];
-  if (raw === 0n) problems.push("the amount must be more than zero");
-  if (balance.raw.available < raw) {
+  if (deposited === 0n) problems.push("nothing is deposited");
+  else if (raw === 0n) problems.push("the amount must be more than zero");
+  else if (raw > deposited) {
     problems.push(
-      `only ${balance.available} ${balance.asset.symbol} is available; ` +
+      `only ${formatUnits(deposited, decimals)} ${symbol} is deposited; ` +
         `this needs ${amount.amount}`,
     );
   }
+  const details: Record<string, string> = {
+    token: `${symbol} (${balance.asset.address})`,
+    deposited: `${formatUnits(deposited, decimals)} ${symbol}`,
+    available: `${balance.available} ${symbol}`,
+    locked: `${balance.locked} ${symbol}`,
+  };
+  if (problems.length === 0 && raw > balance.raw.available) {
+    details.note =
+      `${formatUnits(raw - balance.raw.available, decimals)} ${symbol} of it ` +
+      "is locked and pays for unsettled payments first. Until the withdrawal " +
+      "is finalized or cancelled, this wallet cannot pay from its deposit.";
+  }
+  details.contract = (await client.lowLevel()).ctx.contractAddress;
   return preview(
     settings,
     client,
-    `request a withdrawal of ${amount.amount} ${balance.asset.symbol}`,
-    {
-      token: `${balance.asset.symbol} (${balance.asset.address})`,
-      available: `${balance.available} ${balance.asset.symbol}`,
-      locked: `${balance.locked} ${balance.asset.symbol}`,
-      contract: (await client.lowLevel()).ctx.contractAddress,
-    },
+    `request a withdrawal of ${amount.amount} ${symbol}`,
+    details,
     problems,
   );
 }

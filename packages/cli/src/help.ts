@@ -9,7 +9,7 @@ const GROUPS: [string, string[]][] = [
     "WALLET",
     ["wallets", "whoami", "balance", "deposit", "withdraw", "withdrawals"],
   ],
-  ["PAY", ["fetch", "cycles"]],
+  ["PAY", ["fetch", "proxy", "cycles"]],
   ["SELL", ["payments", "guarantees"]],
   ["NETWORK", ["networks", "tokens", "status"]],
   ["SETTINGS", ["config", "autocomplete", "version"]],

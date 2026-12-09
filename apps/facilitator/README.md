@@ -381,6 +381,10 @@ serves to the `facilitator` role) and claims them one after another, soonest pay
 up to 20 cycles per request. Claimed cycles leave core's listing, so the next request reaches the
 rest. `/clearing/claim/verify` still needs a `cycleId`.
 
+A sweep counts once against the creditor's `X402_CLAIM_PER_ADDRESS_LIMIT`, however many cycles it
+claims, so the default of 5 per window allows five sweeps rather than five cycles. Each cycle still
+takes an in-flight slot while it is being submitted.
+
 ```jsonc
 { "creditor": "0x…", "network": "eip155:…" }
 ```
@@ -869,15 +873,26 @@ export X402_WITHDRAW_WINDOW_SECS=60
 export X402_WITHDRAW_MAX_GAS=600000
 export X402_WITHDRAW_MIN_RELAYER_BALANCE_WEI=100000000000000000
 
+# Claim and payment throttling: the same six knobs and defaults again, under X402_CLAIM_* and
+# X402_PAY_*. A claim sweep counts once against X402_CLAIM_PER_ADDRESS_LIMIT.
+export X402_CLAIM_PER_ADDRESS_LIMIT=5
+export X402_PAY_PER_ADDRESS_LIMIT=5
+
 # Optional: proxy x402 debit flows to an existing x402-rs facilitator
 export X402_DEBIT_URL=https://x402.example.com/
 
-# Optional: enable standard x402 settlement for EVM networks
-export SIGNER_TYPE=private-key
-export EVM_PRIVATE_KEY=0x...
-export RPC_URL_BASE=https://mainnet.base.org
-export RPC_URL_BASE_SEPOLIA=https://sepolia.base.org
+# Optional: settle standard x402 `exact` payments in-process, from an x402-rs config file that
+# lists the chains and schemes. Defaults to ./config.json when that file exists. Ignored when
+# X402_DEBIT_URL is set.
+export X402_CONFIG_PATH=/etc/facilitator/x402.json
+
+# Optional: log filter (tracing's EnvFilter syntax).
+export RUST_LOG=info,tower_http=info
 ```
+
+Values inside the x402-rs config file may name an environment variable as `$NAME` or `${NAME}`, so
+its signer keys and RPC URLs can stay in the environment. The facilitator reads no `exact`
+settings from the environment directly.
 
 When `X402_NETWORKS` is present it overrides the legacy `X402_NETWORK` / `X402_CORE_API_URL`
 environment variables and enables multi-network support. Each configured network gets its own 4mica
@@ -908,7 +923,9 @@ more.
 
 A network whose core API does not answer at startup does not stop the others: the process starts
 without it, logs the reason at `error`, lists it under `unavailableNetworks` on `/health`, and tries
-it again every 30 seconds until it loads. A relayer whose RPC does not answer, or is on the wrong
+it again every 30 seconds until it loads. The same happens when core answers from another chain:
+the chain id in its public parameters must be the one the network's CAIP-2 id names, so a
+`coreApiUrl` paired with the wrong `network` is never served. A relayer whose RPC does not answer, or is on the wrong
 chain, does not take its network down: the network still serves `/verify` and `/settle`, its
 sponsored endpoints answer `chain_unavailable`, `/health` lists its relayer with `belowFloor: true`,
 and the relayer is retried every 30 seconds. Each network gets 20 seconds per attempt, so an RPC
@@ -917,8 +934,8 @@ network can be reached does the process exit. Each network's public parameters a
 minutes, so a rotated guarantee signer, a changed validator list or a redeployed contract is picked
 up without a restart; a refresh that fails keeps the parameters already in use.
 
-On startup the facilitator loads the public parameters described above and, if the optional x402
-variables are present, initialises the upstream `exact` ERC-3009 facilitator as well. Any schemes
+On startup the facilitator loads the public parameters described above and, if an x402-rs config
+file is present, initialises the upstream `exact` ERC-3009 facilitator as well. Any schemes
 that fail to initialise are omitted from `/supported`.
 When `X402_DEBIT_URL` is provided, `/supported` also includes the debit schemes advertised by
 the referenced x402-rs facilitator, and `/verify` / `/settle` proxy those requests to it.
@@ -978,5 +995,5 @@ keeping custody and settlement under your own infrastructure.
   payment, and returns it to the caller. A refusal comes back with a reason the payer can act on
   and core's details.
 
-If EVM settlement variables are present the facilitator also instantiates the upstream `exact`
+If an x402-rs config file is present the facilitator also instantiates the upstream `exact`
 facilitator from `x402-rs`, exposing those `(scheme, network)` pairs on `/supported`.

@@ -80,6 +80,7 @@ async def premium_content():
 Use the async `httpx` wrapper in FastAPI clients, background tasks, or other `asyncio` code.
 
 ```python
+import asyncio
 import os
 
 import httpx
@@ -90,12 +91,19 @@ from fourmica_x402.client_scheme import FourMicaEvmScheme
 client = x402Client()
 client.register("eip155:84532", FourMicaEvmScheme(os.environ["PRIVATE_KEY"]))
 
-async with httpx.AsyncClient(
-    transport=x402_httpx_transport(client)
-) as session:
-    response = await session.get("http://localhost:8000/premium-content")
-    print(response.status_code, response.json())
+
+async def main():
+    async with httpx.AsyncClient(
+        transport=x402_httpx_transport(client)
+    ) as session:
+        response = await session.get("http://localhost:8000/premium-content")
+        print(response.status_code, response.json())
+
+
+asyncio.run(main())
 ```
+
+x402 pays at most `$1` a payment by default, in the tokens 4Mica core lists for the network. To pay more, raise the cap with `client.set_spend_controls({"max_amount_per_payment": "$5"})`.
 
 ## What happens
 

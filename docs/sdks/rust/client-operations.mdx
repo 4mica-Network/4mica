@@ -167,7 +167,8 @@ println!("{} guaranteed to {}", guarantee.amount, guarantee.recipient);
 - `sign_request(payload)`: signs the payload as the payer and returns a `PaymentRequest`.
 - `issue_guarantee(request)`: redeems a signed request for core's `GuaranteeReceipt`, as the recipient.
 - `verify_guarantee(&receipt)`: checks that core's guarantee signer signed the receipt and returns the `Guarantee` it attests.
-- `list_received()`: deprecated. It reads core's `GET /core/recipients/{recipient}/payments`, which no longer records new payments. List what a recipient was paid in a cycle with core's [`GET /core/recipients/{recipient}/guarantees`](/api-reference/operator/list-guarantees); this SDK does not wrap it yet.
+- `list_issued(cycle_id, limit, after)`: one page of the guarantees the signer issued as a payer in a cycle: whom each pays, for which request, how much, and its `status`. `cycle_id` is the on-chain `bytes32` id, as on a position or on `active_cycle`'s answer. Pass a page's `next_cursor` back as `after` for the next.
+- `list_received(cycle_id, limit, after)`: the same, for the guarantees issued to the signer as a recipient. It reads core's [`GET /core/recipients/{recipient}/guarantees`](/api-reference/operator/list-guarantees).
 - `active_cycle(asset)`: the cycle payments for the asset must be signed for right now.
 - `checkpoint_active_cycle(asset)` and `checkpoint_cycle(asset, cycle_id)`: sign and submit a checkpoint; see [Checkpoints](#checkpoints).
 
@@ -242,6 +243,23 @@ Settlement takes the cycle's text id, `{asset_address}:{period_start}`. `active_
 ```rust
 let cycle = client.payment.active_cycle(asset).await?;
 let cycle_id = cycle.cycle_id_text;
+```
+
+After the cycle closes, `settlement.positions()` lists what the signer still has to settle, across every cycle and asset, soonest payment deadline first. Each position carries its `role` (`NetDebtor` or `NetCreditor`), `amount`, both deadlines, `commit_confirmed`, and the `cycle_id_text` that `pay` and `claim` take:
+
+```rust
+use sdk_4mica::ClearingParticipantRole;
+
+for position in client.settlement.positions().await? {
+    match position.role {
+        ClearingParticipantRole::NetDebtor => {
+            client.settlement.pay(position.cycle_id_text).send().await?;
+        }
+        ClearingParticipantRole::NetCreditor => {
+            client.settlement.claim(position.cycle_id_text).send().await?;
+        }
+    }
+}
 ```
 
 ### Pay a net debit

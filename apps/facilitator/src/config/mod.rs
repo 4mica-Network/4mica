@@ -1,16 +1,3 @@
-//! Facilitator configuration: environment variables in, validated structs out.
-//!
-//! Everything here runs once at startup and is expected to `bail!` rather than degrade — a
-//! misconfigured facilitator that starts anyway just fails later, further from the cause.
-//!
-//! Split by subsystem, since each is opt-in independently:
-//!
-//! * [`relayer`] — the key and endpoint that sponsor gas. Absent ⇒ `/deposit` is unavailable.
-//! * [`sponsor`] — throttling for the sponsored actions those relayers pay for.
-//!
-//! Shared env helpers ([`trimmed_env`], [`normalize_url`]) stay here so both submodules read the
-//! environment the same way.
-
 mod relayer;
 mod sponsor;
 
@@ -61,8 +48,6 @@ pub struct NetworkConfig {
     pub id: String,
     pub core_api_base_url: Url,
     pub auth: NetworkAuthConfig,
-    /// Present only when this network is configured to sponsor gas. Absent leaves the facilitator
-    /// a pure HTTP relay for that network — `/verify` and `/settle` are unaffected.
     pub relayer: Option<NetworkRelayerConfig>,
 }
 
@@ -96,19 +81,11 @@ impl ServiceConfig {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct PublicParameters {
-    /// The address whose signature every guarantee receipt must carry.
     pub guarantee_signer: Address,
-    /// The GuaranteeRegistry's EIP-712 domain, which receipts are signed under.
     pub guarantee_domain: Eip712Domain,
-    /// The ClearingHouse's EIP-712 domain, which payers sign their payment requests under.
     pub payment_domain: Eip712Domain,
-    /// Validator identities this operator whitelisted. A signed validation requirement may only
-    /// name one of these. By convention a URL or CAIP-10 account id, not an address.
     pub validators: Vec<String>,
-    /// The Core4Mica deployment, taken from core rather than configured locally so a facilitator
-    /// can never be pointed at a contract the operator it trusts does not use.
     pub contract_address: Address,
-    /// Chain RPC endpoint core itself uses. Serves as the relayer's default endpoint.
     pub ethereum_http_rpc_url: Option<Url>,
 }
 
@@ -126,12 +103,16 @@ struct NetworkEnvConfig {
 
 const PUBLIC_PARAMS_TIMEOUT: Duration = Duration::from_secs(10);
 
-pub async fn load_public_params(api_base: &Url) -> Result<PublicParameters> {
+pub async fn load_public_params(api_base: &Url, network: &str) -> Result<PublicParameters> {
     let params = fetch_public_params(api_base).await?;
-    public_parameters_from_core(params)
+    public_parameters_from_core(params, network)
 }
 
-fn public_parameters_from_core(params: CorePublicParameters) -> Result<PublicParameters> {
+fn public_parameters_from_core(
+    params: CorePublicParameters,
+    network: &str,
+) -> Result<PublicParameters> {
+    ensure_core_is_on_network(params.chain_id, network)?;
     ensure_core_accepts_our_payload_version(&params.supported_payment_payload_versions)?;
     let guarantee_signer = core_address(&params.guarantee_signer, "guarantee_signer")?;
     let guarantee_registry = core_address(
@@ -142,7 +123,6 @@ fn public_parameters_from_core(params: CorePublicParameters) -> Result<PublicPar
     let validators = normalize_validators(&params.validators)?;
     let contract_address = core_address(&params.contract_address, "contract_address")?;
 
-    // Optional: a facilitator that never sponsors gas has no use for it, and core may omit it.
     let ethereum_http_rpc_url = match params.ethereum_http_rpc_url.trim() {
         "" => None,
         raw => Some(
@@ -190,8 +170,6 @@ fn load_networks_from_env() -> Result<Vec<NetworkConfig>> {
     validate_caip2_network(&network).with_context(|| {
         format!("{ENV_NETWORK} must be a CAIP-2 identifier like \"eip155:11155111\"")
     })?;
-    // No default: pointing an unconfigured deployment at a live core API is worse
-    // than refusing to start.
     let Some(api_url) = std::env::var(ENV_CORE_API_URL)
         .ok()
         .map(|value| value.trim().to_owned())
@@ -331,8 +309,6 @@ fn resolve_auth_config(
         );
     }
 
-    // Required: an unauthenticated facilitator would start cleanly and then fail
-    // every guarantee request against the core API.
     let Some(wallet_private_key) = wallet_private_key else {
         bail!(
             "network {network} has no auth wallet private key; set {ENV_AUTH_WALLET_PRIVATE_KEY} \
@@ -400,6 +376,28 @@ pub fn validate_caip2_network(value: &str) -> Result<()> {
     Ok(())
 }
 
+pub fn caip2_chain_id(network: &str) -> Result<u64> {
+    let (namespace, reference) = network
+        .split_once(':')
+        .with_context(|| format!("network {network} is not a CAIP-2 identifier"))?;
+    if namespace != "eip155" {
+        bail!("only eip155 networks are supported, got {namespace}");
+    }
+    reference
+        .parse::<u64>()
+        .with_context(|| format!("network {network} has a non-numeric chain reference"))
+}
+
+fn ensure_core_is_on_network(core_chain_id: u64, network: &str) -> Result<()> {
+    let expected = caip2_chain_id(network)?;
+    if core_chain_id != expected {
+        bail!(
+            "core reports chain id {core_chain_id}, but it is configured as the core for network              {network} (chain id {expected}); fix the network or its core API URL"
+        );
+    }
+    Ok(())
+}
+
 async fn fetch_public_params(base: &Url) -> Result<CorePublicParameters> {
     let mut url = base.clone();
     url.set_path("core/public-params");
@@ -414,12 +412,6 @@ async fn fetch_public_params(base: &Url) -> Result<CorePublicParameters> {
     Ok(response.json::<CorePublicParameters>().await?)
 }
 
-/// Fails startup unless core accepts the payment payload version this build decodes.
-///
-/// The facilitator checks every payload against the requirements before forwarding it, so a core
-/// that cannot read that version would refuse every issuance. The set is only sorted to keep the
-/// error message stable. That is deliberately unrelated to the *x402* versions we serve — see
-/// [`crate::server::state::SUPPORTED_X402_VERSIONS`].
 fn ensure_core_accepts_our_payload_version(raw_versions: &[u64]) -> Result<()> {
     if raw_versions.contains(&PAYMENT_PAYLOAD_VERSION) {
         return Ok(());
@@ -441,6 +433,8 @@ mod tests {
     use rpc::CorePublicParameters;
     use serial_test::serial;
     use std::env;
+
+    const SEPOLIA: &str = "eip155:11155111";
 
     fn sample_core_params() -> CorePublicParameters {
         CorePublicParameters {
@@ -477,7 +471,7 @@ mod tests {
         clear_network_env();
         let params = sample_core_params();
 
-        let public_params = public_parameters_from_core(params).expect("public params");
+        let public_params = public_parameters_from_core(params, SEPOLIA).expect("public params");
         assert_eq!(
             public_params.contract_address,
             Address::from_str("0x0000000000000000000000000000000000000001").unwrap()
@@ -497,7 +491,7 @@ mod tests {
         clear_network_env();
         let params = sample_core_params();
 
-        let public_params = public_parameters_from_core(params).expect("public params");
+        let public_params = public_parameters_from_core(params, SEPOLIA).expect("public params");
         assert_eq!(
             public_params.payment_domain,
             clearing_house_domain(
@@ -507,8 +501,6 @@ mod tests {
         );
     }
 
-    /// Without the ClearingHouse address there is no domain to check payer signatures under, so
-    /// `/verify` could not tell a forged payment from a real one.
     #[test]
     #[serial]
     fn public_parameters_from_core_requires_the_clearing_house_address() {
@@ -516,7 +508,7 @@ mod tests {
         let mut params = sample_core_params();
         params.clearing_house_address = String::new();
 
-        let err = public_parameters_from_core(params).unwrap_err();
+        let err = public_parameters_from_core(params, SEPOLIA).unwrap_err();
         assert!(
             err.to_string().contains("invalid clearing_house_address"),
             "unexpected error: {err}"
@@ -530,15 +522,13 @@ mod tests {
         let mut params = sample_core_params();
         params.contract_address = "0xnot-an-address".into();
 
-        let err = public_parameters_from_core(params).unwrap_err();
+        let err = public_parameters_from_core(params, SEPOLIA).unwrap_err();
         assert!(
             err.to_string().contains("invalid contract_address"),
             "unexpected error: {err}"
         );
     }
 
-    /// Core may omit the RPC URL; only a facilitator that sponsors gas needs one, and it fails
-    /// later with a message naming the network.
     #[test]
     #[serial]
     fn public_parameters_from_core_tolerates_a_missing_rpc_url() {
@@ -546,8 +536,45 @@ mod tests {
         let mut params = sample_core_params();
         params.ethereum_http_rpc_url = String::new();
 
-        let public_params = public_parameters_from_core(params).expect("public params");
+        let public_params = public_parameters_from_core(params, SEPOLIA).expect("public params");
         assert!(public_params.ethereum_http_rpc_url.is_none());
+    }
+
+    #[test]
+    fn public_parameters_from_core_rejects_a_core_on_another_chain() {
+        let mut params = sample_core_params();
+        params.chain_id = 84532;
+
+        let err = public_parameters_from_core(params, SEPOLIA).unwrap_err();
+        let message = err.to_string();
+        assert!(
+            message.contains("84532") && message.contains(SEPOLIA),
+            "the error must name both chains: {message}"
+        );
+    }
+
+    #[test]
+    fn caip2_chain_id_extracts_the_reference() {
+        assert_eq!(caip2_chain_id("eip155:84532").unwrap(), 84532);
+    }
+
+    #[test]
+    fn caip2_chain_id_rejects_non_eip155_namespaces() {
+        let err = caip2_chain_id("solana:mainnet").expect_err("expected namespace rejection");
+        assert!(
+            err.to_string().contains("only eip155 networks"),
+            "unexpected error: {err}"
+        );
+    }
+
+    #[test]
+    fn caip2_chain_id_rejects_a_missing_reference() {
+        assert!(caip2_chain_id("eip155").is_err());
+    }
+
+    #[test]
+    fn caip2_chain_id_rejects_a_non_numeric_reference() {
+        assert!(caip2_chain_id("eip155:mainnet").is_err());
     }
 
     #[test]
@@ -569,7 +596,6 @@ mod tests {
             "http://localhost:1234/"
         );
         assert_eq!(networks[0].auth.wallet_private_key, "0xabc");
-        // authUrl defaults to the network's own core API URL.
         assert_eq!(networks[0].auth.auth_url.as_str(), "http://localhost:1234/");
 
         clear_network_env();
@@ -586,8 +612,6 @@ mod tests {
             );
         }
 
-        // `.err().expect(...)` rather than `expect_err`: the latter needs Debug on
-        // NetworkConfig, and NetworkAuthConfig holds the wallet private key.
         let err = load_networks_from_env()
             .err()
             .expect("missing private key must fail");
@@ -610,8 +634,6 @@ mod tests {
             );
         }
 
-        // `.err().expect(...)` rather than `expect_err`: the latter needs Debug on
-        // NetworkConfig, and NetworkAuthConfig holds the wallet private key.
         let err = load_networks_from_env()
             .err()
             .expect("empty coreApiUrl must fail");
@@ -654,8 +676,6 @@ mod tests {
             env::set_var(ENV_AUTH_WALLET_PRIVATE_KEY, "0xabc");
         }
 
-        // `.err().expect(...)` rather than `expect_err`: the latter needs Debug on
-        // NetworkConfig, and NetworkAuthConfig holds the wallet private key.
         let err = load_networks_from_env()
             .err()
             .expect("missing core api url must fail");
@@ -676,8 +696,6 @@ mod tests {
             env::set_var(ENV_CORE_API_URL, "http://example.com");
         }
 
-        // `.err().expect(...)` rather than `expect_err`: the latter needs Debug on
-        // NetworkConfig, and NetworkAuthConfig holds the wallet private key.
         let err = load_networks_from_env()
             .err()
             .expect("missing private key must fail");
@@ -729,8 +747,6 @@ mod tests {
         assert_eq!(url.as_str(), "http://example.com/");
     }
 
-    /// Core accepting versions beyond ours is normal and must not fail startup — it only means
-    /// core still serves older clients.
     #[test]
     fn ensure_core_accepts_our_payload_version_accepts_a_wider_core() {
         ensure_core_accepts_our_payload_version(&[
@@ -740,8 +756,6 @@ mod tests {
         .expect("a core that accepts our version is usable");
     }
 
-    /// A core that cannot read the payloads this build decodes would refuse every issuance, so
-    /// startup must fail loudly instead.
     #[test]
     fn ensure_core_accepts_our_payload_version_rejects_a_core_without_our_version() {
         let err = ensure_core_accepts_our_payload_version(&[PAYMENT_PAYLOAD_VERSION + 1])
@@ -752,8 +766,6 @@ mod tests {
         );
     }
 
-    /// The reported set is sorted and deduped so the operator-facing error is stable regardless of
-    /// the order core happens to serialize it in.
     #[test]
     fn ensure_core_accepts_our_payload_version_reports_a_sorted_deduped_set() {
         let err = ensure_core_accepts_our_payload_version(&[9, 7, 9])
@@ -771,21 +783,20 @@ mod tests {
         let mut params = sample_core_params();
         params.supported_payment_payload_versions = vec![PAYMENT_PAYLOAD_VERSION + 1];
 
-        let err = public_parameters_from_core(params).unwrap_err();
+        let err = public_parameters_from_core(params, SEPOLIA).unwrap_err();
         assert!(
             err.to_string().contains("this facilitator decodes"),
             "unexpected error: {err}"
         );
     }
 
-    /// Receipts are checked against the signer and registry core names, so both must parse.
     #[test]
     #[serial]
     fn public_parameters_from_core_takes_the_receipt_signer_and_registry_domain() {
         clear_network_env();
         let params = sample_core_params();
 
-        let public_params = public_parameters_from_core(params).expect("public params");
+        let public_params = public_parameters_from_core(params, SEPOLIA).expect("public params");
         assert_eq!(
             public_params.guarantee_signer,
             Address::from_str("0x0000000000000000000000000000000000000003").unwrap()
@@ -806,7 +817,7 @@ mod tests {
         let mut params = sample_core_params();
         params.guarantee_signer = String::new();
 
-        let err = public_parameters_from_core(params).unwrap_err();
+        let err = public_parameters_from_core(params, SEPOLIA).unwrap_err();
         assert!(
             err.to_string().contains("invalid guarantee_signer"),
             "unexpected error: {err}"
@@ -819,7 +830,7 @@ mod tests {
         clear_network_env();
         let params = sample_core_params();
 
-        let public_params = public_parameters_from_core(params).expect("public params");
+        let public_params = public_parameters_from_core(params, SEPOLIA).expect("public params");
         assert_eq!(public_params.validators, vec!["https://validator.example"]);
     }
 
@@ -830,7 +841,7 @@ mod tests {
         let mut params = sample_core_params();
         params.validators = vec!["   ".into()];
 
-        let err = public_parameters_from_core(params).unwrap_err();
+        let err = public_parameters_from_core(params, SEPOLIA).unwrap_err();
         assert!(
             err.to_string().contains("validators cannot contain empty"),
             "unexpected error: {err}"

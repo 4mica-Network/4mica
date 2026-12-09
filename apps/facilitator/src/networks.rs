@@ -16,8 +16,6 @@ use crate::verifier::{ReceiptValidator, ReceiptVerifier};
 
 const REFRESH_INTERVAL: Duration = Duration::from_secs(300);
 const RETRY_INTERVAL: Duration = Duration::from_secs(30);
-/// Caps one network's refresh — reading core's parameters and connecting its relayer — so an RPC
-/// that accepts connections but never answers cannot hold up startup or the other networks.
 const REFRESH_TIMEOUT: Duration = Duration::from_secs(20);
 
 pub struct Network {
@@ -81,7 +79,6 @@ impl Network {
         self.loaded.is_some()
     }
 
-    /// Configures a relayer but has none connected, so sponsorship on it is down.
     fn relayer_missing(&self) -> bool {
         self.config.relayer.is_some()
             && self
@@ -95,7 +92,7 @@ impl Network {
     }
 
     pub async fn refresh(&mut self) -> anyhow::Result<bool> {
-        let params = load_public_params(&self.config.core_api_base_url)
+        let params = load_public_params(&self.config.core_api_base_url, &self.config.id)
             .await
             .with_context(|| {
                 format!(
@@ -106,8 +103,6 @@ impl Network {
         Ok(self.apply(params).await)
     }
 
-    /// Serves `params`, returning whether anything changed. A relayer that fails to connect leaves
-    /// the network serving `/verify` and `/settle` without sponsorship; the next refresh retries it.
     pub async fn apply(&mut self, params: PublicParameters) -> bool {
         let same_params = self
             .loaded
@@ -236,12 +231,6 @@ pub async fn refresh_all(networks: &mut [Network]) -> bool {
     changed
 }
 
-/// Connects this network's relayer, or `None` when it configures none or it could not connect.
-///
-/// A relayer that cannot reach its chain, or sits on the wrong one, is logged at `error` and the
-/// network goes on serving `/verify` and `/settle`, which need only core: sponsored actions there
-/// answer `chain_unavailable` and `/health` reports degraded until a refresh connects it. A balance
-/// that cannot be *read* is only a warning: `/health` already models that as degraded-but-running.
 async fn connect_relayer(
     network: &NetworkConfig,
     public_params: &PublicParameters,
@@ -307,7 +296,6 @@ mod tests {
         Network::try_new("4mica-credit", &config(id)).unwrap()
     }
 
-    /// A network that sponsors gas through a relayer whose RPC refuses every connection.
     fn sponsoring(id: &str) -> Network {
         let mut config = config(id);
         config.relayer = Some(NetworkRelayerConfig {

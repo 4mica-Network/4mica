@@ -14,14 +14,13 @@ if not PRIVATE_KEY or not PRIVATE_KEY.startswith("0x"):
 
 API_URL = os.getenv("API_URL", "http://localhost:3000")
 NETWORK = os.getenv("NETWORK", "eip155:11155111")
+# A local dev stack's core, which lists its mock token; unset pays on the hosted core.
+CORE_API_URL = os.getenv("CORE_API_URL")
 ENDPOINT = f"{API_URL}/api/premium-data"
 
 client = x402ClientSync()
-# x402 only pays in assets it recognizes by default; a local dev stack's mock
-# token is not one of them.
-if os.getenv("SPEND_CONTROLS", "").lower() in ("off", "false", "0"):
-    client.set_spend_controls(False)
-client.register(NETWORK, FourMicaEvmScheme(PRIVATE_KEY))
+core_urls = {NETWORK: CORE_API_URL} if CORE_API_URL else None
+client.register(NETWORK, FourMicaEvmScheme(PRIVATE_KEY, core_urls=core_urls))
 
 session = x402_requests(client)
 response = session.get(ENDPOINT)

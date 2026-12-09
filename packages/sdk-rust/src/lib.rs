@@ -21,15 +21,17 @@ pub mod x402;
 pub use alloy::primitives::{Address, U256};
 pub use rpc::{
     ActiveCycleResponse, CheckpointAcceptedResponse, CheckpointBatchResponse,
-    CheckpointMismatchDetails, CheckpointPayload, CheckpointRequiredDetails, CycleMismatchDetails,
-    FutureTimestampDetails, Guarantee, GuaranteeReceipt, PaymentRequest, PaymentRequestPayload,
+    CheckpointMismatchDetails, CheckpointPayload, CheckpointRequiredDetails,
+    ClearingParticipantRole, ClearingPositionInfo, CycleMismatchDetails, FutureTimestampDetails,
+    Guarantee, GuaranteeReceipt, GuaranteeStatus, PayerGuaranteeInfo, PayerGuaranteesResponse,
+    PaymentRequest, PaymentRequestPayload, RecipientGuaranteeInfo, RecipientGuaranteesResponse,
     SignedCheckpoint, StaleTimestampDetails, TimestampNotPastCutoffDetails, ValidationRequirement,
 };
 
 pub use auth::{AuthClient, AuthSession, AuthTokens};
 pub use client::model::{
-    Asset, AssetBalanceInfo, AssetPosition, ClaimReceipt, DepositReceipt, PayReceipt,
-    RecipientPaymentInfo, Route, StablecoinPosition, TokenRoute, WithdrawReceipt,
+    Asset, AssetBalanceInfo, AssetPosition, ClaimReceipt, DepositReceipt, PayReceipt, Route,
+    StablecoinPosition, TokenRoute, WithdrawReceipt,
 };
 pub use client::payment::verify_guarantee_receipt;
 pub use client::route;

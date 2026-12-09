@@ -1,4 +1,3 @@
-/// The `error` or `message` field of a JSON body, or the body itself as text.
 pub(crate) fn parse_error_message(bytes: &[u8]) -> String {
     if bytes.is_empty() {
         return "unknown error".to_string();

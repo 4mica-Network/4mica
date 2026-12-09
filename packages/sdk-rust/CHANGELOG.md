@@ -1,5 +1,51 @@
 # Changelog
 
+## 2.2.0 - 2026-12-09
+
+### Migrating from 2.1
+
+- `PaymentClient::list_received` reads core's per-cycle
+  `GET /core/recipients/{recipient}/guarantees` and takes the cycle to list,
+  as the TypeScript and Python SDKs' `listReceived` / `list_received` do.
+  **Its signature changes on purpose**: a call with no arguments no longer
+  compiles, rather than quietly returning only old rows. Replace
+  `client.payment.list_received()` with
+  `client.payment.list_received(cycle_id, limit, after)` and read
+  `page.guarantees`, following `page.next_cursor`. `cycle_id` is the on-chain
+  `B256` id: a position's `cycle_id`, or
+  `client.payment.active_cycle(asset).await?.cycle_id`, parsed.
+  `RecipientPaymentInfo`, which only the old call returned, is removed.
+
+### Added
+
+- `SettlementClient::positions()` lists what the signer still owes and is
+  still owed: one entry per asset and settlement cycle, with the amount, both
+  deadlines and whether the commit is confirmed, soonest payment deadline
+  first. Pass a position's `cycle_id_text` to `pay` or `claim`.
+- `PaymentClient::list_issued(cycle_id, limit, after)`: one page of the
+  guarantees the signer issued in a cycle, with each one's status.
+- The wire types these return are re-exported at the crate root:
+  `ClearingPositionInfo`, `ClearingParticipantRole`, `PayerGuaranteesResponse`,
+  `PayerGuaranteeInfo`, `RecipientGuaranteesResponse`,
+  `RecipientGuaranteeInfo` and `GuaranteeStatus`.
+- `ClientBuilder::from_env()` reads `FOURMICA_*`, which a shell can `export`,
+  and falls back to the older `4MICA_*` name of each variable, as the
+  TypeScript and Python SDKs do. The two set to different values is a
+  `ConfigError`; an empty value counts as unset. Code that sets only
+  `4MICA_*` keeps working.
+
+### Changed
+
+- Built on `rpc-4mica` and `crypto-4mica` 2.1.0. 2.1.0 of this crate pinned
+  `=2.0.0-alpha.4`, whose crates.io copy predates core's positions and
+  guarantee-page types.
+- `x-4mica-sdk` and `User-Agent` carry this crate's version
+  (`rust-sdk-4mica/2.2.0`). They used to carry the `rpc` crate's
+  (`rust-sdk-4mica/2.0.0-alpha.4`), whatever version of this crate sent them.
+
+These calls need a core that serves the positions and guarantee-page routes;
+an older one answers 404.
+
 ## 2.1.0 - 2026-12-04
 
 ### Migrating from 2.0

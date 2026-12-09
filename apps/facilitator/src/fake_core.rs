@@ -37,6 +37,7 @@ impl FakeCore {
                 "/core/cycles/{cycle_id}/participants/{participant}/clearing-action",
                 get(clearing_action),
             )
+            .route("/core/participants/{participant}/positions", get(positions))
             .with_state(counters.clone());
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let url = Url::parse(&format!("http://{}/", listener.local_addr().unwrap())).unwrap();
@@ -147,6 +148,28 @@ async fn clearing_action(State(counters): State<Arc<Counters>>, headers: HeaderM
         "amount": "1000",
         "payable_value": "0",
         "proof": [],
+    }))
+    .into_response()
+}
+
+async fn positions(State(counters): State<Arc<Counters>>, headers: HeaderMap) -> Response {
+    if let Some(rejection) = reject_stale_token(&counters, &headers) {
+        return rejection;
+    }
+    Json(json!({
+        "participant": "0x000000000000000000000000000000000000c0ed",
+        "positions": [{
+            "cycle_id": format!("0x{}", "aa".repeat(32)),
+            "cycle_id_text": "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913:1800000000",
+            "asset_address": "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
+            "role": "NET_CREDITOR",
+            "amount": "1000",
+            "gross_outgoing": "0",
+            "gross_incoming": "1000",
+            "payment_submission_deadline": 1_800_000_000u64,
+            "payment_finality_deadline": 1_800_003_600u64,
+            "commit_confirmed": true,
+        }],
     }))
     .into_response()
 }
