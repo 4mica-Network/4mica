@@ -300,6 +300,22 @@ describe("paying fetch", () => {
       expect(records).toHaveLength(1);
     });
 
+    it("sends the request body again with the payment after a recovery", async () => {
+      const { calls, fetchFn } = refusing(() =>
+        verifyRefused("invalid_4mica_credit_cycle_mismatch"),
+      );
+      const { ctx } = context(fetchFn);
+      const res = await payingFetch(ctx, URL_, {
+        method: "POST",
+        body: '{"method":"eth_blockNumber"}',
+      });
+      expect(await res.text()).toBe("ok");
+      expect(calls).toHaveLength(3);
+      for (const call of calls) {
+        expect(await call.text()).toBe('{"method":"eth_blockNumber"}');
+      }
+    });
+
     it("relearns the cycle when the payment is refused before settling", async () => {
       const { calls, fetchFn } = refusing(() =>
         verifyRefused("invalid_4mica_credit_cycle_mismatch"),

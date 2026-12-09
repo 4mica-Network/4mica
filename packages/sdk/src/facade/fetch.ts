@@ -168,7 +168,8 @@ export async function payingFetch(
       for (const [name, value] of Object.entries(attempt.headers)) {
         headers.set(name, value);
       }
-      return ctx.fetchFn(new Request(request, { headers }));
+      // A clone each time: building a Request from another takes its body.
+      return ctx.fetchFn(new Request(request.clone(), { headers }));
     };
 
     // If this throws the amount stays reserved: the seller may hold the
