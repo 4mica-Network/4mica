@@ -20,6 +20,9 @@
 
 ### Patch Changes
 
+- Scaffolded projects use `@x402/core`, `@x402/express` and `@x402/fetch` 2.33.0
+  (was 2.28.0) and `express` `^5.3.0`, which carry fixes for GHSA-mrhx-c7xc-m3w5
+  and GHSA-jqcg-44mw-7w3h.
 - Updated dependencies [ff231a7]
   - @4mica/sdk@2.2.0
 

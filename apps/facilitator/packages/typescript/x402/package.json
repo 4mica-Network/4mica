@@ -71,8 +71,8 @@
     "vitest": "catalog:"
   },
   "peerDependencies": {
-    "@x402/paywall": "^2.28.0",
-    "express": "^4.0.0 || ^5.0.0"
+    "@x402/paywall": "^2.33.0",
+    "express": "^4.22.3 || ^5.3.0"
   },
   "peerDependenciesMeta": {
     "@x402/paywall": {
