@@ -233,7 +233,7 @@ const fourMicaFacilitator = new FourMicaFacilitatorClient();
 const resourceServer = new x402ResourceServer(fourMicaFacilitator);
 
 const httpServer = new x402HTTPResourceServer(resourceServer, routes)
-  .onProtectedRequest((context) => {
+  .onProtectedRequest(async (context) => {
     console.log("Protected request:", context.path);
   });
 

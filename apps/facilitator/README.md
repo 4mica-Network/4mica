@@ -38,6 +38,7 @@ operator's signed guarantee receipt to the recipient.
 
   ```python
   import asyncio, base64, json
+  import httpx
   from fourmica_sdk import Client, ConfigBuilder, X402Flow, X402PaymentRequired
 
   payer_key = "0x..."    # wallet private key
@@ -52,7 +53,11 @@ operator's signed guarantee receipt to the recipient.
       client = await Client.connect(cfg)
       flow = X402Flow.from_client(client)
 
-      # The 402 response carries the challenge in its `payment-required` header (base64 JSON)
+      # The seller's 402 answer to the unpaid request carries the challenge in
+      # its `payment-required` header (base64 JSON)
+      async with httpx.AsyncClient() as http:
+          response = await http.get("https://api.example.com/protected")
+      header = response.headers["payment-required"]
       challenge = X402PaymentRequired.from_raw(json.loads(base64.b64decode(header)))
       accepted = next(a for a in challenge.accepts if a.scheme == "4mica-credit")
 
@@ -72,12 +77,14 @@ operator's signed guarantee receipt to the recipient.
   ```ts
   import { Client, ConfigBuilder, X402Flow, X402PaymentRequired } from "@4mica/sdk";
 
-  async function run() {
+  // `response` is the seller's 402 answer to the unpaid request.
+  async function run(response: Response) {
     const cfg = new ConfigBuilder().walletPrivateKey("0x...").network("base-sepolia").build();
     const client = await Client.connect(cfg);
     const flow = X402Flow.fromClient(client);
 
     // The 402 response carries the challenge in its `payment-required` header (base64 JSON).
+    const header = response.headers.get("payment-required")!;
     const challenge = X402PaymentRequired.fromRaw(
       JSON.parse(Buffer.from(header, "base64").toString("utf8"))
     );
@@ -89,7 +96,7 @@ operator's signed guarantee receipt to the recipient.
     await client.aclose();
   }
 
-  run();
+  run(await fetch("https://api.example.com/protected"));
   ```
 
 - Rust SDK: `cargo add sdk-4mica` and call

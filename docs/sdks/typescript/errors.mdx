@@ -42,6 +42,8 @@ When core refuses with a stable code, the SDK throws a `CoreRefusalError` subcla
 | `StaleTimestampError`         | `STALE_TIMESTAMP`           | The payment is stamped before the active cycle opened.               |
 | `TimestampNotPastCutoffError` | `TIMESTAMP_NOT_PAST_CUTOFF` | The payment is stamped at or before the payer's latest checkpoint cutoff. |
 
+When a seller's refusal of a payment carries one of these, `client.fetch` fixes the cause and pays once more, for every code here except `CHECKPOINT_MISMATCH`. See [refusals the client recovers from](/buyer/make-paid-requests-automatically#refusals-the-client-recovers-from). For payments you sign yourself, use [`recoverRefusedPayment`](/sdks/typescript/x402-flow#recover-from-a-refusal).
+
 ## Settlement reverts
 
 A cycle payment or claim is run against the chain before it is sent, so these come back without spending gas:

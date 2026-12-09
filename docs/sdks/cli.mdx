@@ -5,7 +5,7 @@ description: "Use @4mica/cli to scaffold a project, manage a wallet's collateral
 
 # CLI
 
-`@4mica/cli` puts 4Mica in your terminal. Use it to scaffold a project, create a wallet, deposit and withdraw collateral, pay for a 402-protected URL, and settle a cycle. Every command also works unattended, so agents and scripts can run it.
+`@4mica/cli` puts 4Mica in your terminal. Use it to scaffold a project, create a wallet, deposit and withdraw collateral, pay for a 402-protected URL, run a paying proxy for tools that cannot pay, and settle a cycle. Every command also works unattended, so agents and scripts can run it.
 
 ## Install
 
@@ -60,8 +60,9 @@ The CLI uses the Base Sepolia testnet unless told otherwise, even though the SDK
 | `whoami` | Show the wallet and network in use, and where each comes from. |
 | `balance [asset]` | Collateral: total, locked and available. |
 | `deposit <amount>` | Deposit collateral. |
-| `withdraw <amount>`, `withdrawals`, `withdrawals finalize`, `withdrawals cancel` | Request a withdrawal, see pending ones, then pay out or cancel. |
+| `withdraw <amount>`, `withdrawals`, `withdrawals finalize`, `withdrawals cancel` | Request a withdrawal, see pending ones, then pay out or cancel. `withdraw all` asks for the whole deposit. |
 | `fetch <url>` | Request a URL, paying a 402 within `--max`. |
+| `proxy <upstream>` | Listen on this machine and forward each request to a URL, paying the ones that answer 402. For tools that cannot pay. |
 | `cycles`, `cycles checkpoint`, `cycles positions`, `cycles pay`, `cycles claim` | The open cycle per asset; confirm payments; list the closed cycles this wallet owes or is owed in, by the id `pay` and `claim` take; pay or collect a closed cycle's net amount. |
 | `payments` | The guarantees this wallet was paid with in one cycle: the open cycle of `--asset`, or the one `--cycle` names. One page at a time; `--after` takes the `nextCursor` of the last. |
 | `guarantees verify <file>` | Check that a guarantee receipt was signed by 4Mica. Needs no wallet. |
@@ -112,7 +113,32 @@ Commands that sign (`deposit`, the `withdrawals` actions, `cycles pay`, `cycles 
 
 `fetch` does not ask: `--max` is the consent. On a testnet it defaults to 1 USDC a payment; anywhere that may be real funds it needs `--max`, or `--yes` to accept that default, and stops with `MAX_REQUIRED` before sending anything otherwise. A URL that charges nothing needs no wallet. `fetch --dry-run` shows what a URL charges without paying. It still sends the request once, unpaid, and a URL that charges nothing answers it for real.
 
+When the seller refuses a payment for something the payer can fix, `fetch` fixes it and pays once more under the same request ID, so the seller can redeem only one of the two. That covers a checkpoint core wants, a payment that carried a stale cycle or clock, and a payment stamped before a checkpoint cutoff. Any other refusal comes back as the 402.
+
 After a deposit is mined, the CLI waits up to `--timeout` seconds for core to count it. If that runs out, the deposit is reported as `pending` and the command exits 0. Do not send it again.
+
+A withdrawal can ask for up to the whole deposit, and `4mica withdraw all --asset USDC` asks for all of it. When the amount includes locked collateral, the preview says so: the locked part pays for unsettled payments first, and until the withdrawal is finalized or cancelled the wallet cannot pay with what it requested.
+
+## A paying proxy
+
+`proxy` is `fetch` for tools that cannot pay, such as an RPC client. It listens on `127.0.0.1` and forwards each request to the upstream URL, `/path` to `<upstream>/path`. It pays the requests that answer 402 from the wallet in use and passes the answer back.
+
+```bash
+4mica proxy https://rpc.example.com --network base-sepolia --max "0.01 USDC" --total "1 USDC"
+cast block-number --rpc-url http://127.0.0.1:<port>/base
+```
+
+The proxy prints its URL on standard output and a line per request on standard error. `--port` sets the port; without it, the proxy picks a free one.
+
+- **`--max` is the consent, per payment, as for `fetch`.** The proxy does not ask before paying. Anywhere that may be real funds it needs `--max`, or `--yes` to accept 1 USDC a request, and stops with `MAX_REQUIRED` otherwise.
+- **`--total` caps what it pays in all while it runs.** Anything on this machine that can reach the port can spend through the proxy, so keep `--total` small.
+- **`--pay-to` limits who is paid.** Repeat it for each seller address you allow.
+- **A request over `--max` or `--total` gets a 402** with the error as JSON. A request the upstream does not answer gets a 502.
+- **One proxy pays from one wallet.** Run one per wallet.
+
+The proxy runs until Ctrl-C, SIGTERM, or `--idle-timeout <seconds>` without a request.
+
+`--state-file <path>` lets a script start the proxy once and reuse it. The file holds `{ pid, url, upstream, address, network }` while the proxy runs and is removed when it stops. A second proxy started for the same file fails with `PROXY_RUNNING` while the first is alive, and takes the file over once the first is gone. The file is written once the proxy listens, so a file without `url` means the proxy is still starting.
 
 ## Scripting
 

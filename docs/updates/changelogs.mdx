@@ -42,6 +42,16 @@ Track product, SDK, protocol, and network changes that affect builders. Changelo
     deposit sent right after its approval could be refused with `nonce too low` or
     `exceeds allowance`.
   - **A revert reports its reason**, such as `reverted: ERC20: transfer amount exceeds allowance`.
+  - **`client.fetch` recovers from refusals the payer can fix.** When a seller refuses a payment
+    because core wants a checkpoint, or the payment carried a stale cycle or clock, or it came
+    before a checkpoint cutoff, the TypeScript SDK fixes it and pays once more under the same
+    request ID, so the seller can redeem only one of the two. The Python SDK does this for the
+    checkpoint refusal. See
+    [refusals the client recovers from](/buyer/make-paid-requests-automatically#refusals-the-client-recovers-from).
+  - **`recoverRefusedPayment` is exported from `@4mica/sdk`** for callers that sign payments
+    themselves, and `FourMicaEvmScheme` in `@4mica/x402` has `recover(requirements, refusal)` for
+    payments settled outside an x402 request. See
+    [recover from a refusal](/sdks/typescript/x402-flow#recover-from-a-refusal).
 
   ## CLI
 
@@ -49,6 +59,13 @@ Track product, SDK, protocol, and network changes that affect builders. Changelo
   deposits and withdraws collateral, pays for a 402-protected URL with `4mica fetch`, pays and
   claims settlement cycles, and signs in to your 4Mica account with `4mica auth login`. It uses Base Sepolia
   unless you name another network.
+
+  - **`4mica proxy <upstream>`** listens on this machine and pays the requests that answer 402, for
+    tools that cannot pay, such as an RPC client. `--max` caps one payment and `--total` caps what
+    it pays while it runs. See [a paying proxy](/sdks/cli#a-paying-proxy).
+  - **`4mica withdraw all`** requests the whole deposit. When the amount includes locked
+    collateral, the preview says so.
+  - **`4mica fetch` recovers from the same refusals as `client.fetch`.**
 
   ## What you need to change
 
