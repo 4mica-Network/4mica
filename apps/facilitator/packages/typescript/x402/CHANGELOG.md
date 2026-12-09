@@ -10,6 +10,10 @@
 
 - ff231a7: `FourMicaEvmScheme` recovers refused payments with `recoverRefusedPayment`
   from `@4mica/sdk`, where it moved. Its behaviour is unchanged.
+- Built on `@x402/core` and `@x402/express` 2.33.0 (was 2.28.0), which use a
+  zod release patched for GHSA-mrhx-c7xc-m3w5. The peer ranges follow theirs:
+  `express` is now `^4.22.3 || ^5.3.0` and, if you install it, `@x402/paywall`
+  is `^2.33.0`.
 - Updated dependencies [ff231a7]
   - @4mica/sdk@2.2.0
 
