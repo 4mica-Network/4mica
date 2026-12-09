@@ -3,8 +3,10 @@ use std::sync::Arc;
 
 use alloy::primitives::{Address, B256, U256};
 use reqwest::{StatusCode, Url};
-use rpc::{ClearingParticipantRole, ClearingSettlementAction, ClearingSettlementActionResponse};
-use serde::Deserialize;
+use rpc::{
+    ApiClientError, ClearingParticipantRole, ClearingPositionsResponse, ClearingSettlementAction,
+    ClearingSettlementActionResponse, RpcProxy,
+};
 use serde::de::DeserializeOwned;
 use tracing::warn;
 
@@ -32,16 +34,22 @@ pub struct PayTerms {
     pub proof: Vec<B256>,
 }
 
+const CLIENT_NAME: &str = concat!("facilitator-4mica/", env!("CARGO_PKG_VERSION"));
+
 pub struct ClearingActions {
     client: reqwest::Client,
+    core: RpcProxy,
     base_url: Url,
     auth: Option<Arc<AuthSession>>,
 }
 
 impl ClearingActions {
     pub fn new(base_url: Url, auth: Option<Arc<AuthSession>>) -> Self {
+        let core = RpcProxy::new_with_sdk_client(base_url.as_str(), CLIENT_NAME)
+            .expect("an already-parsed URL and a static client name");
         Self {
             client: reqwest::Client::new(),
+            core,
             base_url,
             auth,
         }
@@ -68,13 +76,48 @@ impl ClearingActions {
     }
 
     pub async fn open_credits(&self, creditor: Address) -> Result<Vec<OpenCredit>, ClaimError> {
-        let mut url = self.base_url.clone();
-        url.set_path(&format!("core/participants/{creditor:#x}/positions"));
-        let positions: PositionsResponse = self
-            .get_json(url)
+        let participant = format!("{creditor:#x}");
+        let positions = self
+            .call_core(|core| {
+                let participant = participant.clone();
+                async move { core.list_participant_positions(participant).await }
+            })
             .await
             .map_err(ClaimError::ActionUnavailable)?;
         Ok(open_credits_in(positions))
+    }
+
+    async fn call_core<T, Fut>(&self, call: impl Fn(RpcProxy) -> Fut) -> Result<T, String>
+    where
+        Fut: Future<Output = Result<T, ApiClientError>>,
+    {
+        let result = match &self.auth {
+            None => call(self.core.clone()).await.map_err(SessionError::Call),
+            Some(auth) => {
+                auth.with_token(
+                    |token| call(self.core.clone().with_bearer_token(token)),
+                    |err: &ApiClientError| err.status() == Some(StatusCode::UNAUTHORIZED),
+                )
+                .await
+            }
+        };
+        match result {
+            Ok(value) => Ok(value),
+            Err(SessionError::Call(ApiClientError::Api {
+                status, message, ..
+            })) => Err(format!("core returned {status}: {message}")),
+            Err(SessionError::Call(ApiClientError::Decode(err))) => {
+                Err(format!("could not decode core's response: {err}"))
+            }
+            Err(SessionError::Call(err)) => {
+                warn!(error = %err, "could not reach core");
+                Err("could not reach core".to_string())
+            }
+            Err(SessionError::Auth(err)) => {
+                warn!(error = %err, "could not authenticate with core");
+                Err("could not authenticate with core".to_string())
+            }
+        }
     }
 
     async fn fetch_action(
@@ -155,19 +198,7 @@ pub struct OpenCredit {
     pub cycle_id_text: String,
 }
 
-#[derive(Debug, Deserialize)]
-struct PositionsResponse {
-    positions: Vec<Position>,
-}
-
-#[derive(Debug, Deserialize)]
-struct Position {
-    cycle_id: String,
-    cycle_id_text: String,
-    role: ClearingParticipantRole,
-}
-
-fn open_credits_in(positions: PositionsResponse) -> Vec<OpenCredit> {
+fn open_credits_in(positions: ClearingPositionsResponse) -> Vec<OpenCredit> {
     positions
         .positions
         .into_iter()
@@ -389,6 +420,24 @@ mod tests {
         let terms = actions.claim_terms(cycle, CREDITOR).await.expect("terms");
 
         assert_eq!(terms.amount, U256::from(1_000u64));
+        assert_eq!(core.rejected(), 1);
+        assert_eq!(core.refreshes(), 1);
+    }
+
+    #[tokio::test]
+    async fn open_credits_survive_a_rotated_token() {
+        let core = crate::fake_core::FakeCore::start().await;
+        let actions = ClearingActions::new(core.url.clone(), Some(core.session()));
+        actions.open_credits(CREDITOR).await.expect("credits");
+
+        core.rotate_signing_key();
+        let credits = actions.open_credits(CREDITOR).await.expect("credits");
+
+        assert_eq!(credits.len(), 1);
+        assert_eq!(
+            credits[0].cycle_id_text,
+            "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913:1800000000"
+        );
         assert_eq!(core.rejected(), 1);
         assert_eq!(core.refreshes(), 1);
     }

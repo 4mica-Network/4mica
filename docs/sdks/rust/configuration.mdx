@@ -82,23 +82,25 @@ See the [network table](/sdks/rust/overview#networks) for shorthands, CAIP-2 ids
 
 | Variable | Description |
 | --- | --- |
-| `4MICA_WALLET_PRIVATE_KEY` | Hex private key. Required unless you call `signer(...)` on the returned builder. |
-| `4MICA_NETWORK` | Network shorthand or CAIP-2 id. Takes precedence over `4MICA_RPC_URL`. |
-| `4MICA_RPC_URL` | Core API URL of a self-hosted deployment. |
-| `4MICA_FACILITATOR_URL` | Facilitator that sponsors gas. |
-| `4MICA_ETHEREUM_HTTP_RPC_URL` | Ethereum JSON-RPC endpoint. |
-| `4MICA_CONTRACT_ADDRESS` | Treasury contract address. |
-| `4MICA_BEARER_TOKEN` | Access token. Selects bearer credentials in place of SIWE. |
-| `4MICA_AUTH_URL` | Auth base URL for SIWE credentials. |
-| `4MICA_AUTH_REFRESH_MARGIN_SECS` | Token refresh margin in seconds. |
+| `FOURMICA_WALLET_PRIVATE_KEY` | Hex private key. Required unless you call `signer(...)` on the returned builder. |
+| `FOURMICA_NETWORK` | Network shorthand or CAIP-2 id. Takes precedence over `FOURMICA_RPC_URL`. |
+| `FOURMICA_RPC_URL` | Core API URL of a self-hosted deployment. |
+| `FOURMICA_FACILITATOR_URL` | Facilitator that sponsors gas. |
+| `FOURMICA_ETHEREUM_HTTP_RPC_URL` | Ethereum JSON-RPC endpoint. |
+| `FOURMICA_CONTRACT_ADDRESS` | Treasury contract address. |
+| `FOURMICA_BEARER_TOKEN` | Access token. Selects bearer credentials in place of SIWE. |
+| `FOURMICA_AUTH_URL` | Auth base URL for SIWE credentials. |
+| `FOURMICA_AUTH_REFRESH_MARGIN_SECS` | Token refresh margin in seconds. |
 
-With neither `4MICA_NETWORK` nor `4MICA_RPC_URL` set, the builder stays on Base mainnet.
+With neither `FOURMICA_NETWORK` nor `FOURMICA_RPC_URL` set, the builder stays on Base mainnet.
 
-A shell cannot `export` a name that starts with a digit. Put the variables in a `.env` file and load it in your program, for example with the `dotenvy` crate:
+Each variable is also read under its older `4MICA_` name, as in the TypeScript and Python SDKs. When both names are set to different values, `from_env()` returns `ConfigError::InvalidValue` instead of picking one. An empty value counts as unset.
+
+Put the variables in your shell or in a `.env` file and load it in your program, for example with the `dotenvy` crate:
 
 ```ini
-4MICA_WALLET_PRIVATE_KEY=0x...
-4MICA_NETWORK=base-sepolia
+FOURMICA_WALLET_PRIVATE_KEY=0x...
+FOURMICA_NETWORK=base-sepolia
 ```
 
 ```rust
@@ -112,12 +114,7 @@ let client = ClientBuilder::from_env()?
     .await?;
 ```
 
-Setters you call on the returned builder win over the environment: here `network` overrides `4MICA_NETWORK`. `from_env()` returns `ConfigError::InvalidValue` for an unknown network, a malformed private key, or a refresh margin that does not parse as an unsigned integer.
-
-<Note>
-  The Rust SDK reads the `4MICA_*` names only. It does not read the
-  `FOURMICA_*` names the TypeScript and Python SDKs accept.
-</Note>
+Setters you call on the returned builder win over the environment: here `network` overrides `FOURMICA_NETWORK`. `from_env()` returns `ConfigError::InvalidValue` for an unknown network, a malformed private key, a refresh margin that does not parse as an unsigned integer, or two different values under the `FOURMICA_` and `4MICA_` names.
 
 ## Signers
 
