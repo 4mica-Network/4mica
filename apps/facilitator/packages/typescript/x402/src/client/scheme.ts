@@ -1,6 +1,7 @@
 import {
   Client,
   ConfigBuilder,
+  type PaymentRefusal,
   type RecoveringPayer,
   RpcProxy,
   recoverRefusedPayment,
@@ -61,13 +62,11 @@ export class FourMicaEvmScheme implements SchemeNetworkClient {
   readonly schemeHooks: SchemeClientHooks = {
     onPaymentResponse: async ({ paymentPayload, requirements, settleResponse }) => {
       if (!settleResponse || settleResponse.success) return
-      const payer = this.payers.get(this.rpcUrlFor(requirements) ?? '')
-      if (!payer) return
       const reqId = reqIdOf(paymentPayload.payload)
       if (reqId === undefined) return
       let recovered: boolean
       try {
-        recovered = await recoverRefusedPayment(payer.payment, requirements.asset, settleResponse)
+        recovered = await this.recover(requirements, settleResponse)
       } catch {
         // The caller still gets the refusal, which names what to fix.
         return
@@ -131,6 +130,13 @@ export class FourMicaEvmScheme implements SchemeNetworkClient {
     )
 
     return scheme
+  }
+
+  /** Fixes what a refusal says is stale, so a new payment can pass. `false` if that won't help. */
+  async recover(requirements: PaymentRequirements, refusal: PaymentRefusal): Promise<boolean> {
+    const payer = this.payers.get(this.rpcUrlFor(requirements) ?? '')
+    if (!payer) return false
+    return recoverRefusedPayment(payer.payment, requirements.asset, refusal)
   }
 
   findDefaultAsset(asset: string, network: Network): FourMicaDefaultAsset | undefined {
