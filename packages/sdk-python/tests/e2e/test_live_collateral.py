@@ -1,10 +1,16 @@
 import pytest
 from live_stack import (
+    clear_pending_withdrawal,
     credited_balance,
     ensure_collateral,
+    fresh_address,
     mint_mock_erc20,
     requires_live_stack,
+    requires_withdrawal_recipient,
 )
+
+from fourmica_sdk import InvalidParamsError
+from fourmica_sdk.client.model import Route
 
 pytestmark = [pytest.mark.integration, requires_live_stack]
 
@@ -62,6 +68,7 @@ async def test_account_views_are_consistent(payer):
 
 async def test_withdrawal_request_and_cancel_roundtrip(payer):
     await ensure_collateral(payer, None, NATIVE_DEPOSIT)
+    await clear_pending_withdrawal(payer, None)
     amount = NATIVE_DEPOSIT // 10
 
     await payer.withdraw.request(None, amount).send()
@@ -70,10 +77,43 @@ async def test_withdrawal_request_and_cancel_roundtrip(payer):
     assert native.withdrawal_request_amount == amount
     assert native.withdrawal_request_timestamp > 0
 
+    pending = await payer.account.withdrawal_request(None)
+    assert pending is not None
+    assert pending.recipient == payer.signer_address, (
+        "a request that names nobody pays the requester"
+    )
+
     await payer.withdraw.cancel(None).send()
     positions = {p.asset.lower(): p for p in await payer.account.assets()}
     native = positions["0x0000000000000000000000000000000000000000"]
     assert native.withdrawal_request_amount == 0
+    assert await payer.account.withdrawal_request(None) is None
+
+
+@requires_withdrawal_recipient
+async def test_withdrawal_to_a_named_recipient_roundtrip(payer):
+    await ensure_collateral(payer, None, NATIVE_DEPOSIT)
+    await clear_pending_withdrawal(payer, None)
+    amount = NATIVE_DEPOSIT // 10
+    recipient = fresh_address()
+
+    receipt = await payer.withdraw.request_to(None, amount, recipient).send()
+    assert receipt.route is Route.SELF_FUNDED, "no facilitator is configured here"
+    assert receipt.account == payer.signer_address
+    assert receipt.recipient.lower() == recipient
+
+    pending = await payer.account.withdrawal_request(None)
+    assert pending is not None
+    assert pending.amount == amount
+    assert pending.recipient.lower() == recipient
+
+    await payer.withdraw.cancel(None).send()
+    assert await payer.account.withdrawal_request(None) is None
+
+
+async def test_a_zero_recipient_is_refused_before_anything_is_sent(payer):
+    with pytest.raises(InvalidParamsError):
+        payer.withdraw.request_to(None, 1, "0x" + "00" * 20)
 
 
 async def test_supported_tokens_expose_gasless_metadata(payer):
