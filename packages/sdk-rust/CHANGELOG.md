@@ -1,6 +1,6 @@
 # Changelog
 
-## 2.3.0 - Unreleased
+## 2.3.0 - 2026-12-10
 
 ### Migrating from 2.2
 

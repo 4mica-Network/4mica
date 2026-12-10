@@ -1,5 +1,12 @@
 # @4mica/example-buyer
 
+## 0.0.5
+
+### Patch Changes
+
+- Updated dependencies [b2ac8f2]
+  - @4mica/sdk@2.3.0
+
 ## 0.0.4
 
 ### Patch Changes

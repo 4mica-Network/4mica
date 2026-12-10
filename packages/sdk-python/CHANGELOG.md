@@ -1,6 +1,6 @@
 # Changelog
 
-## 2.2.0 - Unreleased
+## 2.2.0 - 2026-12-10
 
 Contract ABIs are vendored from `4mica-core` `ed150a6` (2026-12-09).
 
