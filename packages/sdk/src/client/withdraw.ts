@@ -9,14 +9,19 @@
  * Unlike a deposit, gasless withdrawal works for ETH too: the Treasury verifies
  * the signature itself rather than leaning on what the asset implements.
  *
+ * `requestTo` is `request` with a payout address: the recipient is fixed when
+ * the request is made, and finalization pays it whoever submits.
+ *
  * Finalization is the exception: it offers no `sign()`, because it needs no
- * signature at all — the payout goes to the user and the amount was fixed
- * when they requested it. Port of `sdk-rust/src/client/withdraw.rs`.
+ * signature at all — the payout address and the amount were fixed when the
+ * withdrawal was requested. Port of `sdk-rust/src/client/withdraw.rs`.
  */
 
+import { ZERO_ADDRESS } from "@/amounts";
 import type {
   WithdrawalCancelAuthorization,
   WithdrawalRequestAuthorization,
+  WithdrawalRequestToAuthorization,
 } from "@/authorizations";
 import type { ClientCtx } from "@/client/ctx";
 import {
@@ -33,7 +38,7 @@ import {
   InvalidParamsError,
   OutcomeUnknownError,
 } from "@/errors";
-import { parseU256 } from "@/utils";
+import { normalizeAddress, parseU256 } from "@/utils";
 
 export class WithdrawClient {
   constructor(private ctx: ClientCtx) {}
@@ -55,6 +60,37 @@ export class WithdrawClient {
       throw new AmountZeroError("withdrawal amount must be positive");
     }
     return new RequestBuilder(this.ctx, Asset.coerce(asset), parsed);
+  }
+
+  /**
+   * Start a withdrawal request for `amount` of `asset` that pays `recipient`
+   * instead of the signer. The recipient is recorded with the request and
+   * cannot be changed afterwards, only cancelled.
+   */
+  requestTo(
+    asset: Asset | string | null | undefined,
+    amount: number | bigint | string,
+    recipient: string,
+  ): RequestToBuilder {
+    const parsed = parseU256(amount);
+    if (parsed <= 0n) {
+      throw new AmountZeroError("withdrawal amount must be positive");
+    }
+    let payee: string;
+    try {
+      payee = normalizeAddress(recipient);
+    } catch {
+      throw new InvalidParamsError(
+        `withdrawal recipient is not an address: ${recipient}`,
+      );
+    }
+    if (payee.toLowerCase() === ZERO_ADDRESS) {
+      throw new InvalidParamsError(
+        "withdrawal recipient is the zero address; use request() to be " +
+          "paid at your own address",
+      );
+    }
+    return new RequestToBuilder(this.ctx, Asset.coerce(asset), parsed, payee);
   }
 
   /** Start a cancellation of the pending withdrawal request for `asset`. */
@@ -90,8 +126,9 @@ export class RequestBuilder {
   /**
    * Request the withdrawal, gaslessly where possible. A rejection that names
    * the request itself is returned rather than retried, and so is an unknown
-   * outcome: the facilitator may already have submitted, and requesting again
-   * would overwrite it and restart the grace period.
+   * outcome: the facilitator may already have submitted. Requesting again is
+   * then refused with `WithdrawalAlreadyRequestedError`; a Treasury that
+   * predates that check overwrites the request and restarts the grace period.
    */
   async send(waitOptions?: TxReceiptWaitOptions): Promise<WithdrawReceipt> {
     if (!this.ctx.facilitator.isConfigured()) {
@@ -225,6 +262,179 @@ export class SelfFundedRequest {
   }
 }
 
+// --- request to a recipient -----------------------------------------------
+
+export class RequestToBuilder {
+  constructor(
+    private ctx: ClientCtx,
+    private asset: Asset,
+    private amount: bigint,
+    private recipient: string,
+  ) {}
+
+  /** Pin the gasless route: the facilitator submits and pays, with no self-funded fallback. */
+  gasless(): GaslessRequestTo {
+    return new GaslessRequestTo(
+      this.ctx,
+      this.asset,
+      this.amount,
+      this.recipient,
+    );
+  }
+
+  /** Pin the user's own transaction. */
+  selfFunded(): SelfFundedRequestTo {
+    return new SelfFundedRequestTo(
+      this.ctx,
+      this.asset,
+      this.amount,
+      this.recipient,
+    );
+  }
+
+  /**
+   * Request the withdrawal, gaslessly where possible. Falls back to the
+   * user's own transaction on the same terms as {@link RequestBuilder.send},
+   * which includes a facilitator too old to know this action.
+   */
+  async send(waitOptions?: TxReceiptWaitOptions): Promise<WithdrawReceipt> {
+    if (!this.ctx.facilitator.isConfigured()) {
+      return this.selfFunded().send(waitOptions);
+    }
+    try {
+      return await this.gasless().send();
+    } catch (err) {
+      if (sponsorshipUnavailable(err, NAMES_THE_REQUEST)) {
+        return this.selfFunded().send(waitOptions);
+      }
+      throw err;
+    }
+  }
+}
+
+export class GaslessRequestTo {
+  constructor(
+    private ctx: ClientCtx,
+    private asset: Asset,
+    private amount: bigint,
+    private recipient: string,
+  ) {}
+
+  /**
+   * Sign the request without submitting it. Redeem by attaching it to a fresh
+   * builder:
+   * `withdraw.requestTo(asset, amount, recipient).gasless().authorization(auth).send()`.
+   */
+  async sign(): Promise<WithdrawalRequestToAuthorization> {
+    return sig.requestWithdrawalToAuthorization(
+      this.ctx,
+      this.asset.address,
+      this.amount,
+      this.recipient,
+    );
+  }
+
+  /** Attach a request authorization signed elsewhere. */
+  authorization(
+    authorization: WithdrawalRequestToAuthorization,
+  ): AuthorizedRequestTo {
+    return new AuthorizedRequestTo(
+      this.ctx,
+      this.asset,
+      this.amount,
+      this.recipient,
+      authorization,
+    );
+  }
+
+  /** Request the withdrawal gaslessly. */
+  async send(): Promise<WithdrawReceipt> {
+    const authorization = await this.sign();
+    return submit(
+      this.ctx,
+      { action: "requestTo", authorization: authorization.toPayload() },
+      authorization.user,
+      authorization.asset,
+      authorization.recipient,
+    );
+  }
+}
+
+export class AuthorizedRequestTo {
+  constructor(
+    private ctx: ClientCtx,
+    private asset: Asset,
+    private amount: bigint,
+    private recipient: string,
+    private auth: WithdrawalRequestToAuthorization,
+  ) {}
+
+  /**
+   * The authorization names its asset, amount and recipient, so a builder
+   * that disagrees with it would submit terms the caller never stated.
+   */
+  private checked(): void {
+    if (
+      this.auth.asset.toLowerCase() !== this.asset.address.toLowerCase() ||
+      this.auth.amount !== this.amount ||
+      this.auth.recipient.toLowerCase() !== this.recipient.toLowerCase()
+    ) {
+      throw new InvalidParamsError(
+        `authorization signs ${this.auth.amount} of ${this.auth.asset} to ` +
+          `${this.auth.recipient}, but the builder asks ${this.amount} of ` +
+          `${this.asset.address} to ${this.recipient}`,
+      );
+    }
+  }
+
+  /** Preflight: runs every check a real submission would run, without spending anyone's gas. */
+  async verify(): Promise<void> {
+    this.checked();
+    await verifyRequest(this.ctx, {
+      action: "requestTo",
+      authorization: this.auth.toPayload(),
+    });
+  }
+
+  /**
+   * Request the withdrawal with the attached authorization. The submitter
+   * needs no signer of their own.
+   */
+  async send(): Promise<WithdrawReceipt> {
+    this.checked();
+    return submit(
+      this.ctx,
+      { action: "requestTo", authorization: this.auth.toPayload() },
+      this.auth.user,
+      this.auth.asset,
+      this.auth.recipient,
+    );
+  }
+}
+
+export class SelfFundedRequestTo {
+  constructor(
+    private ctx: ClientCtx,
+    private asset: Asset,
+    private amount: bigint,
+    private recipient: string,
+  ) {}
+
+  async send(waitOptions?: TxReceiptWaitOptions): Promise<WithdrawReceipt> {
+    const gateway = await this.ctx.gateway();
+    const receipt = await gateway.requestWithdrawalTo(
+      this.amount,
+      this.recipient,
+      this.asset.erc20Token,
+      waitOptions,
+    );
+    return {
+      ...selfFundedReceipt(this.ctx, receipt, this.asset),
+      recipient: this.recipient,
+    };
+  }
+}
+
 // --- cancel ---------------------------------------------------------------
 
 export class CancelBuilder {
@@ -345,7 +555,8 @@ export class SelfFundedCancel {
 
 /**
  * No `sign()` on any route: `finalizeWithdrawalFor` is permissionless because
- * it pays the user, so there is nothing to sign.
+ * it pays whoever the request named (the user, unless it was made with
+ * `requestTo`), so there is nothing to sign.
  */
 export class FinalizeBuilder {
   constructor(
@@ -393,7 +604,7 @@ export class GaslessFinalize {
 
   /**
    * Finalize gaslessly. Takes no signature: `finalizeWithdrawalFor` pays the
-   * user whoever submits it.
+   * address fixed at request time, whoever submits it.
    */
   async send(): Promise<WithdrawReceipt> {
     return submit(
@@ -450,6 +661,7 @@ async function submit(
   request: Record<string, unknown>,
   user: string,
   asset: string,
+  recipient?: string,
 ): Promise<WithdrawReceipt> {
   const response = await ctx.facilitator.post("withdraw", request);
   if (!response.success) {
@@ -468,6 +680,15 @@ async function submit(
     route: Route.Gasless,
     account: confirmFacilitatorEcho("user", response.user, user),
     asset: confirmFacilitatorEcho("asset", response.asset, asset),
+    ...(recipient === undefined
+      ? {}
+      : {
+          recipient: confirmFacilitatorEcho(
+            "recipient",
+            response.recipient,
+            recipient,
+          ),
+        }),
     network:
       typeof response.network === "string" ? response.network : undefined,
     raw: response,

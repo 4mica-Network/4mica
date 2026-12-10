@@ -22,7 +22,7 @@ Automatic payment does not mean unlimited payment. Treat `client.fetch` as the t
     It signs a payment guarantee with a fresh request ID, using the session's wallet.
   </Step>
   <Step title="Retry the request">
-    It sends the request again with the payment header attached. It retries once; a second 402 comes back to you as is.
+    It sends the request again with the payment header attached. A second 402 comes back to you as is, unless the refusal is one the payer can fix: see [refusals the client recovers from](#refusals-the-client-recovers-from).
   </Step>
   <Step title="Return the response">
     Your agent receives the paid response like a normal HTTP result.
@@ -56,6 +56,22 @@ try {
 ```
 
 After the first paid retry succeeds, the payment appears on the Payments page of the [4Mica dashboard](https://app.4mica.io) if the wallet is linked there.
+
+## Refusals the client recovers from
+
+A seller can refuse a signed payment for a reason that has nothing to do with your policy and that only the payer can fix. `client.fetch` fixes these and pays once more:
+
+| Refusal | What `client.fetch` does |
+| --- | --- |
+| 4Mica core wants a checkpoint | Signs and submits the checkpoint for the cycle the refusal names. |
+| The payment carried a stale cycle or clock | Reads the active settlement cycle again, which also relearns core's clock. |
+| The payment was stamped at or before a checkpoint cutoff | Waits for the cutoff to pass, up to 10 seconds, then reads the cycle again. |
+
+The second payment carries the refused payment's request ID. Core issues at most one guarantee per request ID, so the seller can redeem only one of the two, and `total` counts one payment.
+
+`client.fetch` recovers once per request. Any other refusal, or a second refusal after the fix, comes back to you as the 402.
+
+The Python SDK's `fetch` recovers from the checkpoint refusal only. The CLI's `4mica fetch` and `4mica proxy` recover from all three.
 
 ## Spend limits
 
@@ -109,6 +125,14 @@ const response = await fetchWithPayment("https://api.example.com/research");
 <Note>
 `@x402/fetch` only pays in assets its scheme client recognises. `FourMicaEvmScheme` recognises whatever 4Mica core lists for the network, so the seller's advertised USDC passes the client's spend controls and the default `$1` per-payment cap applies. Pass `spendControls` to raise the cap or allow other assets.
 </Note>
+
+`FourMicaEvmScheme` recovers from the same refusals as `client.fetch`: when the facilitator refuses a payment for one of them, the scheme fixes it and x402 retries the request once with a payment signed under the same request ID.
+
+For a payment you settle outside an x402 request, such as a seller's refund, call `recover` yourself with the requirements and the facilitator's settle response. It resolves to `true` when a payment signed afterwards can go through, and `false` when signing again would not help.
+
+```ts
+const recovered = await scheme.recover(requirements, settleResponse);
+```
 
 ## Signing rules
 

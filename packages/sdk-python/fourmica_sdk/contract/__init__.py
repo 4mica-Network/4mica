@@ -17,6 +17,7 @@ from web3 import AsyncHTTPProvider, AsyncWeb3
 from web3.contract import AsyncContract
 from web3.contract.async_contract import AsyncContractFunction
 from web3.exceptions import (
+    BadFunctionCallOutput,
     ContractCustomError,
     ContractLogicError,
     RequestTimedOut,
@@ -32,7 +33,7 @@ from ..errors import (
     TransactionOutcomeUnknownError,
     UnknownRevertError,
 )
-from ..models import TxReceiptWaitOptions
+from ..models import ZERO_ADDRESS, TxReceiptWaitOptions
 from ..utils import load_abi, normalize_address, parse_u256, refused_status
 
 DEFAULT_RECEIPT_TIMEOUT_SECS = 60
@@ -133,12 +134,36 @@ _TYPED_REVERTS = (
     "UnsupportedAsset",
     "UserShareUnderflow",
     "ValueMismatch",
+    "WithdrawalAlreadyRequested",
     "ZeroCollateralCredit",
 )
 _REVERT_EXCEPTIONS: dict[str, type[ContractError]] = {
     **{name: getattr(errors, f"{name}Error") for name in _TYPED_REVERTS},
     "EnforcedPause": errors.PausedError,
 }
+
+
+# Dropped from the vendored ABIs, still raised by deployments that predate them.
+_LEGACY_ERRORS: list[dict[str, Any]] = [
+    {
+        "type": "error",
+        "name": "ClaimExceedsFundedLiquidity",
+        "inputs": [
+            {"name": "available", "type": "uint256"},
+            {"name": "requested", "type": "uint256"},
+        ],
+    },
+    {
+        "type": "error",
+        "name": "UserShareUnderflow",
+        "inputs": [
+            {"name": "asset", "type": "address"},
+            {"name": "user", "type": "address"},
+            {"name": "deduction", "type": "uint256"},
+            {"name": "balance", "type": "uint256"},
+        ],
+    },
+]
 
 
 def _error_selectors(
@@ -208,7 +233,12 @@ class ContractGateway:
         self._next_nonce = 0
         self._mined: tuple[int, float] | None = None
         self._error_selectors = _error_selectors(
-            [self.contract.abi, self._clearing_house_abi, load_abi("erc20.json")]
+            [
+                self.contract.abi,
+                self._clearing_house_abi,
+                load_abi("erc20.json"),
+                _LEGACY_ERRORS,
+            ]
         )
 
     async def verify_chain_id(self) -> None:
@@ -512,6 +542,22 @@ class ContractGateway:
             func = self._fn("requestWithdrawal(uint256)")(parse_u256(amount))
         return await self._send(func, wait_options=wait_options)
 
+    async def request_withdrawal_to(
+        self,
+        amount: int,
+        recipient: str,
+        erc20_token: str | None,
+        wait_options: TxReceiptWaitOptions | None = None,
+    ) -> dict[str, Any]:
+        """The payout of this request goes to *recipient*. ETH is the zero
+        address here: the contract has no ETH-only overload."""
+        func = self.contract.functions.requestWithdrawalTo(
+            normalize_address(erc20_token or ZERO_ADDRESS),
+            parse_u256(amount),
+            normalize_address(recipient),
+        )
+        return await self._send(func, wait_options=wait_options)
+
     async def cancel_withdrawal(
         self,
         erc20_token: str | None,
@@ -591,6 +637,22 @@ class ContractGateway:
             "amount": parse_u256(amount),
             "grace_period": int(grace_period),
         }
+
+    async def withdrawal_recipient(self, user: str, asset: str) -> str:
+        """Where the pending request pays out: *user* unless it named another
+        address. Also *user* on a Treasury that predates the view."""
+        user = normalize_address(user)
+        try:
+            recipient = normalize_address(
+                await self.contract.functions.withdrawalRecipient(
+                    user, normalize_address(asset)
+                ).call()
+            )
+        except (ContractLogicError, BadFunctionCallOutput):
+            return user
+        except Exception as exc:
+            raise self._decode_contract_error(exc) from exc
+        return user if recipient == ZERO_ADDRESS else recipient
 
     async def principal_balance(self, user: str, asset: str) -> int:
         return parse_u256(

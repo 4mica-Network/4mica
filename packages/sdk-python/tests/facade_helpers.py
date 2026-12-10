@@ -65,6 +65,7 @@ class FakeClient:
         totals: list[int | None] | None = None,
         positions: list | None = None,
         grace_periods: dict[str, int] | None = None,
+        recipients: dict[str, str] | None = None,
         private_key: str | None = KEY,
         gasless: bool = True,
     ) -> None:
@@ -79,6 +80,7 @@ class FakeClient:
         )
         self._positions = positions or []
         self._grace_periods = grace_periods or {}
+        self._recipients = recipients or {}
         self.account = SimpleNamespace(
             asset_balance=AsyncMock(side_effect=self._asset_balance),
             assets=AsyncMock(side_effect=self._assets),
@@ -104,7 +106,8 @@ class FakeClient:
                     return_value=SimpleNamespace(send=AsyncMock(return_value=withdrawn))
                 )
                 for step in ("request", "cancel", "finalize")
-            }
+            },
+            request_to=MagicMock(side_effect=self._request_to),
         )
         self.settlement = SimpleNamespace(
             positions=AsyncMock(return_value=[]), pay=MagicMock(), claim=MagicMock()
@@ -121,6 +124,16 @@ class FakeClient:
         await self.ctx.gateway()
         return self._positions
 
+    def _request_to(self, asset, amount, recipient):
+        withdrawn = WithdrawReceipt(
+            tx_hash=TX_HASH,
+            route=Route.GASLESS,
+            account=USER,
+            asset=asset.address,
+            recipient=recipient,
+        )
+        return SimpleNamespace(send=AsyncMock(return_value=withdrawn))
+
     async def _withdrawal_request(self, asset):
         await self.ctx.gateway()
         for p in self._positions:
@@ -130,6 +143,7 @@ class FakeClient:
                     amount=p.withdrawal_request_amount,
                     timestamp=p.withdrawal_request_timestamp,
                     grace_period=self._grace_periods.get(p.asset, GRACE),
+                    recipient=self._recipients.get(p.asset),
                 )
         return None
 

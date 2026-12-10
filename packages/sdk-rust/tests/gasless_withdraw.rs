@@ -39,11 +39,13 @@ const TOKEN_DOMAIN: B256 =
 const EXPECTED_TTL_SECS: u64 = 3600;
 
 const AMOUNT: u64 = 1_000_000;
+const RECIPIENT: Address = address!("00000000000000000000000000000000000000b2");
 const GUARANTEE_SIGNER: Address = address!("0000000000000000000000000000000000005164");
 
 // Canonical EIP-712 `encodeType` strings the contract hashes. Spelled out here so a field reorder
 // in the SDK fails rather than cancelling out.
 const REQUEST_TYPE: &str = "RequestWithdrawal(address user,address asset,uint256 amount,uint256 validAfter,uint256 validBefore,bytes32 nonce)";
+const REQUEST_TO_TYPE: &str = "RequestWithdrawalTo(address user,address asset,uint256 amount,address recipient,uint256 validAfter,uint256 validBefore,bytes32 nonce)";
 const CANCEL_TYPE: &str = "CancelWithdrawal(address user,address asset,uint256 validAfter,uint256 validBefore,bytes32 nonce)";
 
 fn word_address(value: Address) -> [u8; 32] {
@@ -76,6 +78,29 @@ fn expected_request_digest(
     encoded.extend_from_slice(&word_address(user));
     encoded.extend_from_slice(&word_address(asset));
     encoded.extend_from_slice(&amount.to_be_bytes::<32>());
+    encoded.extend_from_slice(&valid_after.to_be_bytes::<32>());
+    encoded.extend_from_slice(&valid_before.to_be_bytes::<32>());
+    encoded.extend_from_slice(nonce.as_slice());
+    eip712_digest(domain, keccak256(encoded))
+}
+
+#[allow(clippy::too_many_arguments)]
+fn expected_request_to_digest(
+    domain: B256,
+    user: Address,
+    asset: Address,
+    amount: U256,
+    recipient: Address,
+    valid_after: U256,
+    valid_before: U256,
+    nonce: B256,
+) -> B256 {
+    let mut encoded = Vec::with_capacity(32 * 8);
+    encoded.extend_from_slice(keccak256(REQUEST_TO_TYPE.as_bytes()).as_slice());
+    encoded.extend_from_slice(&word_address(user));
+    encoded.extend_from_slice(&word_address(asset));
+    encoded.extend_from_slice(&amount.to_be_bytes::<32>());
+    encoded.extend_from_slice(&word_address(recipient));
     encoded.extend_from_slice(&valid_after.to_be_bytes::<32>());
     encoded.extend_from_slice(&valid_before.to_be_bytes::<32>());
     encoded.extend_from_slice(nonce.as_slice());
@@ -282,13 +307,13 @@ fn success_response() -> Value {
     })
 }
 
-/// Stamps `response` with the user and asset the request carried, as a real facilitator echoes what
-/// it acted on. The SDK refuses a receipt naming anything else, and canned values could match
+/// Stamps `response` with the user, asset and recipient the request carried, as a real facilitator
+/// echoes what it acted on. The SDK refuses a receipt naming anything else, and canned values could match
 /// neither the signer, which is random per test, nor a withdrawal of an asset other than `TOKEN`.
 fn echoing_request(mut response: Value, request: &Value) -> Value {
     // A finalize carries no authorization: it names the user and asset directly.
     let authorization = request.get("authorization");
-    for field in ["user", "asset"] {
+    for field in ["user", "asset", "recipient"] {
         let echoed = authorization
             .and_then(|auth| auth.get(field))
             .or_else(|| request.get(field));
@@ -424,6 +449,54 @@ async fn a_signed_request_recovers_to_the_signer_over_the_contracts_digest() -> 
     assert!(
         ttl <= EXPECTED_TTL_SECS && ttl + 5 >= EXPECTED_TTL_SECS,
         "expected a ~{EXPECTED_TTL_SECS}s window, got {ttl}s"
+    );
+    Ok(())
+}
+
+/// A request that names a recipient signs a different struct, with the recipient bound into it.
+#[tokio::test]
+async fn a_signed_request_to_recovers_to_the_signer_over_the_contracts_digest() -> anyhow::Result<()>
+{
+    let (client, signer, _log) = client_with(None).await?;
+
+    let auth = client
+        .withdraw
+        .request_to(Asset::Erc20(TOKEN), U256::from(AMOUNT), RECIPIENT)
+        .gasless()
+        .sign()
+        .await?;
+
+    assert_eq!(auth.user, signer);
+    assert_eq!(auth.asset, TOKEN);
+    assert_eq!(auth.amount, U256::from(AMOUNT));
+    assert_eq!(auth.recipient, RECIPIENT);
+
+    let digest = expected_request_to_digest(
+        CORE_DOMAIN,
+        auth.user,
+        auth.asset,
+        auth.amount,
+        auth.recipient,
+        auth.validAfter,
+        auth.validBefore,
+        auth.nonce,
+    );
+    let signature = Signature::try_from(auth.signature.as_ref())?;
+    assert_eq!(signature.recover_address_from_prehash(&digest)?, signer);
+
+    let without_recipient = expected_request_digest(
+        CORE_DOMAIN,
+        auth.user,
+        auth.asset,
+        auth.amount,
+        auth.validAfter,
+        auth.validBefore,
+        auth.nonce,
+    );
+    assert_ne!(
+        signature.recover_address_from_prehash(&without_recipient)?,
+        signer,
+        "a signature naming a recipient must not verify as a plain request"
     );
     Ok(())
 }
@@ -686,6 +759,183 @@ async fn a_sponsored_request_puts_the_authorization_on_the_wire() -> anyhow::Res
         sent.get("user").is_none(),
         "a request carries its user inside the authorization, not alongside it"
     );
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_sponsored_request_to_carries_the_recipient_under_its_own_action() -> anyhow::Result<()> {
+    let (client, signer, chain_log, facilitator_log) =
+        client_with_facilitator(success_response()).await?;
+
+    let receipt = client
+        .withdraw
+        .request_to(Asset::Erc20(TOKEN), U256::from(AMOUNT), RECIPIENT)
+        .gasless()
+        .send()
+        .await?;
+
+    assert_eq!(receipt.route, Route::Gasless);
+    assert_eq!(receipt.account, signer);
+    assert_eq!(receipt.recipient, Some(RECIPIENT));
+    assert!(!chain_log.lock().unwrap().broadcast_a_transaction());
+
+    let sent = facilitator_log.lock().unwrap().withdrawals[0].clone();
+    assert_eq!(sent["action"], "requestTo");
+    assert_eq!(
+        sent["authorization"]["recipient"]
+            .as_str()
+            .unwrap()
+            .to_lowercase(),
+        format!("{RECIPIENT:#x}")
+    );
+    assert!(sent["authorization"]["signature"].is_string());
+    Ok(())
+}
+
+/// A plain request names no recipient, and its receipt says so.
+#[tokio::test]
+async fn a_plain_request_reports_no_recipient() -> anyhow::Result<()> {
+    let (client, _signer, _chain_log, _facilitator_log) =
+        client_with_facilitator(success_response()).await?;
+
+    let receipt = client
+        .withdraw
+        .request(Asset::Erc20(TOKEN), U256::from(AMOUNT))
+        .gasless()
+        .send()
+        .await?;
+
+    assert_eq!(receipt.recipient, None);
+    Ok(())
+}
+
+/// A facilitator that reports paying someone else has not done what was signed.
+#[tokio::test]
+async fn a_facilitator_echoing_another_recipient_is_an_unknown_outcome() -> anyhow::Result<()> {
+    let mut response = success_response();
+    response["recipient"] = json!("0x00000000000000000000000000000000000000b3");
+    let url = spawn(Router::new().route(
+        "/withdraw",
+        post(move |Json(body): Json<Value>| {
+            let mut response = response.clone();
+            async move {
+                for field in ["user", "asset"] {
+                    response[field] = body["authorization"][field].clone();
+                }
+                Json(response)
+            }
+        }),
+    ))
+    .await?;
+    let (client, _signer, _chain_log) = client_with(Some(url)).await?;
+
+    let err = client
+        .withdraw
+        .request_to(Asset::Erc20(TOKEN), U256::from(AMOUNT), RECIPIENT)
+        .gasless()
+        .send()
+        .await
+        .unwrap_err();
+
+    assert!(
+        matches!(
+            err,
+            WithdrawError::Sponsorship(SponsorshipError::OutcomeUnknown(_))
+        ),
+        "{err:?}"
+    );
+    Ok(())
+}
+
+/// The contract reads a zero recipient as "pay the user"; named explicitly it is refused before
+/// anything is signed or sent.
+#[tokio::test]
+async fn a_zero_recipient_is_refused_locally() -> anyhow::Result<()> {
+    let (client, _signer, chain_log, facilitator_log) =
+        client_with_facilitator(success_response()).await?;
+
+    let signed = client
+        .withdraw
+        .request_to(Asset::Erc20(TOKEN), U256::from(AMOUNT), Address::ZERO)
+        .gasless()
+        .sign()
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(signed, WithdrawError::InvalidParams(_)),
+        "{signed:?}"
+    );
+
+    let sent = client
+        .withdraw
+        .request_to(Asset::Erc20(TOKEN), U256::from(AMOUNT), Address::ZERO)
+        .send()
+        .await
+        .unwrap_err();
+    assert!(matches!(sent, WithdrawError::InvalidParams(_)), "{sent:?}");
+
+    assert!(facilitator_log.lock().unwrap().withdrawals.is_empty());
+    assert!(!chain_log.lock().unwrap().broadcast_a_transaction());
+    Ok(())
+}
+
+/// The recipient is one of the authorization's terms, so a builder naming another is refused.
+#[tokio::test]
+async fn an_authorization_for_another_recipient_is_refused_locally() -> anyhow::Result<()> {
+    let (client, _signer, _chain_log, facilitator_log) =
+        client_with_facilitator(success_response()).await?;
+
+    let authorization = client
+        .withdraw
+        .request_to(Asset::Erc20(TOKEN), U256::from(AMOUNT), RECIPIENT)
+        .gasless()
+        .sign()
+        .await?;
+    let err = client
+        .withdraw
+        .request_to(
+            Asset::Erc20(TOKEN),
+            U256::from(AMOUNT),
+            address!("00000000000000000000000000000000000000b3"),
+        )
+        .gasless()
+        .authorization(authorization)
+        .verify()
+        .await
+        .unwrap_err();
+
+    assert!(matches!(err, WithdrawError::InvalidParams(_)), "{err:?}");
+    let facilitator = facilitator_log.lock().unwrap();
+    assert!(facilitator.withdrawals.is_empty() && facilitator.verifies.is_empty());
+    Ok(())
+}
+
+#[tokio::test]
+async fn an_attached_request_to_authorization_verifies_and_sends() -> anyhow::Result<()> {
+    let (client, _signer, _chain_log, facilitator_log) =
+        client_with_facilitator(success_response()).await?;
+
+    let sign = || {
+        client
+            .withdraw
+            .request_to(Asset::Erc20(TOKEN), U256::from(AMOUNT), RECIPIENT)
+            .gasless()
+            .sign()
+    };
+    let builder = || {
+        client
+            .withdraw
+            .request_to(Asset::Erc20(TOKEN), U256::from(AMOUNT), RECIPIENT)
+            .gasless()
+    };
+
+    builder().authorization(sign().await?).verify().await?;
+    let receipt = builder().authorization(sign().await?).send().await?;
+
+    assert_eq!(receipt.recipient, Some(RECIPIENT));
+    let facilitator = facilitator_log.lock().unwrap();
+    assert_eq!(facilitator.verifies[0]["action"], "requestTo");
+    assert_eq!(facilitator.withdrawals[0]["action"], "requestTo");
     Ok(())
 }
 

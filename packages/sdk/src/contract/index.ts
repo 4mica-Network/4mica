@@ -2,6 +2,7 @@ import {
   type Account,
   BaseError,
   ContractFunctionRevertedError,
+  ContractFunctionZeroDataError,
   createPublicClient,
   createWalletClient,
   decodeErrorResult,
@@ -12,12 +13,14 @@ import {
   http,
   InternalRpcError,
   type NonceManager,
+  parseAbi,
   RpcRequestError,
   TimeoutError,
 } from "viem";
 import { getTransactionCount } from "viem/actions";
 import { clearingHouseAbi } from "@/abi/clearinghouse";
 import { treasuryAbi } from "@/abi/treasury";
+import { ZERO_ADDRESS } from "@/amounts";
 import { getChain } from "@/chain";
 import type {
   ClearingHouseContract,
@@ -67,6 +70,7 @@ import {
   UnsupportedAssetError,
   UserShareUnderflowError,
   ValueMismatchError,
+  WithdrawalAlreadyRequestedError,
   ZeroCollateralCreditError,
 } from "@/errors";
 import { normalizeAddress, parseU256 } from "@/utils";
@@ -95,14 +99,25 @@ function describeReason(reason: string): string {
 }
 
 /**
+ * Errors the vendored ABIs no longer declare, raised by Treasuries and
+ * ClearingHouses deployed before they were dropped.
+ */
+const legacyErrorsAbi = parseAbi([
+  "error ClaimExceedsFundedLiquidity(uint256 available, uint256 requested)",
+  "error UserShareUnderflow(address asset, address user, uint256 deduction, uint256 balance)",
+]);
+
+/**
  * Map a decoded Treasury / ClearingHouse custom error to its typed SDK
  * exception. Reverts with no matching decoder fall through to
  * {@link UnknownRevertError}; anything without revert data stays a plain
  * {@link ContractError} carrying the extracted message.
  */
-const revertAbi = [...treasuryAbi, ...clearingHouseAbi].filter(
-  (item) => item.type === "error",
-);
+const revertAbi = [
+  ...treasuryAbi,
+  ...clearingHouseAbi,
+  ...legacyErrorsAbi,
+].filter((item) => item.type === "error");
 
 function decodeAnyContractError(raw: Hex | undefined) {
   if (raw === undefined) return undefined;
@@ -133,6 +148,11 @@ function decodeRevert(error: unknown, context: string): ContractError | null {
     case "NoWithdrawalRequested":
       return new NoWithdrawalRequestedError(
         `${context}: no withdrawal requested`,
+      );
+    case "WithdrawalAlreadyRequested":
+      return new WithdrawalAlreadyRequestedError(
+        `${context}: a withdrawal of this asset is already pending; ` +
+          "cancel or finalize it first",
       );
     case "GracePeriodNotElapsed":
       return new GracePeriodNotElapsedError(
@@ -270,6 +290,24 @@ function decodeRevert(error: unknown, context: string): ContractError | null {
     return new UnknownRevertError(raw.slice(0, 10), raw);
   }
   return null;
+}
+
+/**
+ * Whether a failed read means the contract has no such view: it reverted with
+ * its own error or with none, or answered nothing. viem also files a node's
+ * internal error under "reverted", and that says nothing about the contract.
+ */
+function lacksTheView(error: unknown): boolean {
+  if (!(error instanceof BaseError)) return false;
+  const refusal = error.walk(
+    (err) =>
+      err instanceof ContractFunctionRevertedError ||
+      err instanceof ContractFunctionZeroDataError,
+  );
+  if (refusal instanceof ContractFunctionZeroDataError) return true;
+  if (!(refusal instanceof ContractFunctionRevertedError)) return false;
+  if (refusal.raw !== undefined && refusal.raw !== "0x") return true;
+  return /execution reverted/i.test(refusal.reason ?? "execution reverted");
 }
 
 // The requests that put a signed transaction on the wire, as viem prints them
@@ -627,6 +665,30 @@ export class ContractGateway {
     return { timestamp, amount, gracePeriod };
   }
 
+  /**
+   * Where the signer's pending withdrawal of `asset` pays out: the address
+   * named with `requestWithdrawalTo`, otherwise the signer. A Treasury
+   * deployed before a request could name a recipient lacks this view and
+   * always pays the user, so a revert there reads as the signer too.
+   */
+  async withdrawalRecipient(asset: string): Promise<string> {
+    const account = this.walletClient.account;
+    if (!account) {
+      throw new ContractError("wallet client has no account configured");
+    }
+    let recipient: string;
+    try {
+      recipient = await this.contract.read.withdrawalRecipient([
+        account.address,
+        asset as Hex,
+      ]);
+    } catch (error) {
+      if (lacksTheView(error)) return account.address;
+      throw wrapViemError(error, "withdrawalRecipient read failed");
+    }
+    return BigInt(recipient) === 0n ? account.address : recipient;
+  }
+
   /** Seconds. */
   async withdrawalGracePeriod(): Promise<bigint> {
     return this.view(
@@ -961,6 +1023,30 @@ export class ContractGateway {
       }
     } catch (error) {
       throw wrapViemError(error, "requestWithdrawal failed");
+    }
+
+    return this.waitChecked(hash, receipt);
+  }
+
+  /** Request a withdrawal that pays `recipient` when finalized. */
+  async requestWithdrawalTo(
+    amount: number | bigint | string,
+    recipient: string,
+    erc20Token?: string,
+    waitOptions?: TxReceiptWaitOptions,
+  ) {
+    const { receipt } = this.splitWaitOptions(waitOptions);
+    const value = parseU256(amount);
+    const asset = normalizeAddress(erc20Token ?? ZERO_ADDRESS) as Hex;
+    const payee = normalizeAddress(recipient) as Hex;
+
+    let hash: Hex;
+    try {
+      hash = await this.enqueueTx(() =>
+        this.contract.write.requestWithdrawalTo([asset, value, payee]),
+      );
+    } catch (error) {
+      throw wrapViemError(error, "requestWithdrawalTo failed");
     }
 
     return this.waitChecked(hash, receipt);

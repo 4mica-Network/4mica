@@ -253,6 +253,19 @@ USDC` asks for all of it. A part that is locked pays for unsettled payments
 first, and until the withdrawal is finalized or cancelled, the wallet cannot
 pay with what it requested.
 
+A withdrawal pays the wallet unless the request names another address:
+
+```bash
+4mica withdraw 5 --asset USDC --to 0x90F79bf6EB2c4f870365E785982E1f101E93b906
+```
+
+The address is set with the request and shown before it is sent. It cannot be
+changed afterwards: cancel the withdrawal and request it again. `4mica
+withdrawals` adds a `PAID-TO` column when a pending withdrawal pays an address
+other than the wallet, and `withdrawals finalize` shows it before paying out.
+`--to` needs a Treasury that supports it; on a network whose contract does
+not, the request is refused and nothing changes.
+
 ## Account
 
 The wallet commands above need no account: a key is enough to deposit, pay
@@ -658,7 +671,9 @@ a name that starts with a digit, which is why it is not `4MICA_`.
   file readable by your user only.
 - `wallets link` proves an ordinary key (an EOA). A smart contract wallet
   cannot be linked from the cli.
-- One pending withdrawal per asset.
+- One pending withdrawal per asset. A second request is refused while one is
+  pending; on a network whose Treasury predates that check it replaces the
+  first and restarts the grace period.
 - `payments` lists one cycle at a time, a page at a time: pass the
   `nextCursor` it prints back with `--after` for the next page.
 - `fetch --dry-run` sends the request (see [Paying](#paying)).

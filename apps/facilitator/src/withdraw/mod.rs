@@ -5,10 +5,11 @@ use std::sync::Arc;
 use alloy::primitives::{Address, B256, Signature, U256};
 use alloy::providers::Provider;
 use sdk_4mica::contract::Core4Mica::{
-    WithdrawalCancelAuthorization, WithdrawalRequestAuthorization,
+    WithdrawalCancelAuthorization, WithdrawalRequestAuthorization, WithdrawalRequestToAuthorization,
 };
 use sdk_4mica::digest::{
     eip712_digest_for_cancel_withdrawal, eip712_digest_for_request_withdrawal,
+    eip712_digest_for_request_withdrawal_to,
 };
 
 use crate::limits::{SponsorGuard, SponsorLimits, SponsorPermit};
@@ -21,14 +22,20 @@ use error::classify_call_error;
 #[derive(Debug)]
 pub enum WithdrawIntent {
     Request(WithdrawalRequestAuthorization),
+    /// A request whose payout goes to the recipient the user signed over, not to the user.
+    RequestTo(WithdrawalRequestToAuthorization),
     Cancel(WithdrawalCancelAuthorization),
-    Finalize { user: Address, asset: Address },
+    Finalize {
+        user: Address,
+        asset: Address,
+    },
 }
 
 impl WithdrawIntent {
     pub fn user(&self) -> Address {
         match self {
             Self::Request(auth) => auth.user,
+            Self::RequestTo(auth) => auth.user,
             Self::Cancel(auth) => auth.user,
             Self::Finalize { user, .. } => *user,
         }
@@ -37,6 +44,7 @@ impl WithdrawIntent {
     pub fn asset(&self) -> Address {
         match self {
             Self::Request(auth) => auth.asset,
+            Self::RequestTo(auth) => auth.asset,
             Self::Cancel(auth) => auth.asset,
             Self::Finalize { asset, .. } => *asset,
         }
@@ -45,6 +53,7 @@ impl WithdrawIntent {
     pub fn dedup_key(&self) -> B256 {
         match self {
             Self::Request(auth) => auth.nonce,
+            Self::RequestTo(auth) => auth.nonce,
             Self::Cancel(auth) => auth.nonce,
             Self::Finalize { asset, .. } => asset.into_word(),
         }
@@ -53,6 +62,7 @@ impl WithdrawIntent {
     pub fn action(&self) -> &'static str {
         match self {
             Self::Request(_) => "request",
+            Self::RequestTo(_) => "requestTo",
             Self::Cancel(_) => "cancel",
             Self::Finalize { .. } => "finalize",
         }
@@ -61,6 +71,17 @@ impl WithdrawIntent {
     pub fn amount(&self) -> Option<U256> {
         match self {
             Self::Request(auth) => Some(auth.amount),
+            Self::RequestTo(auth) => Some(auth.amount),
+            _ => None,
+        }
+    }
+
+    /// The recipient a `requestTo` signs over, exactly as signed: the contract reads the zero
+    /// address as "pay the user". `None` for every other action, finalization included, which
+    /// pays whatever the pending request names.
+    pub fn recipient(&self) -> Option<Address> {
+        match self {
+            Self::RequestTo(auth) => Some(auth.recipient),
             _ => None,
         }
     }
@@ -80,6 +101,21 @@ pub async fn verify(
                 auth.user,
                 auth.asset,
                 auth.amount,
+                auth.validAfter,
+                auth.validBefore,
+                auth.nonce,
+            );
+            check_signature(relayer, &digest, &auth.signature, auth.user).await?;
+            check_nonce(relayer, auth.user, auth.nonce).await?;
+        }
+        WithdrawIntent::RequestTo(auth) => {
+            check_window(auth.validAfter, auth.validBefore, now)?;
+            let digest = eip712_digest_for_request_withdrawal_to(
+                relayer.core_domain_separator().await?,
+                auth.user,
+                auth.asset,
+                auth.amount,
+                auth.recipient,
                 auth.validAfter,
                 auth.validBefore,
                 auth.nonce,
@@ -185,6 +221,13 @@ async fn estimate_gas(relayer: &Relayer, intent: &WithdrawIntent) -> Result<u64,
                 .estimate_gas()
                 .await
         }
+        WithdrawIntent::RequestTo(auth) => {
+            contract
+                .requestWithdrawalToWithAuthorization(auth.clone())
+                .from(from)
+                .estimate_gas()
+                .await
+        }
         WithdrawIntent::Cancel(auth) => {
             contract
                 .cancelWithdrawalWithAuthorization(auth.clone())
@@ -211,7 +254,8 @@ pub async fn submit(
 ) -> Result<B256, WithdrawError> {
     verify(relayer, guard.limits(), intent, now).await?;
 
-    // `user` is proven from here on, except for finalization, which pays the user regardless.
+    // `user` is proven from here on, except for finalization, which pays whoever the pending
+    // request names regardless of who asks.
     let _permit: SponsorPermit = guard.reserve(intent.user(), intent.dedup_key())?;
 
     let balance = relayer.cached_balance().await?;
@@ -224,6 +268,13 @@ pub async fn submit(
         WithdrawIntent::Request(auth) => {
             contract
                 .requestWithdrawalWithAuthorization(auth.clone())
+                .gas(gas)
+                .send()
+                .await
+        }
+        WithdrawIntent::RequestTo(auth) => {
+            contract
+                .requestWithdrawalToWithAuthorization(auth.clone())
                 .gas(gas)
                 .send()
                 .await
@@ -286,6 +337,47 @@ mod tests {
     fn a_signed_intent_dedups_on_its_nonce() {
         let nonce = b256!("dead00000000000000000000000000000000000000000000000000000000beef");
         assert_eq!(request(nonce).dedup_key(), nonce);
+    }
+
+    fn request_to(recipient: Address) -> WithdrawIntent {
+        WithdrawIntent::RequestTo(WithdrawalRequestToAuthorization {
+            user: address!("00000000000000000000000000000000000000a1"),
+            asset: address!("000000000000000000000000000000000000da0c"),
+            amount: U256::from(1_000u64),
+            recipient,
+            validAfter: U256::ZERO,
+            validBefore: U256::from(2_000_000_000u64),
+            nonce: b256!("dead00000000000000000000000000000000000000000000000000000000beef"),
+            signature: vec![0u8; 65].into(),
+        })
+    }
+
+    #[test]
+    fn a_request_naming_a_recipient_reports_it_and_keeps_the_signers_identity() {
+        let recipient = address!("00000000000000000000000000000000000000b2");
+        let intent = request_to(recipient);
+        assert_eq!(intent.action(), "requestTo");
+        assert_eq!(intent.recipient(), Some(recipient));
+        assert_eq!(
+            intent.user(),
+            address!("00000000000000000000000000000000000000a1"),
+            "limits and the echoed user are the signer's, never the recipient's"
+        );
+        assert_eq!(intent.amount(), Some(U256::from(1_000u64)));
+        assert_eq!(
+            intent.dedup_key(),
+            b256!("dead00000000000000000000000000000000000000000000000000000000beef")
+        );
+    }
+
+    #[test]
+    fn only_a_request_naming_a_recipient_reports_one() {
+        assert_eq!(request(B256::ZERO).recipient(), None);
+        let finalize = WithdrawIntent::Finalize {
+            user: address!("00000000000000000000000000000000000000a1"),
+            asset: address!("000000000000000000000000000000000000da0c"),
+        };
+        assert_eq!(finalize.recipient(), None);
     }
 
     #[test]

@@ -38,21 +38,26 @@ def _result(
         asset=asset_ref(token),
         network=session.caip2,
         explorer_url=session.explorer_tx(receipt.tx_hash),
+        recipient=receipt.recipient,
     )
 
 
 async def request_withdrawal(
-    session: NetworkSession, value: AmountInput
+    session: NetworkSession, value: AmountInput, to: str | None = None
 ) -> WithdrawResult:
     spec = parse_amount(value)
     token = await session.token(spec.asset)
     amount = to_base_units(spec.amount, token.decimals)
     if amount == 0:
         raise AmountZeroError("withdrawal amount must be positive")
-    receipt = await session.client.withdraw.request(
-        Asset.coerce(token.address), amount
-    ).send()
-    return _result(session, token, receipt)
+    withdraw = session.client.withdraw
+    asset = Asset.coerce(token.address)
+    builder = (
+        withdraw.request(asset, amount)
+        if to is None
+        else withdraw.request_to(asset, amount, to)
+    )
+    return _result(session, token, await builder.send())
 
 
 async def cancel_withdrawal(session: NetworkSession, asset: str) -> WithdrawResult:
@@ -109,6 +114,7 @@ async def pending_withdrawals(session: NetworkSession) -> list[PendingWithdrawal
                 ready_at=ready_at,
                 ready=ready_at <= now,
                 network=session.caip2,
+                recipient=request.recipient or session.client.signer_address,
             )
         )
     return pending

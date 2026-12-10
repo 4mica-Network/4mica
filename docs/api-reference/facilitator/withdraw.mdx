@@ -8,10 +8,11 @@ description: "Request, cancel, or finalize a collateral withdrawal with the faci
 A withdrawal has three steps, and `action` selects which one the facilitator submits to the `Treasury` and pays gas for:
 
 - `request` opens a withdrawal request and starts its grace period. The user signs an EIP-712 authorization.
+- `requestTo` opens a request whose payout goes to another address. The authorization also carries `recipient`, signed as `RequestWithdrawalTo`.
 - `cancel` clears a pending request. The user signs an EIP-712 authorization.
-- `finalize` pays out a request whose grace period has elapsed. It needs no signature, because the contract pays the user whoever submits it.
+- `finalize` pays out a request whose grace period has elapsed. It needs no signature, because the contract pays the user, or the recipient their request named, whoever submits it.
 
-Every action applies to the user named in the request, never to the relayer. This works for ETH as well as tokens; ETH uses the zero address as `asset`.
+Every action applies to the user named in the request, never to the relayer. The recipient of a `requestTo` is part of what the user signs, so the facilitator cannot add, drop, or change it, and it stays fixed until the request is finalized or cancelled. `requestTo` needs a `Treasury` that has `requestWithdrawalTo`; against an older deployment it is refused with `simulation_reverted`. This works for ETH as well as tokens; ETH uses the zero address as `asset`.
 
 `POST /withdraw/verify` takes the same body, runs every check without broadcasting, and answers with the [`/verify` response shape](/api-reference/facilitator/verify#responses).
 
@@ -20,19 +21,22 @@ Every action applies to the user named in the request, never to the relayer. Thi
 <ParamField path="network" type="string">
   CAIP-2 network ID. When omitted, the facilitator uses the first network it serves whose core accepts the asset. Send it.
 </ParamField>
-<ParamField path="action" type="string" required post={["request|cancel|finalize"]} />
+<ParamField path="action" type="string" required post={["request|requestTo|cancel|finalize"]} />
 <ParamField path="authorization" type="object">
-  Required for `request` and `cancel`.
+  Required for `request`, `requestTo`, and `cancel`.
 </ParamField>
 <ParamField path="authorization.user" type="string" />
 <ParamField path="authorization.asset" type="string" />
 <ParamField path="authorization.amount" type="string">
-  `request` only. Base units.
+  `request` and `requestTo` only. Base units.
+</ParamField>
+<ParamField path="authorization.recipient" type="string">
+  `requestTo` only, and required there. The address the payout goes to. The zero address pays the user.
 </ParamField>
 <ParamField path="authorization.validAfter" type="string" />
 <ParamField path="authorization.validBefore" type="string" />
 <ParamField path="authorization.nonce" type="string">
-  32 bytes as hex. Request and cancel authorizations share one nonce space.
+  32 bytes as hex. Every withdrawal authorization shares one nonce space.
 </ParamField>
 <ParamField path="authorization.signature" type="string">
   The user's EIP-712 signature under the Treasury's domain.
@@ -58,7 +62,10 @@ Every request the facilitator can parse returns `200`. Read `success`.
 </ResponseField>
 <ResponseField name="asset" type="string" />
 <ResponseField name="amount" type="string">
-  Present for `request` only.
+  Present for `request` and `requestTo` only.
+</ResponseField>
+<ResponseField name="recipient" type="string">
+  Present for `requestTo` only: the recipient the user signed.
 </ResponseField>
 <ResponseField name="errorReason" type="string">
   A machine-readable reason code. Present on failure.
@@ -82,6 +89,24 @@ curl -X POST "https://testnet.payment.4mica.io/withdraw" \
       "validAfter": "0x0",
       "validBefore": "0x6b0f1a80",
       "nonce": "0x6666666666666666666666666666666666666666666666666666666666666666",
+      "signature": "0xUserSignature"
+    }
+  }'
+```
+```bash Request to another address
+curl -X POST "https://testnet.payment.4mica.io/withdraw" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "network": "eip155:84532",
+    "action": "requestTo",
+    "authorization": {
+      "user": "0x1111111111111111111111111111111111111111",
+      "asset": "0xba50Cd2A20f6DA35D788639E581bca8d0B5d4D5f",
+      "amount": "0x4c4b40",
+      "recipient": "0x2222222222222222222222222222222222222222",
+      "validAfter": "0x0",
+      "validBefore": "0x6b0f1a80",
+      "nonce": "0x7777777777777777777777777777777777777777777777777777777777777777",
       "signature": "0xUserSignature"
     }
   }'
@@ -141,7 +166,7 @@ print(requests.post("https://testnet.payment.4mica.io/withdraw", json=body).json
 | `authorization_expired` | The authorization's validity window has ended. |
 | `authorization_not_yet_valid` | The authorization's validity window has not started. |
 | `nonce_already_used` | The authorization was already spent. |
-| `simulation_reverted` | The call would revert, for example a `finalize` before the grace period has elapsed. |
+| `simulation_reverted` | The call would revert, for example a `finalize` before the grace period has elapsed, or a second request while one is pending for the asset. |
 | `sponsorship_unavailable` | The facilitator is not set up to sponsor gas on this network. |
 | `relayer_underfunded` | The relayer cannot pay for gas right now. |
 | `gas_ceiling_exceeded` | The call needs more gas than the facilitator sponsors. |

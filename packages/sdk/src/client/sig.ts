@@ -12,6 +12,7 @@ import {
   splitSignature,
   WithdrawalCancelAuthorization,
   WithdrawalRequestAuthorization,
+  WithdrawalRequestToAuthorization,
 } from "@/authorizations";
 import type { ClientCtx } from "@/client/ctx";
 import {
@@ -20,6 +21,7 @@ import {
   digestForPermit2Transfer,
   digestForReceiveAuthorization,
   digestForRequestWithdrawal,
+  digestForRequestWithdrawalTo,
   PERMIT2_ADDRESS,
 } from "@/digest";
 import { hexFromBytes, parseU256, randomU256 } from "@/utils";
@@ -217,6 +219,41 @@ export async function requestWithdrawalAuthorization(
     user: ctx.signerAddress,
     asset,
     amount,
+    validAfter: 0,
+    validBefore: deadline,
+    nonce,
+    signature: hexFromBytes(signature),
+  });
+}
+
+/**
+ * Sign a `RequestWithdrawalTo` authorization: `amount` of `asset`, paid out
+ * to `recipient` when finalized.
+ */
+export async function requestWithdrawalToAuthorization(
+  ctx: ClientCtx,
+  asset: string,
+  amount: bigint,
+  recipient: string,
+): Promise<WithdrawalRequestToAuthorization> {
+  const deadline = validBefore();
+  const nonce = randomNonce();
+  const digest = digestForRequestWithdrawalTo(
+    ctx.coreDomainSeparator,
+    ctx.signerAddress,
+    asset,
+    amount,
+    recipient,
+    0,
+    deadline,
+    nonce,
+  );
+  const signature = await ctx.signHash(digest as Hex);
+  return new WithdrawalRequestToAuthorization({
+    user: ctx.signerAddress,
+    asset,
+    amount,
+    recipient,
     validAfter: 0,
     validBefore: deadline,
     nonce,

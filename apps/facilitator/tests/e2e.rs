@@ -1,6 +1,12 @@
 //! Runs against the core at `E2E_CORE_API_URL` (default `http://localhost:3000`) and skips, still
-//! reporting ok, when it is unreachable. `E2E_SKIP_HAPPY=1` and `E2E_SKIP_DEPOSIT=1` skip those
-//! cases.
+//! reporting ok, when it is unreachable. `E2E_SKIP_HAPPY=1`, `E2E_SKIP_DEPOSIT=1` and
+//! `E2E_SKIP_WITHDRAW=1` skip those cases. `E2E_WITHDRAW_RECIPIENT` names who the withdrawal
+//! request pays (anvil's account 2 by default); the request is cancelled, so nothing is paid.
+//!
+//! On a local anvil the facilitator this spawns relays from a throwaway key it funds itself,
+//! unless `E2E_RELAYER_PRIVATE_KEY` names one. A facilitator caches its relayer's nonce, so two
+//! of them relaying from one key (this one and the dev stack's, both anvil account 11 otherwise)
+//! leave the other refusing its next sends with `nonce too low`.
 
 use std::net::TcpListener;
 use std::process::{Child, Command, Stdio};
@@ -66,6 +72,39 @@ async fn core_reachable(core_url: &str) -> bool {
         .send()
         .await
         .is_ok()
+}
+
+/// A relayer key no other facilitator uses, funded through anvil. `None` when the chain is not
+/// an anvil that will fund it.
+async fn dedicated_relayer_key(client: &reqwest::Client, public_params: &Value) -> Option<String> {
+    let rpc_url = public_params["ethereum_http_rpc_url"]
+        .as_str()
+        .filter(|url| !url.is_empty())?;
+    let signer = alloy::signers::local::PrivateKeySigner::random();
+    let funded: Value = client
+        .post(rpc_url)
+        .json(&json!({
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "anvil_setBalance",
+            // 10 ETH
+            "params": [format!("{:#x}", signer.address()), "0x8ac7230489e80000"],
+        }))
+        .timeout(Duration::from_secs(5))
+        .send()
+        .await
+        .ok()?
+        .json()
+        .await
+        .ok()?;
+    if funded.get("error").is_some() {
+        return None;
+    }
+    eprintln!(
+        "[e2e] relaying from a throwaway key, {:#x}, funded through anvil",
+        signer.address()
+    );
+    Some(format!("{:#x}", signer.to_bytes()))
 }
 
 fn spawn_facilitator(env: &TestEnv, port: u16) -> Child {
@@ -233,9 +272,12 @@ async fn e2e_facilitator_endpoints() {
         scheme: env_opt("E2E_SCHEME").unwrap_or_else(|| DEFAULT_SCHEME.to_string()),
         auth_key,
         auth_url,
-        relayer_key: Some(
-            env_opt("E2E_RELAYER_PRIVATE_KEY").unwrap_or_else(|| ANVIL_ACCT11_KEY.to_string()),
-        ),
+        relayer_key: Some(match env_opt("E2E_RELAYER_PRIVATE_KEY") {
+            Some(key) => key,
+            None => dedicated_relayer_key(&client, &public_params)
+                .await
+                .unwrap_or_else(|| ANVIL_ACCT11_KEY.to_string()),
+        }),
     };
 
     let port = free_port();
@@ -429,7 +471,169 @@ async fn e2e_facilitator_endpoints() {
 
     run_sponsored_permit_deposit(&client, &base, &env, &public_params, local_anvil).await;
 
+    run_gasless_withdrawal_to(&client, &base, &env).await;
+
     advance_chain(&client, &public_params).await;
+}
+
+/// `POST /withdraw` with `action: "requestTo"`: the facilitator submits a request whose payout
+/// recipient the user signed over, and the Treasury records exactly that recipient.
+async fn run_gasless_withdrawal_to(client: &reqwest::Client, base: &str, env: &TestEnv) {
+    if env_opt("E2E_SKIP_WITHDRAW").is_some() {
+        eprintln!("[e2e] gasless withdrawal skipped: E2E_SKIP_WITHDRAW is set");
+        return;
+    }
+
+    let payer_key = env_opt("E2E_PAYER_KEY").unwrap_or_else(|| ANVIL_ACCT1_KEY.to_string());
+    let sdk = sdk_client(&env.core_url, &payer_key).await;
+    let user = sdk.signer_address();
+    let asset = sdk_4mica::Asset::Native;
+    let recipient: sdk_4mica::Address = env_opt("E2E_WITHDRAW_RECIPIENT")
+        .unwrap_or_else(|| ANVIL_ACCT2_ADDR.to_string())
+        .parse()
+        .expect("invalid withdrawal recipient");
+    let amount = sdk_4mica::U256::from(1_000u64);
+
+    let pending = match sdk.account.withdrawal_recipient(asset).await {
+        Ok(pending) => pending,
+        Err(err) => {
+            eprintln!(
+                "[e2e] gasless withdrawal skipped: the Treasury predates requestWithdrawalTo \
+                 ({err})"
+            );
+            return;
+        }
+    };
+    // A request left by an earlier run would be overwritten, or refuse this one.
+    if pending.is_some() {
+        sdk.withdraw
+            .cancel(asset)
+            .self_funded()
+            .send()
+            .await
+            .expect("cancel the withdrawal request an earlier run left pending");
+    }
+    let withdrawable = sdk
+        .account
+        .withdrawable_balance(asset)
+        .await
+        .expect("read withdrawable balance");
+    if withdrawable < amount {
+        eprintln!("[e2e] gasless withdrawal skipped: the payer holds no ETH collateral");
+        return;
+    }
+
+    let authorization = sdk
+        .withdraw
+        .request_to(asset, amount, recipient)
+        .gasless()
+        .sign()
+        .await
+        .expect("sign a withdrawal request naming a recipient");
+    let body = json!({
+        "network": env.network,
+        "action": "requestTo",
+        "authorization": serde_json::to_value(&authorization).expect("serialize authorization"),
+    });
+
+    let (status, verify) = post_json(client, &format!("{base}/withdraw/verify"), &body).await;
+    assert!(status.is_success(), "/withdraw/verify HTTP status {status}");
+    if verify["invalidReason"] == "sponsorship_unavailable" {
+        eprintln!("[e2e] gasless withdrawal skipped: facilitator has no relayer configured");
+        return;
+    }
+    assert_eq!(
+        verify["isValid"], true,
+        "/withdraw/verify rejected an SDK-signed requestTo: {verify}"
+    );
+
+    // The recipient is signed over: a submitter that swaps it holds a bad signature.
+    let mut redirected = body.clone();
+    redirected["authorization"]["recipient"] = json!(format!("{user:#x}"));
+    let (_, refused) = post_json(client, &format!("{base}/withdraw/verify"), &redirected).await;
+    assert_eq!(
+        refused["isValid"], false,
+        "a requestTo with another recipient must not verify: {refused}"
+    );
+    assert_eq!(refused["invalidReason"], "invalid_signature", "{refused}");
+
+    // Nor can the same signature be redeemed as a request that pays the user.
+    let mut downgraded = body.clone();
+    downgraded["action"] = json!("request");
+    downgraded["authorization"]
+        .as_object_mut()
+        .expect("authorization is an object")
+        .remove("recipient");
+    let (_, refused) = post_json(client, &format!("{base}/withdraw/verify"), &downgraded).await;
+    assert_eq!(
+        refused["isValid"], false,
+        "a requestTo signature must not verify as a plain request: {refused}"
+    );
+    assert_eq!(refused["invalidReason"], "invalid_signature", "{refused}");
+
+    let (status, submitted) = post_json(client, &format!("{base}/withdraw"), &body).await;
+    assert!(status.is_success(), "/withdraw HTTP status {status}");
+    assert_eq!(submitted["success"], true, "/withdraw failed: {submitted}");
+    let tx_hash = submitted["transaction"]
+        .as_str()
+        .expect("transaction in response")
+        .to_string();
+    assert_eq!(submitted["user"], json!(format!("{user:#x}")));
+    assert_eq!(submitted["recipient"], json!(format!("{recipient:#x}")));
+    assert_eq!(submitted["amount"], json!(amount.to_string()));
+
+    assert_eq!(
+        sdk.account
+            .withdrawal_recipient(asset)
+            .await
+            .expect("read the pending request's recipient"),
+        Some(recipient),
+        "the Treasury must record the recipient the user signed over"
+    );
+
+    let (_, replay) = post_json(client, &format!("{base}/withdraw"), &body).await;
+    assert_eq!(
+        replay["success"], false,
+        "replay should be refused: {replay}"
+    );
+    let replay_code = replay["errorReason"].as_str().unwrap_or_default();
+    assert!(
+        matches!(replay_code, "nonce_already_used" | "simulation_reverted"),
+        "replay must be refused before broadcast, got {replay_code}: {replay}"
+    );
+
+    let cancellation = sdk
+        .withdraw
+        .cancel(asset)
+        .gasless()
+        .sign()
+        .await
+        .expect("sign a cancellation");
+    let cancel = json!({
+        "network": env.network,
+        "action": "cancel",
+        "authorization": serde_json::to_value(&cancellation).expect("serialize authorization"),
+    });
+    let (status, cancelled) = post_json(client, &format!("{base}/withdraw"), &cancel).await;
+    assert!(status.is_success(), "/withdraw HTTP status {status}");
+    assert_eq!(cancelled["success"], true, "cancel failed: {cancelled}");
+    assert!(
+        cancelled.get("recipient").is_none(),
+        "only a requestTo echoes a recipient: {cancelled}"
+    );
+    assert_eq!(
+        sdk.account
+            .withdrawal_recipient(asset)
+            .await
+            .expect("read the pending request's recipient"),
+        None,
+        "the cancelled request must be gone"
+    );
+
+    eprintln!(
+        "[e2e] gasless requestTo recorded {recipient} as the payout of {amount} wei via {tx_hash}, \
+         then cancelled ✔"
+    );
 }
 
 async fn run_gasless_deposit(

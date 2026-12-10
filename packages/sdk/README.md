@@ -247,6 +247,8 @@ await client.deposit.of(usdc, 1_000_000n).eip3009().authorization(auth).send();
 
 // Withdrawals work for ETH too — the Treasury verifies the signature itself:
 await client.withdraw.request(null, amount).gasless().send();
+// Pay the withdrawal to another address; the signature binds the recipient:
+await client.withdraw.requestTo(usdc, 1_000_000n, recipient).gasless().send();
 
 // Settlement debits pin the authorization nonce to the cycle id:
 await client.settlement.pay(cycleId).gasless().send();
@@ -400,7 +402,20 @@ the `ClearingHouse`. `cycleId` is core's text cycle id (`cycle_id_text` in clear
 #### `client.withdraw`
 
 - `request(asset, amount).send()` — start the withdrawal (grace period runs from here)
+- `requestTo(asset, amount, recipient).send()` — the same, paid out to `recipient` instead of the
+  signer. The recipient is recorded with the request and cannot be changed, only cancelled;
+  finalization pays it whoever submits. Same routes as `request`: `.gasless()` (with `sign()`,
+  `authorization(auth).verify()` / `.send()`) and `.selfFunded()`. The receipt carries `recipient`.
+  Needs a Treasury that has `requestWithdrawalTo`; on an older deployment the call reverts.
 - `cancel(asset).send()` / `finalize(asset).send()`
+
+A Treasury keeps one pending request per asset. Requesting again while one is pending throws
+`WithdrawalAlreadyRequestedError`: cancel or finalize the first. Deployments that predate that
+check overwrite the pending request instead and restart its grace period.
+
+With the `FourMica` session the same request is `client.withdraw("5 USDC", { to: recipient })`,
+and each entry of `client.withdrawals()` carries the `recipient` its payout goes to (the wallet
+itself unless the request named another address).
 
 #### `client.payment`
 

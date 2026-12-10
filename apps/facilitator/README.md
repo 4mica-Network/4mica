@@ -38,6 +38,7 @@ operator's signed guarantee receipt to the recipient.
 
   ```python
   import asyncio, base64, json
+  import httpx
   from fourmica_sdk import Client, ConfigBuilder, X402Flow, X402PaymentRequired
 
   payer_key = "0x..."    # wallet private key
@@ -52,7 +53,11 @@ operator's signed guarantee receipt to the recipient.
       client = await Client.connect(cfg)
       flow = X402Flow.from_client(client)
 
-      # The 402 response carries the challenge in its `payment-required` header (base64 JSON)
+      # The seller's 402 answer to the unpaid request carries the challenge in
+      # its `payment-required` header (base64 JSON)
+      async with httpx.AsyncClient() as http:
+          response = await http.get("https://api.example.com/protected")
+      header = response.headers["payment-required"]
       challenge = X402PaymentRequired.from_raw(json.loads(base64.b64decode(header)))
       accepted = next(a for a in challenge.accepts if a.scheme == "4mica-credit")
 
@@ -72,12 +77,14 @@ operator's signed guarantee receipt to the recipient.
   ```ts
   import { Client, ConfigBuilder, X402Flow, X402PaymentRequired } from "@4mica/sdk";
 
-  async function run() {
+  // `response` is the seller's 402 answer to the unpaid request.
+  async function run(response: Response) {
     const cfg = new ConfigBuilder().walletPrivateKey("0x...").network("base-sepolia").build();
     const client = await Client.connect(cfg);
     const flow = X402Flow.fromClient(client);
 
     // The 402 response carries the challenge in its `payment-required` header (base64 JSON).
+    const header = response.headers.get("payment-required")!;
     const challenge = X402PaymentRequired.fromRaw(
       JSON.parse(Buffer.from(header, "base64").toString("utf8"))
     );
@@ -89,7 +96,7 @@ operator's signed guarantee receipt to the recipient.
     await client.aclose();
   }
 
-  run();
+  run(await fetch("https://api.example.com/protected"));
   ```
 
 - Rust SDK: `cargo add sdk-4mica` and call
@@ -471,14 +478,14 @@ A user who deposited gaslessly still has no native gas to withdraw with. These e
 loop: the user signs an EIP-712 authorization against Core4Mica's own domain and the facilitator
 broadcasts the matching call.
 
-One endpoint covers all three steps, selected by `action`:
+One endpoint covers every step, selected by `action`:
 
 ```jsonc
 // Open a withdrawal request, starting its grace period.
 {
   "action": "request",
   "authorization": {
-    "user": "0x…",          // the signer; collateral is only ever released to them
+    "user": "0x…",          // the signer; this request pays them
     "asset": "0x…",         // 0x0000…0000 for ETH
     "amount": "1000000",
     "validAfter": "0x0",
@@ -488,7 +495,23 @@ One endpoint covers all three steps, selected by `action`:
   }
 }
 
-// Clear a pending request. Same shape without `amount`.
+// Open a request that pays someone else. Same shape plus `recipient`, signed as
+// `RequestWithdrawalTo`.
+{
+  "action": "requestTo",
+  "authorization": {
+    "user": "0x…",
+    "asset": "0x…",
+    "amount": "1000000",
+    "recipient": "0x…",     // where the payout goes; 0x0000…0000 pays the user
+    "validAfter": "0x0",
+    "validBefore": "0x…",
+    "nonce": "0x…",
+    "signature": "0x…"
+  }
+}
+
+// Clear a pending request. Same shape as `request` without `amount`.
 { "action": "cancel", "authorization": { … } }
 
 // Pay out an elapsed request. No authorization — see below.
@@ -496,14 +519,29 @@ One endpoint covers all three steps, selected by `action`:
 ```
 
 `/withdraw` answers with `{ "success": true, "transaction", "network", "user", "asset",
-"amount"? }`; `/withdraw/verify` answers with `{ "isValid": true }` and spends no gas. Both report
-failures as described in [Errors](#errors).
+"amount"?, "recipient"? }`; `/withdraw/verify` answers with `{ "isValid": true }` and spends no
+gas. Both report failures as described in [Errors](#errors). `recipient` is present only for
+`requestTo`, echoing the signed value.
+
+`requestTo` calls `requestWithdrawalToWithAuthorization`. The recipient is part of what the user
+signs, under a type hash of its own, so the facilitator cannot add, drop or change it, and a
+`request` signature cannot be replayed as a `requestTo` or the reverse. Once the request lands the
+recipient is fixed: `finalize` pays it, and only cancelling and requesting again changes it. The
+Treasury refuses itself as a recipient (`InvalidRecipient`). A Treasury deployed before
+`requestWithdrawalTo` existed fails the preflight simulation, so the request is refused with
+`simulation_reverted` and nothing is broadcast. Rate limits and the echoed `user` stay keyed to the
+signer, never to the recipient.
+
+A user has at most one pending request per asset. On current Treasury deployments a second one
+is refused (`WithdrawalAlreadyRequested`) until the first is finalized or cancelled; older ones
+overwrite the pending request and restart its grace period.
 
 Unlike a deposit, this works for **native ETH** too — Core4Mica verifies the signature itself rather
 than relying on what the asset implements.
 
-`finalize` deliberately carries no signature. `finalizeWithdrawalFor` pays the user whoever submits
-it and the amount was fixed at request time, so a submitter gains nothing; requiring a signature
+`finalize` deliberately carries no signature. `finalizeWithdrawalFor` pays the user, or the
+recipient their request named, whoever submits it, and the amount was fixed at request time, so a
+submitter gains nothing; requiring a signature
 would instead mean the user has to be around to produce one a grace period (weeks) after
 requesting. The trade-off is that anyone may finalize the moment the period elapses, ending Aave
 yield accrual slightly earlier than the user might have chosen — cancel before then to avoid that.
@@ -983,8 +1021,9 @@ keeping custody and settlement under your own infrastructure.
   to the signer. `POST /deposit/verify` runs the same checks without broadcasting.
 - **Gasless withdrawal (`POST /withdraw`)** – the same shape for the other direction: the user signs
   an EIP-712 authorization against Core4Mica's domain, the facilitator verifies it, then broadcasts
-  `requestWithdrawalWithAuthorization`, `cancelWithdrawalWithAuthorization` or
-  `finalizeWithdrawalFor`. Collateral is only ever released to the signer.
+  `requestWithdrawalWithAuthorization`, `requestWithdrawalToWithAuthorization`,
+  `cancelWithdrawalWithAuthorization` or `finalizeWithdrawalFor`. Collateral is only ever released
+  to the signer, or to the recipient the signer named in a `requestTo`.
 - **Verification (`POST /verify`)** – recipients send the `paymentPayload` plus the
   `paymentRequirements` they issued to the client. The facilitator validates the signed payment
   against the requirements and mirrors the upstream x402 error semantics. No 4mica network call is made in this

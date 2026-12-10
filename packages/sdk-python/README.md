@@ -46,8 +46,8 @@ TypeScript SDK.
 | `await client.deposit("5 USDC")` | Deposits collateral and waits until core counts it. `gas="self"` sends the wallet's own transaction; `wait="mined"` returns without waiting. |
 | `await client.balance("USDC")` | `total`, `locked` and `available` as decimal strings, with base units under `raw`. Without an asset: every asset held, keyed by symbol. |
 | `await client.fetch(url, method="GET", **kwargs)` | An `httpx` request that pays a 4Mica 402 within the spend limits and retries once. `client.payment_for(response)` says what was paid. |
-| `await client.withdraw("2 USDC")` | Requests a withdrawal. |
-| `await client.withdrawals()` | Pending requests, and when each can be finalized. |
+| `await client.withdraw("2 USDC")` | Requests a withdrawal. `to="0x..."` pays it out to another address; one request per asset can be pending. |
+| `await client.withdrawals()` | Pending requests, when each can be finalized, and the `recipient` it pays. |
 | `await client.finalize_withdrawal("USDC")` / `cancel_withdrawal("USDC")` | Pays out a request after the grace period, or cancels it. Takes the token address for an asset core no longer lists. |
 | `await client.positions()` | What the wallet still owes and is owed, one entry per asset and settlement cycle, soonest deadline first. |
 | `await client.settle(only=None)` | Pays every open debit and claims every open credit; `only="pay"` or `"claim"` does one side. Each result says `settled`, `skipped`, `failed` or `unknown`. |
@@ -334,10 +334,21 @@ await client.deposit.of("0xToken...", 5_000_000).send()
 
 await client.withdraw.request("0xToken...", 1_000_000).send()
 await client.withdraw.finalize("0xToken...").send()  # after the grace period
+# Or pay the request out to another address, fixed when it is requested:
+await client.withdraw.request_to("0xToken...", 1_000_000, "0xRecipient...").send()
 
 positions = await client.account.assets()
 balance = await client.account.asset_balance("0xToken...")
 ```
+
+One withdrawal request per asset can be pending. A second one raises
+`WithdrawalAlreadyRequestedError` until the first is finalized or cancelled;
+a Treasury deployed before that rule replaces the pending request instead and
+starts its grace period again. `request_to` signs the recipient into the
+request, gasless or not, and finalizing pays that address whoever submits it.
+`(await client.account.withdrawal_request(asset)).recipient` reads it back;
+a Treasury that predates `requestWithdrawalTo` refuses such a request and
+always pays the account itself.
 
 ### Gasless routes
 

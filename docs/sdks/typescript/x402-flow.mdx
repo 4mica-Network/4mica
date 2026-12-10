@@ -128,6 +128,39 @@ The signed payment carries the request in two forms: `payment.payload` is the wi
   `success: false` — check the receipt, not just the absence of an exception.
 </Note>
 
+## Recover from a refusal
+
+Some refusals are the payer's to fix: core wants a checkpoint, the payment carried a stale cycle or clock, or it was stamped at or before a checkpoint cutoff. `client.fetch` handles these itself. When you sign and settle payments yourself, `recoverRefusedPayment` does the same work.
+
+```ts
+import { recoverRefusedPayment } from "@4mica/sdk";
+
+const settled = await flow.settlePayment(
+  payment,
+  paymentRequirements,
+  facilitatorUrl,
+);
+if (!settled.settlement.success) {
+  const { errorReason, details } = settled.settlement;
+  const recovered = await recoverRefusedPayment(
+    client.payment,
+    paymentRequirements.asset,
+    { errorReason, extra: { details } },
+  );
+  if (recovered) {
+    // Sign again under the refused payment's request ID
+    const retry = await flow.signPayment(paymentRequirements, {
+      reqId: payment.request.payload.reqId,
+    });
+    await flow.settlePayment(retry, paymentRequirements, facilitatorUrl);
+  }
+}
+```
+
+It takes the payer's `client.payment`, the asset, and the refusal as a `PaymentRefusal`: the facilitator's `errorReason` and its `extra`, which holds core's `details`. It resolves to `true` once the cause is fixed and `false` when signing again would not help, which includes a checkpoint cutoff more than 10 seconds away.
+
+Sign the second payment with the refused payment's `reqId`. Core issues at most one guarantee per request ID, so the seller can redeem only one of the two. `RecoveringPayer` names the three `client.payment` methods the function calls, for callers that pass their own.
+
 ## Next steps
 
 <Columns cols={2}>

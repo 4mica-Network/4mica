@@ -13,6 +13,8 @@
  *   E2E_KEY_FILE      a funded wallet's key  (anvil's test account below)
  *   E2E_WALLET_INDEX  which anvil account    (7)
  *   E2E_STRICT=1      fail, do not skip, when no core answers
+ *   E2E_SKIP_WITHDRAW_TO=1  skip `withdraw --to`, for a Treasury deployed
+ *                           before requestWithdrawalTo
  *
  * Only ever point it at a chain where the funds are not real: the default
  * key is anvil's, which everyone knows.
@@ -29,12 +31,15 @@ const CORE = process.env.E2E_CORE_URL ?? "http://127.0.0.1:3000";
 const ASSET = process.env.E2E_ASSET ?? "ETH";
 const AMOUNT = process.env.E2E_AMOUNT ?? "0.01";
 const STRICT = process.env.E2E_STRICT === "1";
+const SKIP_WITHDRAW_TO = process.env.E2E_SKIP_WITHDRAW_TO === "1";
 // anvil's mnemonic: public, and funded only on a local chain.
 const ANVIL = "test test test test test test test test test test test junk";
 
 let home: string;
 let keyFile: string;
 let address: string;
+/** Another anvil account: where `withdraw --to` is told to pay. */
+let payee: string;
 /** Why the suite cannot run here, when it cannot. */
 let unavailable: string | undefined;
 
@@ -68,6 +73,7 @@ async function collateral(): Promise<{ total: bigint; available: bigint }> {
 
 beforeAll(async () => {
   home = await mkdtemp(join(tmpdir(), "4mica-e2e-"));
+  payee = mnemonicToAccount(ANVIL, { addressIndex: 8 }).address;
   if (process.env.E2E_KEY_FILE) {
     keyFile = process.env.E2E_KEY_FILE;
   } else {
@@ -195,5 +201,91 @@ describe("deposit, then withdraw, against a real core and chain", () => {
     const left = await cli<{ asset: { symbol: string } }[]>("withdrawals");
     expect(left.filter((w) => w.asset.symbol === ASSET)).toEqual([]);
     expect((await collateral()).total).toBe(before.total);
+  });
+
+  it("requests a withdrawal paid to another address, and shows where it pays", async (test) => {
+    if (unavailable || SKIP_WITHDRAW_TO) return test.skip();
+    interface Pending {
+      asset: { symbol: string };
+      recipient: string;
+    }
+    const mine = (list: Pending[]) =>
+      list.filter((w) => w.asset.symbol === ASSET);
+    const before = await collateral();
+    if (mine(await cli<Pending[]>("withdrawals")).length > 0) {
+      await cli("withdrawals", "cancel", "--asset", ASSET, "--yes");
+    }
+
+    const preview = await cli<{
+      dryRun: boolean;
+      ready: boolean;
+      details: Record<string, string>;
+    }>(
+      "withdrawals",
+      "request",
+      AMOUNT,
+      "--asset",
+      ASSET,
+      "--to",
+      payee,
+      "--dry-run",
+    );
+    expect(preview).toMatchObject({ dryRun: true, ready: true });
+    expect(JSON.stringify(preview.details).toLowerCase()).toContain(
+      payee.toLowerCase(),
+    );
+    expect(mine(await cli<Pending[]>("withdrawals"))).toEqual([]);
+
+    const requested = await cli<{ txHash: string; recipient: string }>(
+      "withdraw",
+      AMOUNT,
+      "--asset",
+      ASSET,
+      "--to",
+      payee,
+      "--yes",
+    );
+    expect(requested.txHash).toMatch(/^0x[0-9a-f]{64}$/);
+    expect(requested.recipient.toLowerCase()).toBe(payee.toLowerCase());
+
+    // Read back from the Treasury, not from what the command was told.
+    const [listed, ...others] = mine(await cli<Pending[]>("withdrawals"));
+    expect(others).toEqual([]);
+    expect(listed?.recipient.toLowerCase()).toBe(payee.toLowerCase());
+
+    await cli("withdrawals", "cancel", "--asset", ASSET, "--yes");
+    expect(mine(await cli<Pending[]>("withdrawals"))).toEqual([]);
+
+    // A request that names nobody pays the wallet itself.
+    await cli("withdraw", AMOUNT, "--asset", ASSET, "--yes");
+    const [plain] = mine(await cli<Pending[]>("withdrawals"));
+    expect(plain?.recipient.toLowerCase()).toBe(address.toLowerCase());
+    await cli("withdrawals", "cancel", "--asset", ASSET, "--yes");
+    expect((await collateral()).total).toBe(before.total);
+  });
+
+  it("refuses the zero address as the one to pay", async (test) => {
+    if (unavailable) return test.skip();
+    const refused = await spawnCli(
+      [
+        "withdraw",
+        AMOUNT,
+        "--asset",
+        ASSET,
+        "--to",
+        "0x0000000000000000000000000000000000000000",
+        "--yes",
+        "--rpc-url",
+        CORE,
+        "--key-file",
+        keyFile,
+        "--json",
+      ],
+      { home, timeout: 60_000 },
+    );
+    expect(refused.code).not.toBe(0);
+    expect((parseJson(refused) as { error: { code: string } }).error.code).toBe(
+      "BAD_ADDRESS",
+    );
   });
 });

@@ -430,12 +430,14 @@ All deposit terminals return `Result<DepositReceipt, DepositError>`; `receipt.ro
 
 #### `client.withdraw`
 
-Entries: `request(asset, amount)`, `cancel(asset)`, `finalize(asset)`.
+Entries: `request(asset, amount)`, `request_to(asset, amount, recipient)`, `cancel(asset)`,
+`finalize(asset)`.
 
 - `request(…).send()` / `cancel(…).send()` / `finalize(…).send()`: Gasless where possible, falling back to the user's own transaction
 - `….gasless().send()`: The gasless route only, failing rather than falling back. Works for ETH too — the contract verifies the signature itself
 - `….self_funded().send()`: The user's own transaction only
-- `request(…).gasless().sign()` / `cancel(…).gasless().sign()`: Sign an authorization for someone else to submit. Finalize has no `sign()` — `finalizeWithdrawalFor` is permissionless because it pays the user
+- `request(…).gasless().sign()` / `cancel(…).gasless().sign()`: Sign an authorization for someone else to submit. Finalize has no `sign()` — `finalizeWithdrawalFor` is permissionless because the payout destination was fixed by the request
+- `request_to(asset, amount, recipient)`: A request whose payout goes to `recipient` instead of the signer, with the same routes and terminals as `request`. Its `sign()` returns a `WithdrawalRequestToAuthorization`, and the receipt carries `recipient`. A zero recipient is refused; use `request` to be paid at your own address
 - `request(…).gasless().authorization(auth)` / `cancel(…).gasless().authorization(auth)`: Attach an authorization signed elsewhere; the authorized builder offers `send()` and a non-consuming `verify()` preflight
 - `finalize(…).verify()`: Preflight a finalization without spending gas — the one step that can be refused purely by the clock
 - `is_gasless_available() -> bool`: Whether a facilitator is configured at all
@@ -613,6 +615,31 @@ if !receipt.route.is_gasless() {
     println!("no facilitator sponsored this one");
 }
 ```
+
+A user has one pending request per asset. On current Treasury deployments a second request
+fails with `WithdrawError::AlreadyRequested` until the first is finalized or cancelled; older
+deployments overwrite the pending request and restart its grace period.
+
+#### Request Withdrawal To Another Address
+
+```rust
+// Pay the 500 USDC to a different wallet when the request is finalized.
+let recipient: Address = "0x00000000000000000000000000000000000000b2".parse()?;
+let receipt = client
+    .withdraw
+    .request_to(Asset::Erc20(token_address), amount_usdc, recipient)
+    .send()
+    .await?;
+assert_eq!(receipt.recipient, Some(recipient));
+
+// Where the pending request will pay, read back from the Treasury.
+let pays = client.account.withdrawal_recipient(Asset::Erc20(token_address)).await?;
+```
+
+The recipient is fixed once the request lands: finalization pays it, whoever submits it. To
+change it, cancel and request again. On the gasless route the recipient is part of what you
+sign, so the facilitator cannot alter it. `request_to` needs a Treasury that has
+`requestWithdrawalTo`; an older deployment rejects it, and `withdrawal_recipient` reverts there.
 
 #### Cancel Withdrawal
 

@@ -9,8 +9,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { clearingHouseAbi } from "@/abi/clearinghouse";
 import { ContractGateway } from "@/contract";
 import {
-  ClaimExceedsFundedLiquidityError,
   ContractError,
+  CycleUnderfundedError,
   OutcomeUnknownError,
   RevertedOnChainError,
   TransactionOutcomeUnknownError,
@@ -265,8 +265,8 @@ describe("a clearing call that would revert", () => {
       message: "execution reverted",
       data: encodeErrorResult({
         abi: clearingHouseAbi,
-        errorName: "ClaimExceedsFundedLiquidity",
-        args: [2_500_000n, 1n],
+        errorName: "CycleUnderfunded",
+        args: [1n, 2_500_000n],
       }),
     },
   });
@@ -285,7 +285,7 @@ describe("a clearing call that would revert", () => {
         () => undefined,
         (e: unknown) => e,
       );
-    expect(error).toBeInstanceOf(ClaimExceedsFundedLiquidityError);
+    expect(error).toBeInstanceOf(CycleUnderfundedError);
     expect(rpc.broadcasts()).toEqual([]);
   });
 

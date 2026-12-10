@@ -9,9 +9,13 @@
 //! so the choice only changes who pays — [`WithdrawReceipt::route`] reports which one ran.
 //!
 //! Finalization is the exception: it offers no `sign()`, because it needs no signature at all —
-//! the payout goes to the user and the amount was fixed when they requested it. That matters here:
-//! the grace period is weeks long, so requiring a fresh signature would mean being around to
-//! produce one.
+//! the payout destination and the amount were fixed when the user requested it. That matters
+//! here: the grace period is weeks long, so requiring a fresh signature would mean being around
+//! to produce one.
+//!
+//! The payout goes to the user unless the request was made with [`WithdrawClient::request_to`],
+//! which names another recipient. The recipient is part of what the user signs, and it cannot be
+//! changed afterwards short of cancelling and requesting again.
 
 use std::marker::PhantomData;
 
@@ -30,7 +34,10 @@ use crate::{
         model::{Asset, Route, WithdrawReceipt},
         route, sig,
     },
-    contract::Core4Mica::{WithdrawalCancelAuthorization, WithdrawalRequestAuthorization},
+    contract::Core4Mica::{
+        WithdrawalCancelAuthorization, WithdrawalRequestAuthorization,
+        WithdrawalRequestToAuthorization,
+    },
     error::{SponsorshipError, WithdrawError},
 };
 
@@ -64,6 +71,26 @@ impl<S> WithdrawClient<S> {
             ctx: self.ctx.clone(),
             asset,
             amount,
+            route: route::Auto,
+        }
+    }
+
+    /// Starts a withdrawal request for `amount` of `asset` that pays `recipient` instead of the
+    /// signer. The recipient is fixed once the request lands: finalization, by anyone, pays it.
+    ///
+    /// A zero `recipient` is refused by the terminals. The contract would read it as "pay the
+    /// user", which is what [`request`](Self::request) is for.
+    pub fn request_to(
+        &self,
+        asset: Asset,
+        amount: U256,
+        recipient: Address,
+    ) -> RequestToBuilder<S, route::Auto> {
+        RequestToBuilder {
+            ctx: self.ctx.clone(),
+            asset,
+            amount,
+            recipient,
             route: route::Auto,
         }
     }
@@ -127,8 +154,10 @@ impl<S> RequestBuilder<S, route::Auto> {
     /// transaction would revert for the same reason after paying for the privilege.
     ///
     /// [`SponsorshipError::OutcomeUnknown`] is also returned rather than retried: the facilitator
-    /// may have submitted the request already, and requesting again would overwrite it and restart
-    /// the grace period. Read the pending request off the chain before deciding.
+    /// may have submitted the request already. A second request then reverts with
+    /// [`WithdrawError::AlreadyRequested`], or, on a deployment that predates that check,
+    /// overwrites the first and restarts the grace period. Read the pending request off the chain
+    /// before deciding.
     ///
     /// Read [`WithdrawReceipt::route`] to see which route ran.
     pub async fn send(self) -> Result<WithdrawReceipt, WithdrawError>
@@ -196,6 +225,7 @@ impl<S> RequestBuilder<S, route::Gasless> {
             WithdrawRequest::Request { authorization },
             user,
             asset,
+            None,
         )
         .await?)
     }
@@ -245,6 +275,7 @@ impl<S> RequestBuilder<S, route::Authorized<WithdrawalRequestAuthorization>> {
             },
             user,
             asset,
+            None,
         )
         .await?)
     }
@@ -272,6 +303,211 @@ impl<S> RequestBuilder<S, route::SelfFunded> {
             &self.ctx,
             await_receipt(sent).await?,
             self.asset,
+            None,
+        ))
+    }
+}
+
+/// A withdrawal request that names its payout recipient, being built. Same routes and terminals
+/// as [`RequestBuilder`]; the recipient is signed over on the gasless route and passed to
+/// `requestWithdrawalTo` on the self-funded one.
+#[must_use = "a builder does nothing until a terminal method (`send`, `sign`, `verify`) runs"]
+pub struct RequestToBuilder<S, R = route::Auto> {
+    ctx: ClientCtx<S>,
+    asset: Asset,
+    amount: U256,
+    recipient: Address,
+    route: R,
+}
+
+impl<S, R> RequestToBuilder<S, R> {
+    fn with_route<T>(self, route: T) -> RequestToBuilder<S, T> {
+        RequestToBuilder {
+            ctx: self.ctx,
+            asset: self.asset,
+            amount: self.amount,
+            recipient: self.recipient,
+            route,
+        }
+    }
+
+    fn named_recipient(&self) -> Result<Address, WithdrawError> {
+        named_recipient(self.recipient)
+    }
+}
+
+/// The contract reads a zero recipient as "pay the user". Asked for by name it is far more
+/// likely an unset variable than a choice, so it is refused before anything is signed.
+fn named_recipient(recipient: Address) -> Result<Address, WithdrawError> {
+    if recipient.is_zero() {
+        return Err(WithdrawError::InvalidParams(
+            "recipient is the zero address; use request() to be paid at your own address".into(),
+        ));
+    }
+    Ok(recipient)
+}
+
+impl<S> RequestToBuilder<S, route::Auto> {
+    /// Pins the gasless route: the facilitator submits and pays, with no self-funded fallback.
+    pub fn gasless(self) -> RequestToBuilder<S, route::Gasless> {
+        self.with_route(route::Gasless)
+    }
+
+    /// Pins the user's own transaction.
+    pub fn self_funded(self) -> RequestToBuilder<S, route::SelfFunded> {
+        self.with_route(route::SelfFunded)
+    }
+
+    /// Requests the withdrawal, gaslessly where possible. Falls back and refuses to fall back
+    /// exactly as [`RequestBuilder::send`] does.
+    pub async fn send(self) -> Result<WithdrawReceipt, WithdrawError>
+    where
+        S: Signer + TxSigner<Signature> + Send + Sync + Clone + 'static,
+    {
+        if !self.ctx.facilitator().is_configured() {
+            return self.with_route(route::SelfFunded).send().await;
+        }
+        let gasless = RequestToBuilder {
+            ctx: self.ctx.clone(),
+            asset: self.asset,
+            amount: self.amount,
+            recipient: self.recipient,
+            route: route::Gasless,
+        };
+        match gasless.send().await {
+            Err(err) if sponsorship_unavailable(&err) => {
+                self.with_route(route::SelfFunded).send().await
+            }
+            outcome => outcome,
+        }
+    }
+}
+
+impl<S> RequestToBuilder<S, route::Gasless> {
+    /// Signs the request without submitting it. Redeem by attaching it to a fresh builder:
+    /// `withdraw.request_to(asset, amount, recipient).gasless().authorization(auth).send()`.
+    pub async fn sign(self) -> Result<WithdrawalRequestToAuthorization, WithdrawError>
+    where
+        S: Signer + Send + Sync,
+    {
+        let recipient = self.named_recipient()?;
+        Ok(sig::request_withdrawal_to_authorization(
+            &self.ctx,
+            self.asset.address(),
+            self.amount,
+            recipient,
+        )
+        .await?)
+    }
+
+    /// Attaches a request authorization signed elsewhere.
+    pub fn authorization(
+        self,
+        authorization: WithdrawalRequestToAuthorization,
+    ) -> RequestToBuilder<S, route::Authorized<WithdrawalRequestToAuthorization>> {
+        self.with_route(route::Authorized {
+            auth: authorization,
+        })
+    }
+
+    /// Requests the withdrawal gaslessly. The user needs no native balance and makes no
+    /// transaction.
+    pub async fn send(self) -> Result<WithdrawReceipt, WithdrawError>
+    where
+        S: Signer + Send + Sync,
+    {
+        let recipient = self.named_recipient()?;
+        let authorization = sig::request_withdrawal_to_authorization(
+            &self.ctx,
+            self.asset.address(),
+            self.amount,
+            recipient,
+        )
+        .await?;
+        let (user, asset) = (authorization.user, authorization.asset);
+        Ok(submit(
+            &self.ctx,
+            WithdrawRequest::RequestTo { authorization },
+            user,
+            asset,
+            Some(recipient),
+        )
+        .await?)
+    }
+}
+
+impl<S> RequestToBuilder<S, route::Authorized<WithdrawalRequestToAuthorization>> {
+    /// The authorization names its asset, amount and recipient, so a builder that disagrees with
+    /// it would submit terms the caller never stated.
+    fn checked(&self) -> Result<Address, WithdrawError> {
+        let recipient = self.named_recipient()?;
+        let auth = &self.route.auth;
+        if auth.asset != self.asset.address()
+            || auth.amount != self.amount
+            || auth.recipient != recipient
+        {
+            return Err(WithdrawError::InvalidParams(format!(
+                "authorization signs {} of {} to {}, but the builder asks {} of {} to {}",
+                auth.amount,
+                auth.asset,
+                auth.recipient,
+                self.amount,
+                self.asset.address(),
+                recipient,
+            )));
+        }
+        Ok(recipient)
+    }
+
+    /// Preflight: runs every check a real submission would run, without spending anyone's gas.
+    pub async fn verify(&self) -> Result<(), WithdrawError> {
+        self.checked()?;
+        Ok(verify(
+            &self.ctx,
+            WithdrawRequest::RequestTo {
+                authorization: self.route.auth.clone(),
+            },
+        )
+        .await?)
+    }
+
+    /// Requests the withdrawal with the attached authorization. The submitter needs no signer of
+    /// their own.
+    pub async fn send(self) -> Result<WithdrawReceipt, WithdrawError> {
+        let recipient = self.checked()?;
+        let (user, asset) = (self.route.auth.user, self.route.auth.asset);
+        Ok(submit(
+            &self.ctx,
+            WithdrawRequest::RequestTo {
+                authorization: self.route.auth,
+            },
+            user,
+            asset,
+            Some(recipient),
+        )
+        .await?)
+    }
+}
+
+impl<S> RequestToBuilder<S, route::SelfFunded> {
+    /// Requests the withdrawal with the user's own transaction.
+    pub async fn send(self) -> Result<WithdrawReceipt, WithdrawError>
+    where
+        S: Signer + TxSigner<Signature> + Send + Sync + Clone + 'static,
+    {
+        let recipient = self.named_recipient()?;
+        let contract = self.ctx.get_write_contract().await?;
+        // One function for both: the Treasury takes the zero address for ETH here.
+        let sent = contract
+            .requestWithdrawalTo(self.asset.address(), self.amount, recipient)
+            .send()
+            .await;
+
+        Ok(self_funded_receipt(
+            &self.ctx,
+            await_receipt(sent).await?,
+            self.asset,
+            Some(recipient),
         ))
     }
 }
@@ -360,6 +596,7 @@ impl<S> CancelBuilder<S, route::Gasless> {
             WithdrawRequest::Cancel { authorization },
             user,
             asset,
+            None,
         )
         .await?)
     }
@@ -404,6 +641,7 @@ impl<S> CancelBuilder<S, route::Authorized<WithdrawalCancelAuthorization>> {
             },
             user,
             asset,
+            None,
         )
         .await?)
     }
@@ -425,6 +663,7 @@ impl<S> CancelBuilder<S, route::SelfFunded> {
             &self.ctx,
             await_receipt(sent).await?,
             self.asset,
+            None,
         ))
     }
 }
@@ -510,6 +749,7 @@ impl<S> FinalizeBuilder<S, route::Gasless> {
             WithdrawRequest::Finalize { user, asset },
             user,
             asset,
+            None,
         )
         .await?)
     }
@@ -531,6 +771,7 @@ impl<S> FinalizeBuilder<S, route::SelfFunded> {
             &self.ctx,
             await_receipt(sent).await?,
             self.asset,
+            None,
         ))
     }
 }
@@ -539,26 +780,29 @@ fn self_funded_receipt<S: Signer>(
     ctx: &ClientCtx<S>,
     receipt: TransactionReceipt,
     asset: Asset,
+    recipient: Option<Address>,
 ) -> WithdrawReceipt {
     WithdrawReceipt {
         tx_hash: receipt.transaction_hash,
         route: Route::SelfFunded,
         account: ctx.signer_address(),
         asset: asset.address(),
+        recipient,
         network: None,
     }
 }
 
-/// `user` and `asset` are what the receipt falls back to when the facilitator does not echo them;
-/// they must describe the same action the request does.
+/// `user`, `asset` and `recipient` are what the receipt falls back to when the facilitator does
+/// not echo them; they must describe the same action the request does.
 async fn submit<S>(
     ctx: &ClientCtx<S>,
     request: WithdrawRequest,
     user: Address,
     asset: Address,
+    recipient: Option<Address>,
 ) -> Result<WithdrawReceipt, SponsorshipError> {
     let response: WithdrawResponse = ctx.facilitator().post("withdraw", &request).await?;
-    response.into_receipt(user, asset)
+    response.into_receipt(user, asset, recipient)
 }
 
 async fn verify<S>(ctx: &ClientCtx<S>, request: WithdrawRequest) -> Result<(), SponsorshipError> {
@@ -577,8 +821,9 @@ async fn verify<S>(ctx: &ClientCtx<S>, request: WithdrawRequest) -> Result<(), S
 ///
 /// Only the first is worth paying for a retry. A rejection that names the request itself would
 /// revert the user's own transaction too, after they had already paid for it; an unknown outcome
-/// might mean the facilitator already submitted, and a second `requestWithdrawal` would overwrite
-/// the first and restart the grace period without anyone noticing.
+/// might mean the facilitator already submitted, and a second `requestWithdrawal` would revert —
+/// or, on a deployment that predates `WithdrawalAlreadyRequested`, overwrite the first and
+/// restart the grace period without anyone noticing.
 fn sponsorship_unavailable(err: &WithdrawError) -> bool {
     match err {
         WithdrawError::Sponsorship(SponsorshipError::Rejected { code, .. }) => {
@@ -615,10 +860,14 @@ enum WithdrawRequest {
     Request {
         authorization: WithdrawalRequestAuthorization,
     },
+    RequestTo {
+        authorization: WithdrawalRequestToAuthorization,
+    },
     Cancel {
         authorization: WithdrawalCancelAuthorization,
     },
-    /// No authorization: `finalizeWithdrawalFor` is permissionless because it pays `user`.
+    /// No authorization: `finalizeWithdrawalFor` is permissionless because the payout destination
+    /// was fixed by the request.
     Finalize { user: Address, asset: Address },
 }
 
@@ -630,6 +879,7 @@ struct WithdrawResponse {
     network: Option<String>,
     user: Option<String>,
     asset: Option<String>,
+    recipient: Option<String>,
     error_reason: Option<String>,
     error_message: Option<String>,
     #[serde(flatten)]
@@ -637,13 +887,15 @@ struct WithdrawResponse {
 }
 
 impl WithdrawResponse {
-    /// `user` and `asset` fall back to what was asked for: they are echoed for reconciliation, and
-    /// a facilitator that omits them has not changed what the contract did. One that echoes
-    /// something else has, and the receipt is refused rather than made to describe it.
+    /// `user`, `asset` and `recipient` fall back to what was asked for: they are echoed for
+    /// reconciliation, and a facilitator that omits them has not changed what the contract did.
+    /// One that echoes something else has, and the receipt is refused rather than made to
+    /// describe it.
     fn into_receipt(
         self,
         user: Address,
         asset: Address,
+        recipient: Option<Address>,
     ) -> Result<WithdrawReceipt, SponsorshipError> {
         if !self.success {
             return Err(self
@@ -676,6 +928,16 @@ impl WithdrawResponse {
                 asset,
                 SponsorshipError::OutcomeUnknown,
             )?,
+            recipient: recipient
+                .map(|expected| {
+                    confirm_echoed(
+                        "recipient",
+                        self.recipient.as_deref(),
+                        expected,
+                        SponsorshipError::OutcomeUnknown,
+                    )
+                })
+                .transpose()?,
             network: self.network,
         })
     }

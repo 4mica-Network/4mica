@@ -15,6 +15,7 @@ from stubs import (
     TOKEN_ADDRESS,
 )
 from web3.exceptions import (
+    BadFunctionCallOutput,
     ContractCustomError,
     ContractLogicError,
     RequestTimedOut,
@@ -333,8 +334,9 @@ def test_a_contract_without_signature_lookup_falls_back_to_indexing_functions():
 
 def _abi_errors() -> dict[str, list[dict]]:
     found: dict[str, list[dict]] = {}
-    for abi in ("treasury.json", "clearing_house.json"):
-        for entry in load_abi(abi):
+    abis = [load_abi("treasury.json"), load_abi("clearing_house.json")]
+    for abi in [*abis, contract_module._LEGACY_ERRORS]:
+        for entry in abi:
             if entry.get("type") == "error":
                 found.setdefault(entry["name"], entry["inputs"])
     return found
@@ -384,6 +386,7 @@ USER_FACING_CORE_ERRORS = {
     "UnsupportedAsset",
     "UserShareUnderflow",
     "ValueMismatch",
+    "WithdrawalAlreadyRequested",
     "ZeroCollateralCredit",
 }
 
@@ -409,6 +412,26 @@ def test_each_user_facing_revert_is_typed_after_the_contract_error_with_its_args
     assert decoded.error_args == {i["name"]: SAMPLE[i["type"]][1] for i in inputs}
     shown = ", ".join(f"{i['name']}={SAMPLE[i['type']][1]}" for i in inputs)
     assert str(decoded) == f"{name}({shown})"
+
+
+def test_the_legacy_errors_are_only_those_the_vendored_abis_dropped():
+    vendored = {
+        entry["name"]
+        for abi in ("treasury.json", "clearing_house.json")
+        for entry in load_abi(abi)
+        if entry.get("type") == "error"
+    }
+    legacy = {entry["name"] for entry in contract_module._LEGACY_ERRORS}
+    assert legacy == {"ClaimExceedsFundedLiquidity", "UserShareUnderflow"}
+    assert legacy & vendored == set()
+
+
+def test_a_second_withdrawal_request_is_typed():
+    decoded = make_gateway()._decode_contract_error(
+        custom_error("WithdrawalAlreadyRequested", [], [])
+    )
+    assert type(decoded) is errors_module.WithdrawalAlreadyRequestedError
+    assert str(decoded) == "WithdrawalAlreadyRequested()"
 
 
 def test_a_revert_keeps_its_decoded_arguments():
@@ -1372,6 +1395,18 @@ async def test_a_deposit_with_a_malformed_token_sends_nothing():
         ),
         ("request_withdrawal", (7, None), "requestWithdrawal(uint256)", (7,)),
         (
+            "request_withdrawal_to",
+            (7, USER.lower(), TOKEN_ADDRESS.lower()),
+            "requestWithdrawalTo(address,uint256,address)",
+            (TOKEN_ADDRESS, 7, USER),
+        ),
+        (
+            "request_withdrawal_to",
+            (7, USER, None),
+            "requestWithdrawalTo(address,uint256,address)",
+            ("0x0000000000000000000000000000000000000000", 7, USER),
+        ),
+        (
             "cancel_withdrawal",
             (TOKEN_ADDRESS.lower(),),
             "cancelWithdrawal(address)",
@@ -1413,6 +1448,14 @@ async def test_a_withdrawal_request_with_a_negative_amount_sends_nothing():
     sender = capture_sends(gateway)
     with pytest.raises(ValidationError):
         await gateway.request_withdrawal(-1, TOKEN_ADDRESS)
+    sender.assert_not_called()
+
+
+async def test_a_withdrawal_to_a_malformed_recipient_sends_nothing():
+    gateway = make_gateway()
+    sender = capture_sends(gateway)
+    with pytest.raises(ValidationError):
+        await gateway.request_withdrawal_to(7, "0xabc", TOKEN_ADDRESS)
     sender.assert_not_called()
 
 
@@ -1582,6 +1625,44 @@ async def test_a_withdrawal_request_is_read_with_its_own_grace_period():
         "grace_period": 172_800,
     }
     assert gateway.contract.log == [("withdrawalRequests", (USER, TOKEN_ADDRESS), {})]
+
+
+async def test_a_named_withdrawal_recipient_is_read_in_checksum_form():
+    gateway = view_gateway("withdrawalRecipient", SPENDER.lower())
+    recipient = await gateway.withdrawal_recipient(USER.lower(), TOKEN_ADDRESS.lower())
+    assert recipient == SPENDER
+    assert gateway.contract.log == [("withdrawalRecipient", (USER, TOKEN_ADDRESS), {})]
+
+
+async def test_a_request_that_names_no_recipient_pays_the_user():
+    gateway = view_gateway("withdrawalRecipient", USER.lower())
+    assert await gateway.withdrawal_recipient(USER, TOKEN_ADDRESS) == USER
+
+
+async def test_no_pending_request_reads_as_paying_the_user():
+    zero = "0x0000000000000000000000000000000000000000"
+    gateway = view_gateway("withdrawalRecipient", zero)
+    assert await gateway.withdrawal_recipient(USER.lower(), TOKEN_ADDRESS) == USER
+
+
+@pytest.mark.parametrize(
+    "missing",
+    [
+        ContractLogicError("execution reverted"),
+        ContractCustomError("0x12345678", data="0x12345678"),
+        BadFunctionCallOutput("no return data"),
+    ],
+    ids=["revert", "custom-error", "no-data"],
+)
+async def test_a_treasury_without_the_recipient_view_pays_the_user(missing):
+    gateway = view_gateway("withdrawalRecipient", missing)
+    assert await gateway.withdrawal_recipient(USER.lower(), TOKEN_ADDRESS) == USER
+
+
+async def test_an_unanswered_recipient_read_is_not_taken_for_the_user():
+    gateway = view_gateway("withdrawalRecipient", RuntimeError("timeout"))
+    with pytest.raises(ContractError, match="timeout"):
+        await gateway.withdrawal_recipient(USER, TOKEN_ADDRESS)
 
 
 async def test_a_failing_withdrawal_request_read_is_decoded():

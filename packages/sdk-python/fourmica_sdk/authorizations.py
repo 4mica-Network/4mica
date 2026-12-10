@@ -132,6 +132,43 @@ class WithdrawalRequestAuthorization:
 
 
 @dataclass
+class WithdrawalRequestToAuthorization:
+    """Like :class:`WithdrawalRequestAuthorization`, with the payout address
+    signed in."""
+
+    user: str
+    asset: str
+    amount: int
+    recipient: str
+    valid_after: int
+    valid_before: int
+    nonce: str
+    signature: str
+
+    def __post_init__(self) -> None:
+        self.user = normalize_address(self.user)
+        self.asset = normalize_address(self.asset)
+        self.amount = int(self.amount)
+        self.recipient = normalize_address(self.recipient)
+        self.valid_after = int(self.valid_after)
+        self.valid_before = int(self.valid_before)
+        self.nonce = normalize_bytes32_hex(self.nonce)
+        self.signature = _hex_bytes(self.signature)
+
+    def to_payload(self) -> dict[str, Any]:
+        return {
+            "user": self.user,
+            "asset": self.asset,
+            "amount": _hex_quantity(self.amount),
+            "recipient": self.recipient,
+            "validAfter": _hex_quantity(self.valid_after),
+            "validBefore": _hex_quantity(self.valid_before),
+            "nonce": self.nonce,
+            "signature": self.signature,
+        }
+
+
+@dataclass
 class WithdrawalCancelAuthorization:
     """No amount: it clears whatever request is outstanding."""
 
