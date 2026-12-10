@@ -2,6 +2,7 @@ use std::str::FromStr;
 
 use alloy::primitives::B256;
 use alloy::signers::local::PrivateKeySigner;
+use sdk_4mica::error::WithdrawError;
 use sdk_4mica::{Address, Asset, Client, ClientBuilder, Route, U256};
 
 const DEFAULT_CORE_URL: &str = "http://localhost:3000";
@@ -134,6 +135,30 @@ async fn a_withdrawal_request_names_its_recipient_on_chain() -> anyhow::Result<(
         client.account.withdrawal_recipient(asset).await?,
         Some(client.signer_address())
     );
+
+    // One request per asset can be pending: a second is refused and the first stands. A
+    // Treasury deployed before that rule lets the second replace the first.
+    match client
+        .withdraw
+        .request_to(asset, amount, recipient)
+        .send()
+        .await
+    {
+        Err(WithdrawError::AlreadyRequested) => assert_eq!(
+            client.account.withdrawal_recipient(asset).await?,
+            Some(client.signer_address()),
+            "the refused request must leave the pending one as it was"
+        ),
+        Ok(_) => {
+            eprintln!("this Treasury predates the one-pending-request rule: the second replaced");
+            assert_eq!(
+                client.account.withdrawal_recipient(asset).await?,
+                Some(recipient)
+            );
+        }
+        Err(other) => return Err(other.into()),
+    }
+
     client.withdraw.cancel(asset).send().await?;
     assert_eq!(client.account.withdrawal_recipient(asset).await?, None);
 

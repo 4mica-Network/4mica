@@ -9,7 +9,7 @@ from live_stack import (
     requires_withdrawal_recipient,
 )
 
-from fourmica_sdk import InvalidParamsError
+from fourmica_sdk import InvalidParamsError, WithdrawalAlreadyRequestedError
 from fourmica_sdk.client.model import Route
 
 pytestmark = [pytest.mark.integration, requires_live_stack]
@@ -26,15 +26,17 @@ async def _native_collateral(client) -> int:
 
 async def test_native_deposit_reaches_chain_and_api(payer):
     before = await _native_collateral(payer)
+    credited = await payer.account.asset_balance(None)
+    credited_before = credited.total if credited else 0
 
     receipt = await payer.deposit.of(None, NATIVE_DEPOSIT).send()
     assert receipt.tx_hash.startswith("0x")
     assert receipt.account == payer.signer_address
 
     assert await _native_collateral(payer) >= before + NATIVE_DEPOSIT
-    balance = await credited_balance(payer, None)
+    # What core held before says nothing about this deposit: wait for the sum.
+    balance = await credited_balance(payer, None, credited_before + NATIVE_DEPOSIT)
     assert balance is not None, "observer never credited the deposit"
-    assert balance.total >= NATIVE_DEPOSIT
     assert balance.locked >= 0
 
 
@@ -106,6 +108,27 @@ async def test_withdrawal_to_a_named_recipient_roundtrip(payer):
     assert pending is not None
     assert pending.amount == amount
     assert pending.recipient.lower() == recipient
+
+    await payer.withdraw.cancel(None).send()
+    assert await payer.account.withdrawal_request(None) is None
+
+
+async def test_a_second_request_is_refused_while_one_is_pending(payer):
+    await ensure_collateral(payer, None, NATIVE_DEPOSIT)
+    await clear_pending_withdrawal(payer, None)
+    first, second = NATIVE_DEPOSIT // 10, NATIVE_DEPOSIT // 20
+
+    await payer.withdraw.request(None, first).send()
+    try:
+        await payer.withdraw.request(None, second).send()
+    except WithdrawalAlreadyRequestedError:
+        standing = first
+    else:
+        # A Treasury deployed before the rule lets the second replace the first.
+        standing = second
+    pending = await payer.account.withdrawal_request(None)
+    assert pending is not None
+    assert pending.amount == standing
 
     await payer.withdraw.cancel(None).send()
     assert await payer.account.withdrawal_request(None) is None
