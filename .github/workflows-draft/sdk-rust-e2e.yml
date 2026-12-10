@@ -1,0 +1,82 @@
+name: Rust SDK e2e
+
+on:
+  pull_request:
+    paths:
+      - "packages/sdk-rust/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - ".github/workflows/sdk-rust-e2e.yml"
+  workflow_dispatch:
+    inputs:
+      core_ref:
+        description: 4mica-core branch, tag or commit to run against
+        default: develop
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  e2e:
+    name: Rust SDK against core
+    runs-on: ubuntu-latest
+    env:
+      CARGO_INCREMENTAL: "0"
+    steps:
+      - name: Free runner disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc \
+            /opt/hostedtoolcache/CodeQL /usr/local/.ghcup
+          sudo docker image prune --all --force > /dev/null
+          df -h /
+
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Checkout 4mica-core
+        uses: actions/checkout@v4
+        with:
+          repository: 4mica-Network/4mica-core
+          ref: ${{ inputs.core_ref || 'develop' }}
+          token: ${{ secrets.CORE_REPO_TOKEN }}
+          path: 4mica-core
+          submodules: recursive
+          persist-credentials: false
+
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache cargo
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+            4mica-core/target
+          key: ${{ runner.os }}-cargo-sdk-e2e-${{ hashFiles('Cargo.lock', '4mica-core/Cargo.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-cargo-sdk-e2e-
+
+      - name: foundry-toolchain
+        uses: foundry-rs/foundry-toolchain@v1
+
+      - name: Start the core stack
+        working-directory: 4mica-core
+        run: make sim-up
+
+      - name: Run Rust SDK e2e tests
+        env:
+          SDK_LOCAL_E2E: "1"
+        run: cargo test -p sdk-4mica --test live_core
+
+      - name: Show service logs
+        if: failure()
+        working-directory: 4mica-core
+        run: |
+          tail -n 200 .dev/core.log || true
+          tail -n 50 .dev/anvil.log || true

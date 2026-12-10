@@ -1,0 +1,93 @@
+# core-service .env for the Ethereum Sepolia host (/home/deploy/4mica-core/.env)
+# <…> = fill in; see "How to get" at each one. Everything else is final.
+
+# --- Server ---
+SERVER_ENVIRONMENT=production
+SERVER_HOST=127.0.0.1
+SERVER_PORT=3000
+LOG_LEVEL=info
+
+# --- Database ---
+# How to get: the user/password/db you created on the host:
+#   sudo -u postgres psql -c "CREATE USER core WITH PASSWORD '<pw>';" -c "CREATE DATABASE core_eth_sepolia OWNER core;"
+DATABASE_URL=postgres://core:<DB_PASSWORD>@127.0.0.1:5432/core_eth_sepolia
+DATABASE_CONFLICT_RETRIES=5
+
+# --- Secrets ---
+# How to get: same key as the Base Sepolia host (operator 0x949B805A40dF38f302102bb3111c8eC5BE12dd7E):
+#   ssh deploy@BASE_SEPOLIA_HOST 'grep ^ETHEREUM_PRIVATE_KEY= /home/deploy/4mica-core/.env'
+#   check: cast wallet address --private-key <key>  ->  0x949B805A40dF38f302102bb3111c8eC5BE12dd7E
+ETHEREUM_PRIVATE_KEY=<OPERATOR_KEY>
+# How to get: same key as the Base Sepolia host (signer 0x872c78d80a7547B226511488929cCE0dE2549fe6):
+#   ssh deploy@BASE_SEPOLIA_HOST 'grep ^GUARANTEE_SIGNING_KEY= /home/deploy/4mica-core/.env'
+#   check: cast wallet address --private-key <key>  ->  0x872c78d80a7547B226511488929cCE0dE2549fe6
+GUARANTEE_SIGNING_KEY=<GUARANTEE_SIGNING_KEY>
+# How to get: openssl rand -hex 32   (new one; don't reuse Base Sepolia's)
+AUTH_JWT_SECRET=<RANDOM_64_HEX>
+
+# --- Chain ---
+ETHEREUM_CHAIN_ID=11155111
+# How to get: Alchemy dashboard -> app on "Ethereum Sepolia" -> API key (use a fresh key; the old one was pasted in chat).
+# Not the "eth-sepoliabeacon" URL: that is the beacon chain, not an execution RPC.
+ETHEREUM_HTTP_RPC_URL=https://eth-sepolia.g.alchemy.com/v2/<ALCHEMY_KEY>
+ETHEREUM_WS_RPC_URL=wss://eth-sepolia.g.alchemy.com/v2/<ALCHEMY_KEY>
+# Advertised to SDK clients in /core/public-params: a public RPC, never the Alchemy key.
+PUBLIC_ETHEREUM_HTTP_RPC_URL=https://ethereum-sepolia-rpc.publicnode.com
+
+# --- Contracts (deployed 2026-12-01) ---
+ETHEREUM_CONTRACT_ADDRESS=0x7fb51d528502cb9d7b13562ff078db8dc3f2be45
+ETHEREUM_CLEARING_HOUSE_ADDRESS=0x3c58871457dd682c106ed2e0bd52884d67a6f8f4
+ETHEREUM_GUARANTEE_REGISTRY_ADDRESS=0x9e5b091ed4456322055bac12004e3006e985a52d
+
+# --- Confirmation ---
+CONFIRMATION_MODE=finalized
+NUMBER_OF_BLOCKS_TO_CONFIRM=20
+
+# --- Scanning ---
+ETHEREUM_EVENT_SCANNER_CRON=*/5 * * * * *
+CRON_JOB_SETTINGS=0 */1 * * * *
+PAYMENT_SCAN_LOOKBACK_BLOCKS=5
+PAYMENT_LEGACY_SCAN_ENABLED=false
+INITIAL_EVENT_SCAN_LOOKBACK_BLOCKS=25
+# If the RPC plan caps eth_getLogs ranges lower, use Base Sepolia's value for the same provider.
+ETHEREUM_MAX_LOG_BLOCK_RANGE=10000
+ETHEREUM_EVENT_HANDLER_MAX_RETRIES=5
+ETHEREUM_EVENT_HANDLER_RETRY_BASE_DELAY_MS=200
+
+# --- Settlement (defaults; must satisfy cycle_to_finality + seizure_margin < on-chain
+# withdrawalGracePeriod, which is 22 days on this Treasury) ---
+# If Base Sepolia runs shorter testnet cycles, copy its SETTLEMENT_* values instead.
+SETTLEMENT_CYCLE_SECS=86400
+SETTLEMENT_RESOLUTION_CUTOFF_SECS=21600
+SETTLEMENT_CLEARING_COMMIT_DELAY_SECS=900
+SETTLEMENT_PAYMENT_SUBMISSION_WINDOW_SECS=7200
+SETTLEMENT_PAYMENT_FINALITY_WINDOW_SECS=14400
+SETTLEMENT_SEIZURE_MARGIN_SECS=21600
+SETTLEMENT_SHORTFALL_GRACE_SECS=21600
+SETTLEMENT_RETRY_DELAY_SECS=1800
+SETTLEMENT_HANGING_RETRY_WINDOWS=3
+SETTLEMENT_DEFAULT_BATCH_SIZE=50
+SETTLEMENT_MAX_SIGNATURES_PER_BATCH=200
+
+# --- Guarantees ---
+# How to get (only if Base Sepolia uses validators): copy GUARANTEE_VALIDATORS from its .env.
+GUARANTEE_VALIDATORS=[]
+VALIDATION_POLL_CRON=0 */1 * * * *
+GUARANTEE_BACKING_SOURCES=deposit,netting
+GUARANTEE_MAX_UNCHECKPOINTED=64
+
+# --- Auth / SIWE ---
+# Public API host from packages/sdk/networks.json ("ethereum-sepolia"). Follow the same
+# pattern as Base Sepolia's AUTH_SIWE_DOMAIN (if it is base.sepolia.api.4mica.io, this is right).
+AUTH_SIWE_DOMAIN=ethereum.sepolia.api.4mica.io
+AUTH_SIWE_URI=https://ethereum.sepolia.api.4mica.io
+AUTH_SIWE_STATEMENT=Sign in to 4mica.
+AUTH_JWT_ISSUER=4mica-core
+AUTH_JWT_AUDIENCE=4mica
+AUTH_NONCE_TTL_SECS=300
+AUTH_ACCESS_TTL_SECS=900
+AUTH_REFRESH_TTL_SECS=2592000
+
+# --- Monitoring ---
+METRICS_UPKEEP_CRON=*/5 * * * * *
+HEALTH_CHECK_CRON=*/30 * * * * *
