@@ -1,6 +1,6 @@
 {
   "name": "@4mica/sdk",
-  "version": "2.2.0",
+  "version": "2.3.0",
   "description": "Universal, runtime-neutral TypeScript SDK for the 4Mica payment network",
   "license": "MIT",
   "type": "module",
