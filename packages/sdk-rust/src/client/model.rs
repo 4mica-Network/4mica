@@ -162,6 +162,10 @@ pub struct WithdrawReceipt {
     pub account: Address,
     /// `Address::ZERO` for ETH.
     pub asset: Address,
+    /// Where the payout goes when the request named a recipient other than the account. Set
+    /// only by [`WithdrawClient::request_to`](crate::client::withdraw::WithdrawClient::request_to);
+    /// a cancellation or finalization reports `None` whatever the pending request names.
+    pub recipient: Option<Address>,
     pub network: Option<String>,
 }
 

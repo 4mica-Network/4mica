@@ -17,6 +17,7 @@ from .authorizations import (
     ReceiveAuthorization,
     WithdrawalCancelAuthorization,
     WithdrawalRequestAuthorization,
+    WithdrawalRequestToAuthorization,
 )
 from .client import Client
 from .client.model import (
@@ -76,6 +77,7 @@ from .errors import (
     UnknownRevertError,
     UnreadableReceiptSignatureError,
     UntrustedCheckpointBatchError,
+    WithdrawalAlreadyRequestedError,
     X402Error,
 )
 from .facade import (
@@ -292,9 +294,11 @@ __all__ = [
     "ValidationRequirement",
     "WithdrawReceipt",
     "WithdrawResult",
+    "WithdrawalAlreadyRequestedError",
     "WithdrawalCancelAuthorization",
     "WithdrawalRequest",
     "WithdrawalRequestAuthorization",
+    "WithdrawalRequestToAuthorization",
     "X402Error",
     "X402Flow",
     "X402PaymentRequired",

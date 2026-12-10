@@ -69,15 +69,19 @@ export { TokensClient } from "@/client/tokens";
 export {
   AuthorizedCancel,
   AuthorizedRequest,
+  AuthorizedRequestTo,
   CancelBuilder,
   FinalizeBuilder,
   GaslessCancel,
   GaslessFinalize,
   GaslessRequest,
+  GaslessRequestTo,
   RequestBuilder,
+  RequestToBuilder,
   SelfFundedCancel,
   SelfFundedFinalize,
   SelfFundedRequest,
+  SelfFundedRequestTo,
   WithdrawClient,
 } from "@/client/withdraw";
 

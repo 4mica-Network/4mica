@@ -192,6 +192,7 @@ async fn withdraw_handler(
                 tx_hash = response.transaction.as_deref().unwrap_or_default(),
                 user = response.user.as_deref().unwrap_or_default(),
                 asset = response.asset.as_deref().unwrap_or_default(),
+                recipient = response.recipient.as_deref().unwrap_or_default(),
                 network = response.network.as_deref().unwrap_or_default(),
                 "gasless withdrawal submitted"
             );

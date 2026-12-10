@@ -117,6 +117,8 @@ When the seller refuses a payment for something the payer can fix, `fetch` fixes
 
 After a deposit is mined, the CLI waits up to `--timeout` seconds for core to count it. If that runs out, the deposit is reported as `pending` and the command exits 0. Do not send it again.
 
+`4mica withdraw 5 --asset USDC --to 0x…` pays the withdrawal to another address when it is finalized. The address is fixed once the request lands, and `4mica withdrawals` shows it. It needs a network whose `Treasury` has `requestWithdrawalTo`.
+
 A withdrawal can ask for up to the whole deposit, and `4mica withdraw all --asset USDC` asks for all of it. When the amount includes locked collateral, the preview says so: the locked part pays for unsettled payments first, and until the withdrawal is finalized or cancelled the wallet cannot pay with what it requested.
 
 ## A paying proxy
@@ -177,5 +179,5 @@ The environment variables are `FOURMICA_NETWORK`, `FOURMICA_RPC_URL`, `FOURMICA_
 
 - Wallet keys are plain files readable by your user only. They are not encrypted, and a wallet key cannot be kept in the system keychain or on a hardware wallet yet.
 - The account token is stored separately from wallet keys: in the system keychain on macOS and on Linux with `secret-tool`, and elsewhere in a file readable by your user only.
-- One pending withdrawal per asset.
+- One pending withdrawal per asset. Cancel or finalize it before requesting another.
 - The CLI sends no telemetry and checks for no updates.

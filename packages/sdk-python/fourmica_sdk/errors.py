@@ -262,6 +262,11 @@ class NoWithdrawalRequestedError(ContractError):
     pass
 
 
+class WithdrawalAlreadyRequestedError(ContractError):
+    """One request per asset: finalize or cancel the pending one first. A
+    Treasury that predates this error replaces the pending request instead."""
+
+
 class GracePeriodNotElapsedError(ContractError):
     pass
 
@@ -642,6 +647,7 @@ __all__: list[str] = [
     "UntrustedCheckpointBatchError",
     "UserShareUnderflowError",
     "ValueMismatchError",
+    "WithdrawalAlreadyRequestedError",
     "X402Error",
     "ZeroCollateralCreditError",
 ]

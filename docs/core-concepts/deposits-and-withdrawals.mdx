@@ -32,6 +32,7 @@ if (pending?.ready) await client.finalizeWithdrawal("USDC");
   After `timeoutMs` (default 60 seconds) it returns `status: "pending"` and does not throw: the money has moved, and `deposit.spendable()` waits again.
 - **`balance`** reports `total`, `locked`, and `available` as decimal strings.
 - **`withdraw`** only requests. An early `finalizeWithdrawal` throws `GracePeriodNotElapsedError` with the ready time.
+  `client.withdraw("2 USDC", { to: "0x…" })` pays another address when the request is finalized; `withdrawals()` reports it as `recipient`.
 
 For exact control over routes, approvals, and base-unit amounts, use `await client.lowLevel()` and the intent builders in [client operations](/sdks/typescript/client-operations). The same steps are in the [CLI](/sdks/cli) as `4mica deposit`, `4mica withdraw`, and `4mica withdrawals`.
 
@@ -167,7 +168,9 @@ sequenceDiagram
 4. **Finalize.** `client.finalizeWithdrawal("USDC")` pays out once the grace period has passed.
 5. **Or cancel.** `client.cancelWithdrawal("USDC")` keeps the collateral in place.
 
-There is one pending withdrawal per asset. A new request for the same asset replaces the earlier one and restarts the grace period.
+There is one pending withdrawal per asset. On a current `Treasury`, a new request for the same asset is refused (`WithdrawalAlreadyRequestedError`) until the earlier one is finalized or cancelled. An older deployment replaces the earlier request and restarts the grace period.
+
+A request can name another address to pay (`{ to }`). That address is fixed until the request is finalized or cancelled, and finalization pays it whoever submits it. This needs a `Treasury` that has `requestWithdrawalTo`.
 
 Webhook deliveries are not sent yet, so poll `client.withdrawals()`. See [webhooks](/webhooks/overview).
 

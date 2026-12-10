@@ -49,6 +49,14 @@ export interface DepositOptions extends NetworkOption {
   timeoutMs?: number;
 }
 
+export interface WithdrawOptions extends NetworkOption {
+  /**
+   * Who is paid at finalization instead of the wallet. Fixed with the
+   * request: to change it, cancel and request again.
+   */
+  to?: string;
+}
+
 export interface DepositResult {
   /** `"pending"`: mined, but not yet counted by core when the wait ended. */
   status: "spendable" | "pending" | "mined";
@@ -78,6 +86,8 @@ export interface WithdrawResult {
   txHash: string;
   route: Route;
   asset: AssetRef;
+  /** Who is paid at finalization, for a request made with `to`. */
+  recipient?: string;
   network: string;
   explorerUrl?: string;
 }
@@ -89,6 +99,8 @@ export interface PendingWithdrawal {
   requestedAt: Date;
   readyAt: Date;
   ready: boolean;
+  /** Who finalization pays: the wallet itself unless the request named someone else. */
+  recipient: string;
   network: string;
 }
 

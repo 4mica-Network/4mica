@@ -71,6 +71,26 @@ where
             .map_err(AccountError::from)
     }
 
+    /// Where the signer's pending withdrawal request for `asset` pays out: the recipient it
+    /// named, or the signer. `None` when nothing is pending.
+    ///
+    /// A Treasury deployed before `requestWithdrawalTo` has no such view and the call reverts;
+    /// every request there pays the signer.
+    pub async fn withdrawal_recipient(
+        &self,
+        asset: Asset,
+    ) -> Result<Option<Address>, AccountError> {
+        let recipient = self
+            .ctx
+            .get_contract()
+            .await?
+            .withdrawalRecipient(self.ctx.signer_address(), asset.address())
+            .call()
+            .await
+            .map_err(AccountError::from)?;
+        Ok((!recipient.is_zero()).then_some(recipient))
+    }
+
     /// The signer's full position in a yield-bearing stablecoin: principal, yield and how it is
     /// split, plus the pool-level totals the split is derived from.
     pub async fn stablecoin_position(

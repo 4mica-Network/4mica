@@ -378,6 +378,12 @@ export class InsufficientAvailableError extends ContractError {}
 /** No withdrawal request is outstanding to cancel or finalize. */
 export class NoWithdrawalRequestedError extends ContractError {}
 
+/**
+ * A withdrawal of this asset is already pending. Cancel or finalize it before
+ * requesting another: the Treasury keeps one request per asset.
+ */
+export class WithdrawalAlreadyRequestedError extends ContractError {}
+
 /** The withdrawal grace period has not elapsed yet. */
 export class GracePeriodNotElapsedError extends ContractError {}
 

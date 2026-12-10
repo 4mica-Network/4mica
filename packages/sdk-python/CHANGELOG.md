@@ -1,5 +1,40 @@
 # Changelog
 
+## 2.2.0 - Unreleased
+
+Contract ABIs are vendored from `4mica-core` `ed150a6` (2026-12-09).
+
+### Added
+
+- **Withdrawals to another address.** `client.withdraw.request_to(asset,
+  amount, recipient)` opens a request whose payout goes to `recipient`
+  (`requestWithdrawalTo` on the Treasury). It has the routes `request` has:
+  `send()` goes gasless where it can, `gasless()` signs a
+  `WithdrawalRequestToAuthorization` (`sign()`, `authorization(auth)`,
+  `verify()`) and posts it to the facilitator as `{"action": "requestTo"}`,
+  and `self_funded()` sends the wallet's own transaction. The zero address
+  is refused: `request()` already pays the account itself. On the facade,
+  `await client.withdraw("2 USDC", to="0x...")`.
+- `WithdrawReceipt.recipient` and `WithdrawResult.recipient` name the payout
+  address of a request made this way. `WithdrawalRequest.recipient` and
+  `PendingWithdrawal.recipient` say where a pending request pays: the
+  account's own address unless the request named another. They are read
+  from the Treasury's `withdrawalRecipient`; a Treasury that predates it
+  always pays the account, and is reported that way.
+- `digest_for_request_withdrawal_to`, `REQUEST_WITHDRAWAL_TO_TYPE` and
+  `ContractGateway.request_withdrawal_to` / `withdrawal_recipient` for code
+  that signs or sends on its own.
+- `WithdrawalAlreadyRequestedError`: the Treasury now keeps one pending
+  request per asset and refuses a second until the first is finalized or
+  cancelled. A Treasury deployed before that rule still replaces the pending
+  request and restarts its grace period.
+
+### Changed
+
+- `ClaimExceedsFundedLiquidity` and `UserShareUnderflow` are gone from the
+  contracts and from the vendored ABIs. Deployments that predate the change
+  still raise them, so both still decode to their typed errors.
+
 ## 2.1.0 - 2026-12-04
 
 ### Migrating from 2.0

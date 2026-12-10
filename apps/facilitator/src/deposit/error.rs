@@ -246,6 +246,14 @@ fn describe_core4mica_error(decoded: &Core4MicaErrors) -> String {
         Core4MicaErrors::NoWithdrawalRequested(_) => {
             "NoWithdrawalRequested: there is no pending request for this user and asset".to_string()
         }
+        Core4MicaErrors::WithdrawalAlreadyRequested(_) => {
+            "WithdrawalAlreadyRequested: a request for this user and asset is already pending; \
+             cancel or finalize it first"
+                .to_string()
+        }
+        Core4MicaErrors::InvalidRecipient(_) => {
+            "InvalidRecipient: the Treasury refuses this payout recipient".to_string()
+        }
         Core4MicaErrors::GracePeriodNotElapsed(_) => {
             "GracePeriodNotElapsed: the withdrawal is not payable yet".to_string()
         }

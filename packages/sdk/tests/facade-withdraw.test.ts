@@ -14,9 +14,11 @@ import {
   fakeClient,
   fakeGateway,
   fakeSession,
+  SELLER,
   TX_HASH,
   USDC,
   USDT,
+  USER,
 } from "./helpers/facade";
 
 const nowSecs = () => BigInt(Math.floor(Date.now() / 1000));
@@ -74,6 +76,23 @@ describe("FourMica withdrawals", () => {
     });
   });
 
+  it("names the recipient when asked to pay someone else", async () => {
+    const fake = fakeClient();
+    const result = await requestWithdrawal(fakeSession(fake), "2 USDC", SELLER);
+    expect(fake.client.withdraw.requestTo).toHaveBeenCalledWith(
+      Asset.erc20(USDC),
+      2_000_000n,
+      SELLER,
+    );
+    expect(fake.client.withdraw.request).not.toHaveBeenCalled();
+    expect(result.recipient).toBe(SELLER);
+  });
+
+  it("reports no recipient for a withdrawal to the wallet itself", async () => {
+    const result = await requestWithdrawal(fakeSession(), "2 USDC");
+    expect("recipient" in result).toBe(false);
+  });
+
   it("withdraws native ETH by symbol", async () => {
     const fake = fakeClient();
     await requestWithdrawal(fakeSession(fake), "0.5 ETH");
@@ -107,11 +126,24 @@ describe("FourMica withdrawals", () => {
       ready: true,
     });
     expect(usdc.readyAt.getTime() - usdc.requestedAt.getTime()).toBe(3_600_000);
+    expect(usdc.recipient).toBe(USER);
     expect(other).toMatchObject({
       asset: { symbol: unlisted, decimals: 0 },
       amount: "42",
       ready: false,
     });
+  });
+
+  it("says where a pending request pays when it named a recipient", async () => {
+    const gateway = treasury([
+      { asset: USDC, amount: 2_000_000n, requestedSecsAgo: 60n },
+    ]);
+    gateway.withdrawalRecipient.mockResolvedValue(SELLER);
+    const [usdc] = await pendingWithdrawals(
+      fakeSession(fakeClient({ gateway })),
+    );
+    expect(gateway.withdrawalRecipient).toHaveBeenCalledWith(USDC);
+    expect(usdc.recipient).toBe(SELLER);
   });
 
   it("waits out the grace period stored with the request, not the current one", async () => {

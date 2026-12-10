@@ -3,6 +3,7 @@ import {
   encodeAbiParameters,
   encodeErrorResult,
   type Hex,
+  parseAbi,
   toFunctionSelector,
 } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
@@ -12,7 +13,9 @@ import { treasuryAbi } from "@/abi/treasury";
 import { ContractGateway } from "@/contract";
 import {
   ClaimConversionShortfallError,
+  ClaimExceedsFundedLiquidityError,
   ClaimedCreditExceedsCommittedError,
+  ContractError,
   CycleUnderfundedError,
   EscrowUnderflowError,
   EthReconciliationLossError,
@@ -21,6 +24,7 @@ import {
   ReconciliationLossError,
   ResolvedDebitExceedsCommittedError,
   UserShareUnderflowError,
+  WithdrawalAlreadyRequestedError,
 } from "@/errors";
 
 const CHAIN_ID = 1337;
@@ -73,6 +77,12 @@ const reverting =
       data: encodeErrorResult({ abi, errorName, args }),
     },
   });
+
+// Dropped from the vendored ABIs, still raised by contracts deployed before.
+const legacyAbi = parseAbi([
+  "error ClaimExceedsFundedLiquidity(uint256 available, uint256 requested)",
+  "error UserShareUnderflow(address asset, address user, uint256 deduction, uint256 balance)",
+]);
 
 const caught = (promise: Promise<unknown>) =>
   promise.then(
@@ -131,6 +141,21 @@ describe("a clearing claim that reverts", () => {
     expect(error).toMatchObject(fields);
   });
 
+  it("is still typed for an error only an older ClearingHouse raises", async () => {
+    node({
+      eth_call: reverting(legacyAbi, "ClaimExceedsFundedLiquidity", [
+        1_000_000n,
+        2_500_000n,
+      ]),
+    });
+    const error = await claim();
+    expect(error).toBeInstanceOf(ClaimExceedsFundedLiquidityError);
+    expect(error).toMatchObject({
+      available: 1_000_000n,
+      requested: 2_500_000n,
+    });
+  });
+
   it("is typed for a Treasury error raised while paying it out", async () => {
     node({
       eth_call: reverting(treasuryAbi, "EscrowUnderflow", [
@@ -179,17 +204,130 @@ describe("a treasury write that reverts", () => {
       EthReconciliationLossError,
       { tracked: 10n, observed: 9n },
     ],
-    [
-      "UserShareUnderflow",
-      [TOKEN, SIGNER.address, 5n, 4n],
-      UserShareUnderflowError,
-      { asset: TOKEN, user: SIGNER.address, deduction: 5n, balance: 4n },
-    ],
   ] as const)("is typed for %s", async (name, args, type, fields) => {
     node({ eth_estimateGas: reverting(treasuryAbi, name, [...args]) });
     const error = await caught((await gateway()).finalizeWithdrawal(TOKEN));
     expect(error).toBeInstanceOf(type);
     expect(error).toMatchObject(fields);
+  });
+
+  it("is still typed for an error only an older Treasury raises", async () => {
+    node({
+      eth_estimateGas: reverting(legacyAbi, "UserShareUnderflow", [
+        TOKEN,
+        SIGNER.address,
+        5n,
+        4n,
+      ]),
+    });
+    const error = await caught((await gateway()).finalizeWithdrawal(TOKEN));
+    expect(error).toBeInstanceOf(UserShareUnderflowError);
+    expect(error).toMatchObject({
+      asset: TOKEN,
+      user: SIGNER.address,
+      deduction: 5n,
+      balance: 4n,
+    });
+  });
+
+  it("says a withdrawal is already pending instead of requesting a second", async () => {
+    node({
+      eth_estimateGas: reverting(treasuryAbi, "WithdrawalAlreadyRequested"),
+    });
+    const error = await caught((await gateway()).requestWithdrawal(1n, TOKEN));
+    expect(error).toBeInstanceOf(WithdrawalAlreadyRequestedError);
+  });
+});
+
+describe("requestWithdrawalTo", () => {
+  const RECIPIENT = "0x90F79bf6EB2c4f870365E785982E1f101E93b906";
+  const estimated = (calls: { method: string; params: unknown[] }[]) =>
+    (
+      calls.find((c) => c.method === "eth_estimateGas")?.params[0] as {
+        data: string;
+      }
+    ).data;
+
+  it("names the asset, the amount and the recipient, in that order", async () => {
+    // The revert stops the send after the calldata is built.
+    const calls = node({
+      eth_estimateGas: reverting(treasuryAbi, "AmountZero"),
+    });
+    await caught(
+      (await gateway()).requestWithdrawalTo(2_000_000n, RECIPIENT, TOKEN),
+    );
+    expect(estimated(calls)).toBe(
+      toFunctionSelector("requestWithdrawalTo(address,uint256,address)") +
+        encodeAbiParameters(
+          [{ type: "address" }, { type: "uint256" }, { type: "address" }],
+          [TOKEN, 2_000_000n, RECIPIENT],
+        ).slice(2),
+    );
+  });
+
+  it("passes the zero address for ETH: there is no ETH-only overload", async () => {
+    const calls = node({
+      eth_estimateGas: reverting(treasuryAbi, "AmountZero"),
+    });
+    await caught((await gateway()).requestWithdrawalTo(5n, RECIPIENT));
+    expect(estimated(calls).slice(10, 74)).toBe("0".repeat(64));
+  });
+});
+
+describe("withdrawalRecipient", () => {
+  const RECIPIENT = "0x90F79bf6EB2c4f870365E785982E1f101E93b906";
+  const answering = (address: string) => () => ({
+    result: encodeAbiParameters([{ type: "address" }], [address as Hex]),
+  });
+
+  it("reads who the signer's pending request pays", async () => {
+    const calls = node({ eth_call: answering(RECIPIENT) });
+    expect(await (await gateway()).withdrawalRecipient(TOKEN)).toBe(RECIPIENT);
+    const { data } = calls.find((c) => c.method === "eth_call")?.params[0] as {
+      data: string;
+    };
+    expect(data.slice(0, 10)).toBe(
+      toFunctionSelector("withdrawalRecipient(address,address)"),
+    );
+    expect(data.toLowerCase()).toContain(SIGNER.address.slice(2).toLowerCase());
+  });
+
+  it("is the signer when no request is pending", async () => {
+    node({ eth_call: answering(`0x${"00".repeat(20)}`) });
+    expect(await (await gateway()).withdrawalRecipient(TOKEN)).toBe(
+      SIGNER.address,
+    );
+  });
+
+  it("is the signer on a Treasury that predates the view", async () => {
+    node({
+      eth_call: () => ({
+        error: { code: 3, message: "execution reverted", data: "0x" },
+      }),
+    });
+    expect(await (await gateway()).withdrawalRecipient(TOKEN)).toBe(
+      SIGNER.address,
+    );
+  });
+
+  it("is the signer on a Treasury whose fallback refuses the unknown call", async () => {
+    node({
+      eth_call: () => ({
+        error: { code: 3, message: "execution reverted", data: "0x12345678" },
+      }),
+    });
+    expect(await (await gateway()).withdrawalRecipient(TOKEN)).toBe(
+      SIGNER.address,
+    );
+  });
+
+  it("does not guess when the node could not be asked", async () => {
+    node({
+      eth_call: () => ({ error: { code: -32603, message: "upstream down" } }),
+    });
+    expect(
+      await caught((await gateway()).withdrawalRecipient(TOKEN)),
+    ).toBeInstanceOf(ContractError);
   });
 });
 

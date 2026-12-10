@@ -3,7 +3,7 @@ use std::collections::HashMap;
 use rpc::{GuaranteeReceipt, PaymentRequest};
 use sdk_4mica::contract::Core4Mica::{
     Permit2Authorization, ReceiveAuthorization, WithdrawalCancelAuthorization,
-    WithdrawalRequestAuthorization,
+    WithdrawalRequestAuthorization, WithdrawalRequestToAuthorization,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -337,6 +337,10 @@ pub enum WithdrawAction {
     Request {
         authorization: WithdrawalRequestAuthorization,
     },
+    /// `requestWithdrawalToWithAuthorization`: the authorization also names the payout recipient.
+    RequestTo {
+        authorization: WithdrawalRequestToAuthorization,
+    },
     Cancel {
         authorization: WithdrawalCancelAuthorization,
     },
@@ -359,6 +363,7 @@ impl WithdrawRequest {
     pub fn parse(self) -> Result<WithdrawIntent, WithdrawError> {
         Ok(match self.action {
             WithdrawAction::Request { authorization } => WithdrawIntent::Request(authorization),
+            WithdrawAction::RequestTo { authorization } => WithdrawIntent::RequestTo(authorization),
             WithdrawAction::Cancel { authorization } => WithdrawIntent::Cancel(authorization),
             WithdrawAction::Finalize { user, asset } => WithdrawIntent::Finalize {
                 user: parse_address(&user, "user")?,
@@ -387,6 +392,9 @@ pub struct WithdrawResponse {
     pub asset: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub amount: Option<String>,
+    /// The payout recipient a `requestTo` signed over. Absent for every other action.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub recipient: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error_reason: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -404,6 +412,9 @@ impl WithdrawResponse {
             user: Some(format!("{:#x}", intent.user())),
             asset: Some(format!("{:#x}", intent.asset())),
             amount: intent.amount().map(|amount| amount.to_string()),
+            recipient: intent
+                .recipient()
+                .map(|recipient| format!("{recipient:#x}")),
             ..Self::default()
         }
     }
@@ -768,6 +779,78 @@ mod tests {
         ] {
             assert!(!body.contains("secret-key"), "RPC URL leaked in {body}");
         }
+    }
+
+    fn request_to_body() -> serde_json::Value {
+        json!({
+            "network": "eip155:84532",
+            "action": "requestTo",
+            "authorization": {
+                "user": "0x00000000000000000000000000000000000000a1",
+                "asset": "0x000000000000000000000000000000000000da0c",
+                "amount": "0x3e8",
+                "recipient": "0x00000000000000000000000000000000000000B2",
+                "validAfter": "0x0",
+                "validBefore": "0x77359400",
+                "nonce": "0xdead00000000000000000000000000000000000000000000000000000000beef",
+                "signature": format!("0x{}", "11".repeat(65)),
+            }
+        })
+    }
+
+    #[test]
+    fn a_request_naming_a_recipient_parses_into_its_own_intent() {
+        let request: WithdrawRequest = serde_json::from_value(request_to_body()).unwrap();
+        assert_eq!(request.network.as_deref(), Some("eip155:84532"));
+
+        let intent = request.parse().unwrap();
+        let WithdrawIntent::RequestTo(auth) = &intent else {
+            panic!("expected a requestTo intent, got {intent:?}");
+        };
+        assert_eq!(
+            format!("{:#x}", auth.recipient),
+            "0x00000000000000000000000000000000000000b2"
+        );
+        assert_eq!(auth.amount, alloy::primitives::U256::from(1_000u64));
+    }
+
+    #[test]
+    fn a_successful_request_to_echoes_the_signed_recipient() {
+        let request: WithdrawRequest = serde_json::from_value(request_to_body()).unwrap();
+        let intent = request.parse().unwrap();
+
+        let response = serde_json::to_value(WithdrawResponse::success(
+            B256::repeat_byte(0x11),
+            "eip155:84532",
+            &intent,
+        ))
+        .unwrap();
+
+        assert_eq!(response["success"], true);
+        assert_eq!(
+            response["user"],
+            "0x00000000000000000000000000000000000000a1"
+        );
+        assert_eq!(
+            response["recipient"],
+            "0x00000000000000000000000000000000000000b2"
+        );
+        assert_eq!(response["amount"], "1000");
+    }
+
+    #[test]
+    fn a_withdrawal_that_names_no_recipient_reports_none() {
+        let intent = WithdrawIntent::Finalize {
+            user: Address::repeat_byte(0xa1),
+            asset: Address::repeat_byte(0xda),
+        };
+        let response = serde_json::to_value(WithdrawResponse::success(
+            B256::repeat_byte(0x11),
+            "eip155:84532",
+            &intent,
+        ))
+        .unwrap();
+        assert!(response.get("recipient").is_none(), "{response}");
     }
 
     #[test]

@@ -1,5 +1,44 @@
 # Changelog
 
+## 2.3.0 - Unreleased
+
+### Migrating from 2.2
+
+- `WithdrawReceipt` has a new public field, `recipient`, and `WithdrawError`
+  two new variants, `AlreadyRequested` and `InvalidRecipient`. Code that
+  builds a `WithdrawReceipt` literal or matches `WithdrawError` exhaustively
+  needs the field or the arms added.
+- The contract bindings follow core `ed150a6`. `Core4Mica` loses what the
+  Treasury no longer has: `collateral(address)`, both `getUser` overloads,
+  the three-argument constructor (now `initialize`), the two-argument
+  `addStablecoinAsset`, and the errors `DirectTransferNotAllowed`,
+  `UserShareUnderflow` and `ZeroAddress`. `collateral(user, asset)` is the
+  only overload left, so its generated call is `collateral`, not
+  `collateral_1`. `ClearingHouse` loses `ClaimExceedsFundedLiquidity`;
+  `SettlementError::ClaimExceedsFundedLiquidity` is still returned for
+  deployments that raise it.
+
+### Added
+
+- `client.withdraw.request_to(asset, amount, recipient)` opens a withdrawal
+  request that pays `recipient` instead of the signer, through the Treasury's
+  `requestWithdrawalTo`. It has the routes and terminals of `request`:
+  gasless (the facilitator's `/withdraw` with `action: "requestTo"`),
+  self-funded, `sign()`, `authorization(…)` and `verify()`. A zero recipient
+  is refused before anything is signed.
+- `WithdrawalRequestToAuthorization`, re-exported at the crate root, and
+  `digest::eip712_digest_for_request_withdrawal_to`.
+- `client.account.withdrawal_recipient(asset)`: where the pending request
+  pays out.
+- `WithdrawError::AlreadyRequested`: current Treasury deployments refuse a
+  second request for an asset while one is pending, where older ones
+  overwrite it. `WithdrawError::InvalidRecipient`: the Treasury refused the
+  recipient, such as itself.
+- Bindings for `withdrawalUnlockTime`, `withdrawalRecipient`,
+  `withdrawalIncludesYield`, the `WithdrawalRecipientSet` and
+  `WithdrawalYieldIncluded` events, and the errors the upgradeable Treasury
+  and ClearingHouse added.
+
 ## 2.2.0 - 2026-12-09
 
 ### Migrating from 2.1

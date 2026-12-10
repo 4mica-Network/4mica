@@ -1,16 +1,20 @@
 from eth_account import Account
+from eth_account.messages import encode_typed_data
+from eth_utils import keccak
 
 from fourmica_sdk.digest import (
     CANCEL_WITHDRAWAL_TYPE,
     EIP2612_PERMIT_TYPE,
     ERC3009_TYPE,
     PERMIT2_TRANSFER_TYPE,
+    REQUEST_WITHDRAWAL_TO_TYPE,
     REQUEST_WITHDRAWAL_TYPE,
     core_domain_separator,
     digest_for_cancel_withdrawal,
     digest_for_permit2_transfer,
     digest_for_receive_authorization,
     digest_for_request_withdrawal,
+    digest_for_request_withdrawal_to,
     eip712_domain_separator,
     permit2_domain_separator,
 )
@@ -39,6 +43,10 @@ def test_type_strings_are_pinned():
     assert REQUEST_WITHDRAWAL_TYPE == (
         "RequestWithdrawal(address user,address asset,uint256 amount,"
         "uint256 validAfter,uint256 validBefore,bytes32 nonce)"
+    )
+    assert REQUEST_WITHDRAWAL_TO_TYPE == (
+        "RequestWithdrawalTo(address user,address asset,uint256 amount,"
+        "address recipient,uint256 validAfter,uint256 validBefore,bytes32 nonce)"
     )
     assert CANCEL_WITHDRAWAL_TYPE == (
         "CancelWithdrawal(address user,address asset,uint256 validAfter,"
@@ -112,3 +120,76 @@ def test_request_and_cancel_digests_differ_for_the_same_inputs():
         DOMAIN, ACCOUNT.address, USDC, 0, 2_000_000_000, NONCE
     )
     assert request != cancel
+
+
+TREASURY = "0x00000000000000000000000000000000000000c0"
+REQUEST_TO = {
+    "user": "0x00000000000000000000000000000000000000a1",
+    "asset": "0x000000000000000000000000000000000000da0c",
+    "amount": 1000,
+    "recipient": "0x00000000000000000000000000000000000000b2",
+    "validAfter": 0,
+    "validBefore": 2_000_000_000,
+    "nonce": "0xdead00000000000000000000000000000000000000000000000000000000beef",
+}
+
+
+def request_to_digest(**changed) -> bytes:
+    message = {**REQUEST_TO, **changed}
+    return digest_for_request_withdrawal_to(
+        core_domain_separator(84532, TREASURY), *message.values()
+    )
+
+
+def test_the_request_to_digest_is_the_eip712_hash_of_its_typed_data():
+    """The same vector is pinned in the TypeScript and Rust SDKs."""
+    typed = encode_typed_data(
+        full_message={
+            "types": {
+                "EIP712Domain": [
+                    {"name": "name", "type": "string"},
+                    {"name": "version", "type": "string"},
+                    {"name": "chainId", "type": "uint256"},
+                    {"name": "verifyingContract", "type": "address"},
+                ],
+                "RequestWithdrawalTo": [
+                    {"name": "user", "type": "address"},
+                    {"name": "asset", "type": "address"},
+                    {"name": "amount", "type": "uint256"},
+                    {"name": "recipient", "type": "address"},
+                    {"name": "validAfter", "type": "uint256"},
+                    {"name": "validBefore", "type": "uint256"},
+                    {"name": "nonce", "type": "bytes32"},
+                ],
+            },
+            "primaryType": "RequestWithdrawalTo",
+            "domain": {
+                "name": "Core4Mica",
+                "version": "1",
+                "chainId": 84532,
+                "verifyingContract": TREASURY,
+            },
+            "message": {
+                **REQUEST_TO,
+                "nonce": bytes.fromhex(REQUEST_TO["nonce"].removeprefix("0x")),
+            },
+        }
+    )
+    digest = request_to_digest()
+    assert digest == keccak(b"\x19" + typed.version + typed.header + typed.body)
+    assert digest.hex() == (
+        "1717ed84b0287b81c90cacfa424d1110165efd561df2c7c9c42ea432b96f8f4b"
+    )
+
+
+def test_the_request_to_digest_binds_the_recipient():
+    other = "0x00000000000000000000000000000000000000b3"
+    assert request_to_digest(recipient=other) != request_to_digest()
+
+
+def test_a_request_to_the_zero_address_is_not_a_plain_request():
+    zero = "0x0000000000000000000000000000000000000000"
+    plain = {k: v for k, v in REQUEST_TO.items() if k != "recipient"}
+    assert request_to_digest(recipient=zero) != digest_for_request_withdrawal(
+        core_domain_separator(84532, TREASURY), *plain.values()
+    )

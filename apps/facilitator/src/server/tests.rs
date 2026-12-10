@@ -1162,6 +1162,22 @@ fn withdraw_request_body() -> Value {
     })
 }
 
+fn withdraw_request_to_body() -> Value {
+    json!({
+        "action": "requestTo",
+        "authorization": {
+            "user": "0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "asset": "0x2222222222222222222222222222222222222222",
+            "amount": "1000000",
+            "recipient": "0xcccccccccccccccccccccccccccccccccccccccc",
+            "validAfter": "0x0",
+            "validBefore": "0x77359400",
+            "nonce": "0x4444444444444444444444444444444444444444444444444444444444444444",
+            "signature": "0x111111111111111111111111111111111111111111111111111111111111111122222222222222222222222222222222222222222222222222222222222222221b"
+        }
+    })
+}
+
 fn withdraw_finalize_body() -> Value {
     json!({
         "action": "finalize",
@@ -1174,6 +1190,7 @@ fn withdraw_finalize_body() -> Value {
 async fn every_withdraw_action_reports_a_missing_relayer() {
     for body in [
         withdraw_request_body(),
+        withdraw_request_to_body(),
         json!({
             "action": "cancel",
             "authorization": {
@@ -1223,6 +1240,52 @@ async fn withdraw_verify_reports_a_missing_relayer() {
         serde_json::from_slice(&to_bytes(response.into_body(), usize::MAX).await.unwrap()).unwrap();
     assert_eq!(payload["isValid"], false);
     assert_eq!(payload["invalidReason"], "sponsorship_unavailable");
+}
+
+/// Both endpoints accept the action: a body that failed to parse would be a 422, not a refusal
+/// that names the missing relayer.
+#[tokio::test]
+async fn a_request_naming_a_recipient_is_accepted_by_both_withdraw_endpoints() {
+    for (path, flag, reason) in [
+        ("/withdraw", "success", "errorReason"),
+        ("/withdraw/verify", "isValid", "invalidReason"),
+    ] {
+        let router = build_router(test_state(
+            Arc::new(MockVerifier::success()),
+            Arc::new(MockIssuer::success()),
+        ));
+
+        let response = router
+            .oneshot(post_json(path, &withdraw_request_to_body()))
+            .await
+            .unwrap();
+
+        assert_eq!(response.status(), StatusCode::OK, "for {path}");
+        let payload: Value =
+            serde_json::from_slice(&to_bytes(response.into_body(), usize::MAX).await.unwrap())
+                .unwrap();
+        assert_eq!(payload[flag], false, "for {path}");
+        assert_eq!(payload[reason], "sponsorship_unavailable", "for {path}");
+    }
+}
+
+/// Without the recipient the body is not a `requestTo`: the user signed over one, so a request
+/// that omits it must not be read as "pay the user".
+#[tokio::test]
+async fn a_request_to_without_a_recipient_is_rejected() {
+    let mut body = withdraw_request_to_body();
+    body["authorization"]
+        .as_object_mut()
+        .unwrap()
+        .remove("recipient");
+    let router = build_router(test_state(
+        Arc::new(MockVerifier::success()),
+        Arc::new(MockIssuer::success()),
+    ));
+
+    let response = router.oneshot(post_json("/withdraw", &body)).await.unwrap();
+
+    assert_ne!(response.status(), StatusCode::OK);
 }
 
 #[tokio::test]
