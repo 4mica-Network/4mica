@@ -53,6 +53,11 @@ await client.withdraw.cancel(tokenAddress).send(); // any time before it is fina
 await client.withdraw.finalize(tokenAddress).send(); // after the grace period ends
 ```
 
+`client.withdraw.requestTo(tokenAddress, "500", recipient)` requests a withdrawal that pays
+`recipient` instead of the signer, with the same routes as `request`. The recipient is fixed
+until the request is finalized or cancelled, and finalization pays it whoever submits it. It
+needs a `Treasury` that has `requestWithdrawalTo`.
+
 ## Payment guarantees
 
 The payer signs a payment; the recipient redeems it for core's guarantee receipt and verifies it:

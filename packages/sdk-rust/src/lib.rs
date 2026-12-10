@@ -44,7 +44,7 @@ pub use config::{AuthConfig, ClientBuilder, Config, Credentials, CredentialsConf
 // redeems it elsewhere. Surfaced at the crate root since both sides need the type.
 pub use contract::Core4Mica::{
     Permit2Authorization, ReceiveAuthorization, WithdrawalCancelAuthorization,
-    WithdrawalRequestAuthorization,
+    WithdrawalRequestAuthorization, WithdrawalRequestToAuthorization,
 };
 pub use error::Error;
 pub use x402::{FlowSigner, X402Flow, X402SettledPayment, X402SignedPayment};

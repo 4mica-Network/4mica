@@ -7,6 +7,7 @@ from fourmica_sdk.authorizations import (
     ReceiveAuthorization,
     WithdrawalCancelAuthorization,
     WithdrawalRequestAuthorization,
+    WithdrawalRequestToAuthorization,
     split_signature,
 )
 from fourmica_sdk.digest import eip712_digest, eip712_domain_separator
@@ -252,6 +253,23 @@ def test_withdrawal_authorizations_carry_prefixed_signatures_and_hex_quantities(
     }
     assert cancel.to_payload()["signature"] == "0x" + "cd" * 65
     assert "amount" not in cancel.to_payload()
+
+
+def test_a_request_to_authorization_is_a_request_plus_its_recipient():
+    terms = {
+        "user": PAYER.lower(),
+        "asset": ASSET.lower(),
+        "amount": 255,
+        "valid_after": 0,
+        "valid_before": 16,
+        "nonce": NONCE,
+        "signature": b"\x01" * 65,
+    }
+    request = WithdrawalRequestAuthorization(**terms)
+    request_to = WithdrawalRequestToAuthorization(**terms, recipient=ASSET.lower())
+    assert request_to.to_payload() == {**request.to_payload(), "recipient": ASSET}
+    with pytest.raises(ValueError, match="invalid address"):
+        WithdrawalRequestToAuthorization(**terms, recipient="0x1234")
 
 
 @pytest.mark.parametrize(

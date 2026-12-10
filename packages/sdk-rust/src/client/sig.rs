@@ -15,14 +15,14 @@ use crate::{
     contract::{
         Core4Mica::{
             Permit2Authorization, ReceiveAuthorization, WithdrawalCancelAuthorization,
-            WithdrawalRequestAuthorization,
+            WithdrawalRequestAuthorization, WithdrawalRequestToAuthorization,
         },
         PERMIT2_ADDRESS,
     },
     digest::{
         eip712_digest_for_cancel_withdrawal, eip712_digest_for_permit,
         eip712_digest_for_permit2_transfer, eip712_digest_for_receive_authorization,
-        eip712_digest_for_request_withdrawal,
+        eip712_digest_for_request_withdrawal, eip712_digest_for_request_withdrawal_to,
     },
     error::{DepositError, SettlementError, SponsorshipError},
 };
@@ -296,6 +296,44 @@ where
         user,
         asset,
         amount,
+        validAfter: U256::ZERO,
+        validBefore: valid_before,
+        nonce,
+        signature: sign_bytes(ctx, &digest).await?,
+    })
+}
+
+/// Signs a `RequestWithdrawalTo` authorization: `amount` of `asset`, paid to `recipient` when the
+/// request is finalized.
+pub(super) async fn request_withdrawal_to_authorization<S>(
+    ctx: &ClientCtx<S>,
+    asset: Address,
+    amount: U256,
+    recipient: Address,
+) -> Result<WithdrawalRequestToAuthorization, SponsorshipError>
+where
+    S: Signer + Send + Sync,
+{
+    let user = ctx.signer_address();
+    let valid_before = U256::from(now_secs().saturating_add(AUTHORIZATION_TTL_SECS));
+    let nonce = B256::from(rand::random::<[u8; 32]>());
+
+    let digest = eip712_digest_for_request_withdrawal_to(
+        ctx.core_domain_separator(),
+        user,
+        asset,
+        amount,
+        recipient,
+        U256::ZERO,
+        valid_before,
+        nonce,
+    );
+
+    Ok(WithdrawalRequestToAuthorization {
+        user,
+        asset,
+        amount,
+        recipient,
         validAfter: U256::ZERO,
         validBefore: valid_before,
         nonce,

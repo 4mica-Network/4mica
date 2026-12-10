@@ -3,7 +3,16 @@ from datetime import datetime, timezone
 from unittest.mock import AsyncMock
 
 import pytest
-from facade_helpers import GRACE, TX_HASH, USDC, USDT, FakeClient, fake_session
+from facade_helpers import (
+    GRACE,
+    SELLER,
+    TX_HASH,
+    USDC,
+    USDT,
+    USER,
+    FakeClient,
+    fake_session,
+)
 
 from fourmica_sdk.amounts import Token
 from fourmica_sdk.client.model import AssetPosition, Route
@@ -47,6 +56,8 @@ async def test_requests_in_base_units_of_the_named_asset():
     assert result.asset == Token("USDC", USDC, 6)
     assert result.network == "eip155:84532"
     assert result.explorer_url == f"https://sepolia.basescan.org/tx/{TX_HASH}"
+    assert result.recipient is None
+    client.withdraw.request_to.assert_not_called()
 
     with pytest.raises(AmountZeroError):
         await request_withdrawal(fake_session(client), "0 USDC")
@@ -57,6 +68,32 @@ async def test_withdraws_native_eth_by_symbol():
     result = await request_withdrawal(fake_session(client), "0.5 ETH")
     assert asked(client.withdraw.request) == [(ZERO_ADDRESS, 5 * 10**17)]
     assert result.asset.symbol == "ETH"
+
+
+async def test_a_request_naming_a_recipient_asks_for_the_payout_to_go_there():
+    client = FakeClient()
+    result = await request_withdrawal(fake_session(client), "2.5 USDC", SELLER)
+    assert asked(client.withdraw.request_to) == [(USDC, 2_500_000, SELLER)]
+    client.withdraw.request.assert_not_called()
+    assert result.recipient == SELLER
+    assert result.tx_hash == TX_HASH
+
+    with pytest.raises(AmountZeroError):
+        await request_withdrawal(fake_session(client), "0 USDC", SELLER)
+
+
+async def test_a_pending_request_says_where_it_pays_out():
+    now = int(time.time())
+    client = FakeClient(
+        positions=[
+            position(USDC, 2_500_000, now - 60),
+            position(USDT, 1_000_000, now - 60),
+        ],
+        recipients={USDC: SELLER},
+    )
+    named, own = await pending_withdrawals(fake_session(client))
+    assert named.recipient == SELLER
+    assert own.recipient == USER
 
 
 async def test_cancels_by_asset():

@@ -23,14 +23,19 @@ function result(
     txHash: receipt.txHash,
     route: receipt.route,
     asset: assetRef(token),
+    ...(receipt.recipient === undefined
+      ? {}
+      : { recipient: receipt.recipient }),
     network: session.caip2,
     explorerUrl: session.explorerTx(receipt.txHash),
   };
 }
 
+/** `to` names who is paid at finalization; left out, the wallet itself is. */
 export async function requestWithdrawal(
   session: NetworkSession,
   input: AmountInput,
+  to?: string,
 ): Promise<WithdrawResult> {
   const spec = parseAmount(input);
   const token = await session.token(spec.asset);
@@ -38,9 +43,12 @@ export async function requestWithdrawal(
   if (amount === 0n) {
     throw new AmountZeroError("withdrawal amount must be positive");
   }
-  const receipt = await session.client.withdraw
-    .request(Asset.coerce(token.address), amount)
-    .send();
+  const asset = Asset.coerce(token.address);
+  const { withdraw } = session.client;
+  const receipt = await (to === undefined
+    ? withdraw.request(asset, amount)
+    : withdraw.requestTo(asset, amount, to)
+  ).send();
   return result(session, token, receipt);
 }
 
@@ -90,7 +98,10 @@ export async function pendingWithdrawals(
     positions
       .filter((position) => position.withdrawalRequestAmount !== 0n)
       .map(async (position): Promise<PendingWithdrawal | undefined> => {
-        const request = await gateway.withdrawalRequest(position.asset);
+        const [request, recipient] = await Promise.all([
+          gateway.withdrawalRequest(position.asset),
+          gateway.withdrawalRecipient(position.asset),
+        ]);
         if (request.timestamp === 0n) return undefined;
         // A delisted asset is still reported, in base units.
         const listed = await session.tryToken(position.asset);
@@ -108,6 +119,7 @@ export async function pendingWithdrawals(
           requestedAt: new Date(requestedSecs * 1000),
           readyAt,
           ready: readyAt.getTime() <= Date.now(),
+          recipient,
           network: session.caip2,
         };
       }),

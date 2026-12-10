@@ -86,6 +86,7 @@ class Stack:
             withdrawal_request=AsyncMock(
                 return_value={"timestamp": 0, "amount": 0, "grace_period": 0}
             ),
+            withdrawal_recipient=AsyncMock(return_value=SELLER),
             approve_erc20=AsyncMock(side_effect=self._approved_on_chain),
             deposit=AsyncMock(side_effect=self._deposited_on_chain),
             aclose=AsyncMock(return_value=None),
@@ -203,8 +204,16 @@ async def test_requests_and_lists_a_withdrawal(stack):
         path, body = stack.facilitator_calls[0]
         assert (path, body["action"]) == ("/withdraw", "request")
         assert int(body["authorization"]["amount"], 0) == 1_500_000
+        assert requested.recipient is None
+
+        elsewhere = await client.withdraw("1.5 USDC", to=SELLER.lower())
+        path, body = stack.facilitator_calls[1]
+        assert (path, body["action"]) == ("/withdraw", "requestTo")
+        assert body["authorization"]["recipient"] == SELLER
+        assert elsewhere.recipient == SELLER
 
         (pending,) = await client.withdrawals()
+        assert pending.recipient == SELLER
         assert (pending.asset.symbol, pending.amount, pending.ready) == (
             "USDC",
             "1.5",

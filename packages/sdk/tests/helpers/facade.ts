@@ -28,6 +28,7 @@ export function fakeGateway(overrides: Record<string, unknown> = {}) {
       amount: 0n,
       gracePeriod: 0n,
     })),
+    withdrawalRecipient: vi.fn(async () => USER),
     ...overrides,
   };
 }
@@ -74,6 +75,9 @@ export function fakeClient(
     deposit: { of: vi.fn(() => builder) },
     withdraw: {
       request: vi.fn(() => ({ send: vi.fn(async () => withdrawReceipt) })),
+      requestTo: vi.fn((_asset: Asset, _amount: bigint, recipient: string) => ({
+        send: vi.fn(async () => ({ ...withdrawReceipt, recipient })),
+      })),
       cancel: vi.fn(() => ({ send: vi.fn(async () => withdrawReceipt) })),
       finalize: vi.fn(() => ({ send: vi.fn(async () => withdrawReceipt) })),
     },

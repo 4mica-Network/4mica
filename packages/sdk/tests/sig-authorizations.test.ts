@@ -12,6 +12,7 @@ import {
   digestForPermit2Transfer,
   digestForReceiveAuthorization,
   digestForRequestWithdrawal,
+  digestForRequestWithdrawalTo,
   PERMIT2_ADDRESS,
 } from "@/digest";
 import { MissingTokenDomainSeparatorError } from "@/errors";
@@ -165,5 +166,41 @@ describe("authorization builders", () => {
       }),
     ).resolves.toBe(TEST_ADDRESS);
     expect(request.nonce).not.toBe(cancel.nonce);
+  });
+
+  it("a withdrawal to a recipient signs the recipient and sends it on the wire", async () => {
+    const ctx = makeCtx();
+    const recipient = "0x90F79bf6EB2c4f870365E785982E1f101E93b906";
+    const auth = await sig.requestWithdrawalToAuthorization(
+      ctx,
+      TOKEN_ADDRESS,
+      1000n,
+      recipient.toLowerCase(),
+    );
+
+    expect(auth.recipient).toBe(recipient);
+    const digest = digestForRequestWithdrawalTo(
+      ctx.coreDomainSeparator,
+      auth.user,
+      auth.asset,
+      auth.amount,
+      auth.recipient,
+      auth.validAfter,
+      auth.validBefore,
+      auth.nonce,
+    );
+    await expect(
+      recoverAddress({ hash: digest, signature: auth.signature as Hex }),
+    ).resolves.toBe(TEST_ADDRESS);
+    expect(auth.toPayload()).toEqual({
+      user: TEST_ADDRESS,
+      asset: auth.asset,
+      amount: "0x3e8",
+      recipient,
+      validAfter: "0x0",
+      validBefore: `0x${auth.validBefore.toString(16)}`,
+      nonce: auth.nonce,
+      signature: auth.signature,
+    });
   });
 });

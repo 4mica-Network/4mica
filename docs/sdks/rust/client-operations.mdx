@@ -86,6 +86,8 @@ client.withdraw.finalize(asset).send().await?;
 
 `request` starts the grace period. `cancel` removes the pending request before the grace period ends. `finalize` pays out after it ends.
 
+`client.withdraw.request_to(asset, amount, recipient)` requests a withdrawal that pays `recipient` instead of the signer, with the same routes as `request`. The recipient is fixed until the request is finalized or cancelled, and finalization pays it whoever submits it. `client.account.withdrawal_recipient(asset)` reads where a pending request pays. Both need a `Treasury` that has `requestWithdrawalTo`.
+
 Each step goes through the facilitator where possible and falls back to the wallet's own transaction when no facilitator is configured or the facilitator declines to sponsor. A rejection that names the request itself, such as an amount above the available balance, is returned and not retried.
 
 To check a finalization without spending gas, preflight it on the gasless pin:

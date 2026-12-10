@@ -3,7 +3,7 @@ import { fields } from "../ui/output.js";
 import { formatAmount } from "./assets.js";
 import type { withSession } from "./session.js";
 import { networkName, type Settings } from "./settings.js";
-import { depositOnChain } from "./withdrawal.js";
+import { depositOnChain, paidElsewhere } from "./withdrawal.js";
 
 type Client = Parameters<Parameters<typeof withSession>[1]>[0];
 
@@ -123,12 +123,14 @@ export async function previewDeposit(
 
 /**
  * Any amount up to the deposit on chain. Above what is available it includes
- * locked collateral, so the preview says what that means.
+ * locked collateral, so the preview says what that means. `to` is who gets
+ * paid when that is not the wallet.
  */
 export async function previewWithdrawalRequest(
   settings: Settings,
   client: Client,
   amount: AmountSpec,
+  to?: string,
 ): Promise<Preview> {
   const { formatUnits, toBaseUnits } = await import("@4mica/sdk/amounts");
   const balance = await client.balance(amount.asset);
@@ -156,11 +158,15 @@ export async function previewWithdrawalRequest(
       "is locked and pays for unsettled payments first. Until the withdrawal " +
       "is finalized or cancelled, this wallet cannot pay from its deposit.";
   }
+  if (to !== undefined) {
+    details.paidTo = `${to} (not this wallet; set with the request)`;
+  }
   details.contract = (await client.lowLevel()).ctx.contractAddress;
   return preview(
     settings,
     client,
-    `request a withdrawal of ${amount.amount} ${symbol}`,
+    `request a withdrawal of ${amount.amount} ${symbol}` +
+      (to === undefined ? "" : ` to ${to}`),
     details,
     problems,
   );
@@ -185,6 +191,7 @@ export async function previewPendingWithdrawal(
   } else if (verb === "finalize" && !pending.ready) {
     problems.push(`it can be finalized from ${pending.readyAt.toISOString()}`);
   }
+  const elsewhere = paidElsewhere(pending?.recipient, client.address);
   return preview(
     settings,
     client,
@@ -195,6 +202,9 @@ export async function previewPendingWithdrawal(
           amount: `${pending.amount} ${pending.asset.symbol}`,
           requested: pending.requestedAt.toISOString(),
           readyAt: pending.readyAt.toISOString(),
+          ...(elsewhere === undefined
+            ? {}
+            : { paidTo: `${elsewhere} (not this wallet)` }),
           contract: (await client.lowLevel()).ctx.contractAddress,
         }
       : {},

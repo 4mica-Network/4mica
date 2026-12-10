@@ -14,9 +14,11 @@ const sent = {
   network: "eip155:84532",
   explorerUrl: "https://sepolia.basescan.org/tx/0xsent",
 };
+const WALLET = "0x19E7E376E7C213B7E7e7e46cc70A5dD086DAff2A";
+const OTHER = "0x90F79bf6EB2c4f870365E785982E1f101E93b906";
 const deposited = vi.fn();
 const client = {
-  address: "0xWallet",
+  address: WALLET,
   withdraw: vi.fn(),
   finalizeWithdrawal: vi.fn(),
   cancelWithdrawal: vi.fn(),
@@ -55,6 +57,7 @@ beforeEach(() => {
       requestedAt: new Date("2026-01-01T00:00:00Z"),
       readyAt: new Date("2026-01-23T00:00:00Z"),
       ready: true,
+      recipient: WALLET,
       network: "eip155:84532",
     },
   ]);
@@ -66,6 +69,96 @@ describe("withdrawals", () => {
     const { stdout } = await runCommand(Withdrawals, []);
     expect(stdout).toContain("USDC   2");
     expect(stdout).toContain("2026-01-23T00:00:00.000Z  ready");
+    expect(stdout).not.toContain("PAID-TO");
+  });
+
+  it("shows who a pending withdrawal pays when it is not the wallet", async () => {
+    const [mine] = await client.withdrawals();
+    client.withdrawals.mockResolvedValue([
+      { ...mine, recipient: OTHER },
+      { ...mine, asset: { ...USDC, symbol: "USDT" } },
+    ]);
+    const { stdout } = await runCommand(Withdrawals, []);
+    expect(stdout).toMatch(/STATE\s+PAID-TO/);
+    expect(stdout).toContain(`ready  ${OTHER}`);
+    expect(stdout).toContain("ready  this wallet");
+
+    const finalize = await runCommand(WithdrawalsFinalize, [
+      "-a",
+      "USDC",
+      "-n",
+      "--json",
+    ]);
+    expect(finalize.json).toMatchObject({
+      details: { paidTo: `${OTHER} (not this wallet)` },
+    });
+    const own = await runCommand(WithdrawalsFinalize, [
+      "-a",
+      "USDT",
+      "-n",
+      "--json",
+    ]);
+    expect(own.json).not.toHaveProperty("details.paidTo");
+  });
+
+  it("requests a withdrawal paid to another address", async () => {
+    client.withdraw.mockResolvedValue({ ...sent, recipient: OTHER });
+    const argv = ["5", "--asset", "USDC", "--to", OTHER];
+
+    const dryRun = await runCommand(WithdrawalsRequest, [
+      ...argv,
+      "-n",
+      "--json",
+    ]);
+    expect(dryRun.json).toMatchObject({
+      action: `request a withdrawal of 5 USDC to ${OTHER}`,
+      details: { paidTo: `${OTHER} (not this wallet; set with the request)` },
+    });
+    expect(client.withdraw).not.toHaveBeenCalled();
+
+    const { stdout, stderr } = await runCommand(WithdrawalsRequest, [
+      ...argv,
+      "--yes",
+    ]);
+    expect(client.withdraw).toHaveBeenCalledWith(
+      { amount: "5", asset: "USDC" },
+      { to: OTHER },
+    );
+    expect(stderr).toContain(`paid to: ${OTHER}`);
+    expect(stdout).toContain(`paid to: ${OTHER}`);
+  });
+
+  it("treats --to the wallet itself as an ordinary request", async () => {
+    await runCommand(WithdrawalsRequest, [
+      "5",
+      "-a",
+      "USDC",
+      "--to",
+      WALLET.toLowerCase(),
+      "--yes",
+      "--json",
+    ]);
+    expect(client.withdraw).toHaveBeenCalledWith({
+      amount: "5",
+      asset: "USDC",
+    });
+  });
+
+  it.each([
+    ["0xnope", "is not an address"],
+    [`0x${"0".repeat(40)}`, "zero address"],
+  ])("refuses --to %s before connecting", async (to, why) => {
+    const { error } = await runCommand(WithdrawalsRequest, [
+      "5",
+      "-a",
+      "USDC",
+      "--to",
+      to,
+      "--yes",
+    ]);
+    expect(error).toMatchObject({ code: "BAD_ADDRESS" });
+    expect(String((error as Error).message)).toContain(why);
+    expect(client.withdraw).not.toHaveBeenCalled();
   });
 
   it.each([
@@ -184,6 +277,7 @@ describe("withdrawals", () => {
         requestedAt: new Date("2026-01-01T00:00:00Z"),
         readyAt: new Date("2026-01-23T00:00:00Z"),
         ready: false,
+        recipient: WALLET,
       },
     ]);
     const { error } = await runCommand(WithdrawalsFinalize, [

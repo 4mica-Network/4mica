@@ -19,6 +19,7 @@ import type {
   Position,
   SettleOptions,
   SettleResult,
+  WithdrawOptions,
   WithdrawResult,
 } from "@/facade/models";
 import type { PaymentProtocol } from "@/facade/protocols/types";
@@ -229,12 +230,19 @@ export class FourMica {
     return balances;
   }
 
-  /** Requests a withdrawal; `finalizeWithdrawal` pays it out after the grace period. */
+  /**
+   * Requests a withdrawal; `finalizeWithdrawal` pays it out after the grace
+   * period, to the wallet or to `options.to`.
+   */
   async withdraw(
     amount: AmountInput,
-    options: NetworkOption = {},
+    options: WithdrawOptions = {},
   ): Promise<WithdrawResult> {
-    return requestWithdrawal(await this.session(options.network), amount);
+    return requestWithdrawal(
+      await this.session(options.network),
+      amount,
+      options.to,
+    );
   }
 
   async finalizeWithdrawal(

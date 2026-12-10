@@ -38,6 +38,9 @@ export const EIP2612_PERMIT_TYPE =
 export const REQUEST_WITHDRAWAL_TYPE =
   "RequestWithdrawal(address user,address asset,uint256 amount," +
   "uint256 validAfter,uint256 validBefore,bytes32 nonce)";
+export const REQUEST_WITHDRAWAL_TO_TYPE =
+  "RequestWithdrawalTo(address user,address asset,uint256 amount," +
+  "address recipient,uint256 validAfter,uint256 validBefore,bytes32 nonce)";
 export const CANCEL_WITHDRAWAL_TYPE =
   "CancelWithdrawal(address user,address asset,uint256 validAfter," +
   "uint256 validBefore,bytes32 nonce)";
@@ -265,6 +268,47 @@ export function digestForRequestWithdrawal(
         normalizeAddress(user) as Hex,
         normalizeAddress(asset) as Hex,
         amount,
+        BigInt(validAfter),
+        BigInt(validBefore),
+        bytes32(nonce),
+      ],
+    ),
+  );
+  return eip712Digest(domainSeparator, structHash);
+}
+
+/**
+ * Signing hash for a sponsored `requestWithdrawalToWithAuthorization`: a
+ * request whose payout goes to `recipient`.
+ */
+export function digestForRequestWithdrawalTo(
+  domainSeparator: Bytes32Like,
+  user: string,
+  asset: string,
+  amount: bigint,
+  recipient: string,
+  validAfter: number,
+  validBefore: number,
+  nonce: Bytes32Like,
+): Hex {
+  const structHash = keccak256(
+    encodeAbiParameters(
+      [
+        { type: "bytes32" },
+        { type: "address" },
+        { type: "address" },
+        { type: "uint256" },
+        { type: "address" },
+        { type: "uint256" },
+        { type: "uint256" },
+        { type: "bytes32" },
+      ],
+      [
+        keccak256(toHex(REQUEST_WITHDRAWAL_TO_TYPE)),
+        normalizeAddress(user) as Hex,
+        normalizeAddress(asset) as Hex,
+        amount,
+        normalizeAddress(recipient) as Hex,
         BigInt(validAfter),
         BigInt(validBefore),
         bytes32(nonce),

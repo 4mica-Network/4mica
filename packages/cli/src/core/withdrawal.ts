@@ -5,9 +5,22 @@ import type { withSession } from "./session.js";
 
 type Client = Parameters<Parameters<typeof withSession>[1]>[0];
 
+/**
+ * The address a withdrawal pays when that is not the wallet itself:
+ * the one worth showing, since everything else pays the wallet.
+ */
+export const paidElsewhere = (
+  recipient: string | undefined,
+  wallet: string,
+): string | undefined =>
+  recipient !== undefined && recipient.toLowerCase() !== wallet.toLowerCase()
+    ? recipient
+    : undefined;
+
 export const withdrawalFields = (result: WithdrawResult): string =>
   fields([
     ["asset", result.asset.symbol],
+    ["paid to", result.recipient],
     ["transaction", result.txHash],
     ["network", result.network],
     ["explorer", result.explorerUrl],

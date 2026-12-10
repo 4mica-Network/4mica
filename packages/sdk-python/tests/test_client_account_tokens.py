@@ -79,18 +79,26 @@ async def test_assets_are_parsed_from_the_gateway_into_checksummed_positions():
 
 async def test_a_withdrawal_request_carries_the_grace_period_it_was_made_under():
     stored = {"timestamp": "1700000000", "amount": "0x10", "grace_period": 7_200}
-    account, gateway = account_with(views_gateway(withdrawal_request=stored))
+    account, gateway = account_with(
+        views_gateway(withdrawal_request=stored, withdrawal_recipient=RECIPIENT)
+    )
     request = await account.withdrawal_request(TOKEN_ADDRESS.lower())
     gateway.withdrawal_request.assert_awaited_once_with(TEST_ADDRESS, TOKEN_ADDRESS)
-    assert request == WithdrawalRequest(TOKEN_ADDRESS, 16, 1_700_000_000, 7_200)
+    gateway.withdrawal_recipient.assert_awaited_once_with(TEST_ADDRESS, TOKEN_ADDRESS)
+    assert request == WithdrawalRequest(
+        TOKEN_ADDRESS, 16, 1_700_000_000, 7_200, RECIPIENT
+    )
     assert request.ready_at == 1_700_007_200
 
 
 async def test_no_withdrawal_request_reads_as_none_and_defaults_to_native():
     empty = {"timestamp": 0, "amount": 0, "grace_period": 0}
-    account, gateway = account_with(views_gateway(withdrawal_request=empty))
+    account, gateway = account_with(
+        views_gateway(withdrawal_request=empty, withdrawal_recipient=TEST_ADDRESS)
+    )
     assert await account.withdrawal_request() is None
     gateway.withdrawal_request.assert_awaited_once_with(TEST_ADDRESS, ZERO)
+    gateway.withdrawal_recipient.assert_not_awaited()
 
 
 async def test_an_account_with_no_assets_has_no_positions():

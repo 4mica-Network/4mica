@@ -145,6 +145,13 @@ pub enum WithdrawError {
     InsufficientAvailable,
     #[error("no withdrawal requested")]
     NoWithdrawalRequested,
+    /// A request for this asset is already pending. Cancel or finalize it before requesting
+    /// again. Deployments that predate this check overwrite the pending request instead.
+    #[error("a withdrawal request for this asset is already pending")]
+    AlreadyRequested,
+    /// The payout recipient is one the Treasury refuses, such as the Treasury itself.
+    #[error("invalid withdrawal recipient")]
+    InvalidRecipient,
     #[error("grace period not elapsed")]
     GracePeriodNotElapsed,
     #[error("transfer failed")]
@@ -710,6 +717,8 @@ impl_from_alloy_error!(WithdrawError, Core4Mica::Core4MicaErrors, {
     Core4Mica::Core4MicaErrors::AmountZero(_) => Self::AmountZero,
     Core4Mica::Core4MicaErrors::InsufficientAvailable(_) => Self::InsufficientAvailable,
     Core4Mica::Core4MicaErrors::NoWithdrawalRequested(_) => Self::NoWithdrawalRequested,
+    Core4Mica::Core4MicaErrors::WithdrawalAlreadyRequested(_) => Self::AlreadyRequested,
+    Core4Mica::Core4MicaErrors::InvalidRecipient(_) => Self::InvalidRecipient,
     Core4Mica::Core4MicaErrors::GracePeriodNotElapsed(_) => Self::GracePeriodNotElapsed,
     Core4Mica::Core4MicaErrors::TransferFailed(_) => Self::TransferFailed,
     Core4Mica::Core4MicaErrors::UnsupportedAsset(err) => Self::UnsupportedAsset(err.asset),
@@ -748,8 +757,24 @@ impl_from_alloy_error!(DepositError, Core4Mica::Core4MicaErrors, {
     },
 });
 
+mod legacy {
+    alloy::sol! {
+        /// Raised by ClearingHouse deployments older than the vendored ABI, which no longer
+        /// declares it. Still decoded so a claim against one keeps its typed error.
+        error ClaimExceedsFundedLiquidity(uint256 available, uint256 requested);
+    }
+}
+
 impl From<alloy_contract::Error> for SettlementError {
     fn from(e: alloy_contract::Error) -> Self {
+        if let Some(data) = e.as_revert_data()
+            && let Ok(err) = legacy::ClaimExceedsFundedLiquidity::abi_decode(&data)
+        {
+            return Self::ClaimExceedsFundedLiquidity {
+                available: err.available,
+                requested: err.requested,
+            };
+        }
         if e.as_decoded_interface_error::<ClearingHouse::ClearingHouseErrors>()
             .is_none()
             && let Some(mapped) = e
@@ -825,12 +850,6 @@ impl SettlementError {
                 available: err.available,
                 required: err.required,
             },
-            ClearingHouse::ClearingHouseErrors::ClaimExceedsFundedLiquidity(err) => {
-                Self::ClaimExceedsFundedLiquidity {
-                    available: err.available,
-                    requested: err.requested,
-                }
-            }
             ClearingHouse::ClearingHouseErrors::ClaimConversionShortfall(err) => {
                 Self::ClaimConversionShortfall {
                     requested: err.requested,
@@ -885,6 +904,42 @@ mod tests {
             message: "execution reverted".into(),
             data: Some(data),
         }))
+    }
+
+    /// The vendored ClearingHouse ABI dropped this error, but deployments that predate it still
+    /// raise it on an underfunded claim.
+    #[test]
+    fn a_claim_refused_by_an_older_clearing_house_keeps_its_typed_error() {
+        let revert = legacy::ClaimExceedsFundedLiquidity {
+            available: U256::from(5),
+            requested: U256::from(9),
+        };
+        let error = SettlementError::from(reverting(revert.abi_encode()));
+        assert!(
+            matches!(
+                error,
+                SettlementError::ClaimExceedsFundedLiquidity { available, requested }
+                    if available == U256::from(5) && requested == U256::from(9)
+            ),
+            "{error:?}"
+        );
+    }
+
+    #[test]
+    fn a_second_pending_request_and_a_refused_recipient_are_typed() {
+        let error = WithdrawError::from(reverting(
+            Core4Mica::WithdrawalAlreadyRequested {}.abi_encode(),
+        ));
+        assert!(
+            matches!(error, WithdrawError::AlreadyRequested),
+            "{error:?}"
+        );
+
+        let error = WithdrawError::from(reverting(Core4Mica::InvalidRecipient {}.abi_encode()));
+        assert!(
+            matches!(error, WithdrawError::InvalidRecipient),
+            "{error:?}"
+        );
     }
 
     #[test]
