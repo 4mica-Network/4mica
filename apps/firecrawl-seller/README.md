@@ -3,13 +3,21 @@
 An MCP server that resells Firecrawl through the API proxy (`apps/proxy`), paid per call over
 x402 with `4mica-credit`. It holds no Firecrawl key.
 
+Each tool is a Firecrawl endpoint of the same name, and takes the endpoint's request body as is,
+limited to the fields that keep a call within its cap (no JSON or screenshot formats, proxies or
+page actions).
+
 | Tool | Cap | Firecrawl |
 | --- | --- | --- |
-| `scrape` | $0.01 | `POST /v2/scrape`, markdown |
-| `search` | $0.004 | `POST /v2/search`, up to 10 results |
-| `map` | $0.002 | `POST /v2/map` |
+| `scrape` | $0.01 | `POST /v2/scrape` |
+| `batch_scrape` | $0.02 | `POST /v2/batch/scrape`, up to 10 URLs |
+| `batch_scrape_status` | free | `GET /v2/batch/scrape/{id}` |
+| `cancel_batch_scrape` | free | `DELETE /v2/batch/scrape/{id}` |
 | `crawl` | $0.02 | `POST /v2/crawl`, up to 10 pages |
 | `crawl_status` | free | `GET /v2/crawl/{id}` |
+| `cancel_crawl` | free | `DELETE /v2/crawl/{id}` |
+| `map` | $0.002 | `POST /v2/map` |
+| `search` | $0.004 | `POST /v2/search`, up to 10 results |
 
 ## Flow
 
@@ -20,8 +28,8 @@ x402 with `4mica-credit`. It holds no Firecrawl key.
    (the guarantee issued) only if the call succeeded.
 3. The proxy answers with `x-proxy-cost`, what the call cost at the price of the Firecrawl plan that
    served it (0 on a free plan). The seller pays the rest of the cap back as a `4mica-credit`
-   guarantee from its own wallet to the buyer. For `crawl` this happens on the first `crawl_status` that carries the
-   proxy's `x-proxy-job-cost`.
+   guarantee from its own wallet to the buyer. For a job (`crawl`, `batch_scrape`) this happens on the first
+   status or cancel call that carries the proxy's `x-proxy-job-cost`.
 
 The seller wallet needs 4mica collateral of its own, since each refund locks some until the
 cycle commits.

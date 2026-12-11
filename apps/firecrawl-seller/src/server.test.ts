@@ -221,7 +221,7 @@ describe("firecrawl seller", () => {
     expect(refund).toHaveBeenCalledTimes(2);
   });
 
-  it("does not charge a crawl Firecrawl gave no id for", async () => {
+  it("does not charge a job Firecrawl gave no id for", async () => {
     const { client, settle } = await connect(() => ({
       ok: true,
       status: 200,
@@ -234,7 +234,7 @@ describe("firecrawl seller", () => {
     });
 
     expect(result.isError).toBe(true);
-    expect(texts(result)[0]).toContain("Firecrawl started no crawl");
+    expect(texts(result)[0]).toContain("Firecrawl started no job");
     expect(settle).not.toHaveBeenCalled();
   });
 
@@ -295,7 +295,31 @@ describe("firecrawl seller", () => {
     expect(polls[1]?.[1]).toBe("Cost 4000 of a 20000 cap; refunded 16000.");
   });
 
-  it("does not poll a crawl it did not start", async () => {
+  it("follows a batch scrape at its own endpoints, not a crawl's", async () => {
+    const { client, calls } = await connect((call) => ({
+      ok: true,
+      status: 200,
+      text:
+        call.method === "POST"
+          ? JSON.stringify({ success: true, id: CRAWL })
+          : '{"status":"cancelled"}',
+      cost: 20_000,
+    }));
+
+    await client.callTool("batch_scrape", { urls: ["https://example.com"] });
+    await client.callTool("batch_scrape_status", { id: CRAWL });
+    await client.callTool("cancel_batch_scrape", { id: CRAWL });
+    const asCrawl = await client.callTool("crawl_status", { id: CRAWL });
+
+    expect(asCrawl.isError).toBe(true);
+    expect(calls.map(({ method, path }) => `${method} ${path}`)).toEqual([
+      "POST /v2/batch/scrape",
+      `GET /v2/batch/scrape/${CRAWL}`,
+      `DELETE /v2/batch/scrape/${CRAWL}`,
+    ]);
+  });
+
+  it("does not follow a job it did not start", async () => {
     const { client, calls } = await connect(() => {
       throw new Error("unreachable");
     });

@@ -11,10 +11,10 @@ import {
   MCP_PAYMENT_RESPONSE_META_KEY,
 } from "@x402/mcp";
 import { type Billing, payerOf } from "./billing.js";
-import { Crawls } from "./crawls.js";
+import { Jobs } from "./jobs.js";
 import type { CallProxy } from "./proxy.js";
 import { Refunds } from "./refunds.js";
-import { type CrawlStatusTool, type PaidTool, TOOLS } from "./tools.js";
+import { JOB_INPUT, type JobTool, type PaidTool, TOOLS } from "./tools.js";
 
 interface TextResult {
   [key: string]: unknown;
@@ -23,19 +23,19 @@ interface TextResult {
   _meta?: Record<string, unknown>;
 }
 
-/** Carry a call's cost and crawl id from before settlement to after it. */
+/** Carry a call's cost and started job's id from before settlement to after it. */
 const COST_META = "proxy/cost";
-const CRAWL_META = "proxy/crawl";
+const JOB_META = "proxy/job";
 
 /**
  * Sells Firecrawl through the proxy as MCP tools. A paid tool:
  * 1. charges its cap up front (`@x402/mcp` verifies the payment);
  * 2. calls Firecrawl, and the cap is settled only if that succeeded;
- * 3. refunds what the call did not use; a crawl's refund waits for `crawl_status` to see it finish.
+ * 3. refunds what the call did not use; a job's refund waits for its status or cancel tool to see it finish.
  */
 export class FirecrawlSeller {
   private readonly refunds: Refunds;
-  private readonly crawls = new Crawls();
+  private readonly jobs = new Jobs();
 
   constructor(
     private readonly billing: Billing,
@@ -49,7 +49,7 @@ export class FirecrawlSeller {
     const mcp = new McpServer({ name: "firecrawl", version: "0.0.0" });
     for (const tool of TOOLS) {
       if (tool.kind === "paid") this.registerPaidTool(mcp, tool);
-      else this.registerCrawlStatus(mcp, tool);
+      else this.registerJobTool(mcp, tool);
     }
     return mcp;
   }
@@ -76,8 +76,8 @@ export class FirecrawlSeller {
       const result = (await charged(args, extra)) as TextResult;
       const buyer = payerOf(extra._meta);
       if (!buyer || !isSettled(result)) return result;
-      return tool.startsCrawl
-        ? this.holdCrawl(cap, buyer, result)
+      return tool.startsJob
+        ? this.holdJob(tool, cap, buyer, result)
         : this.refund(tool, cap, buyer, result);
     };
     mcp.registerTool(
@@ -97,21 +97,23 @@ export class FirecrawlSeller {
     const payer = payerOf(meta);
     if (!payer) return failure("The payment names no payer.");
     const response = await this.proxy({
-      ...tool.request(args),
+      method: tool.method,
+      path: tool.path,
+      body: args,
       payer,
       maxCost: tool.cap,
     });
     if (!response.ok) {
       return failure(`Firecrawl failed (${response.status}): ${response.text}`);
     }
-    // Read here, not after settling: a crawl without an id could never be refunded.
-    const crawl = tool.startsCrawl ? crawlId(response.text) : undefined;
-    if (tool.startsCrawl && !crawl) {
-      return failure(`Firecrawl started no crawl: ${response.text}`);
+    // Read here, not after settling: a job without an id could never be refunded.
+    const job = tool.startsJob ? jobId(response.text) : undefined;
+    if (tool.startsJob && !job) {
+      return failure(`Firecrawl started no job: ${response.text}`);
     }
     return {
       content: [text(response.text)],
-      _meta: { [COST_META]: response.cost, [CRAWL_META]: crawl },
+      _meta: { [COST_META]: response.cost, [JOB_META]: job },
     };
   }
 
@@ -128,48 +130,49 @@ export class FirecrawlSeller {
     return result;
   }
 
-  /** Keeps a crawl's cap until `crawl_status` sees it finish. */
-  private holdCrawl(
+  /** Keeps a job's cap until its status or cancel tool sees it finish. */
+  private holdJob(
+    tool: PaidTool,
     cap: PaymentRequirements,
     buyer: string,
     result: TextResult,
   ): TextResult {
-    this.crawls.start(String(result._meta?.[CRAWL_META]), buyer, cap);
+    const id = String(result._meta?.[JOB_META]);
+    this.jobs.start(id, { buyer, cap, path: tool.path });
     result.content.push(
       text(
-        `Charged the ${cap.amount} cap; crawl_status refunds what the crawl leaves unused.`,
+        `Charged the ${cap.amount} cap; what the job leaves unused is refunded once it finishes.`,
       ),
     );
     return result;
   }
 
-  private registerCrawlStatus(mcp: McpServer, tool: CrawlStatusTool) {
+  private registerJobTool(mcp: McpServer, tool: JobTool) {
     mcp.registerTool(
       tool.name,
-      { description: tool.description, inputSchema: tool.input },
-      (args) => this.crawlStatus(tool, args),
+      { description: tool.description, inputSchema: JOB_INPUT },
+      ({ id }) => this.followJob(tool, id),
     );
   }
 
-  /** A crawl's progress; refunds its unused cap the first time it shows the crawl finished. */
-  private async crawlStatus(
-    tool: CrawlStatusTool,
-    args: { id: string },
-  ): Promise<TextResult> {
-    const crawl = this.crawls.find(args.id);
-    if (!crawl) return failure("Unknown crawl id.");
+  /** Calls Firecrawl about a job; refunds its unused cap the first time an answer shows it finished. */
+  private async followJob(tool: JobTool, id: string): Promise<TextResult> {
+    const job = this.jobs.find(id);
+    // A crawl's id is no batch scrape's, and the other way around.
+    if (job?.path !== tool.path) return failure("Unknown id.");
     const response = await this.proxy({
-      ...tool.request(args),
-      payer: crawl.buyer,
+      method: tool.method,
+      path: `${tool.path}/${id}`,
+      payer: job.buyer,
       maxCost: 0,
     });
     if (!response.ok) {
       return failure(`Firecrawl failed (${response.status}): ${response.text}`);
     }
     const result: TextResult = { content: [text(response.text)] };
-    if (response.jobCost !== undefined && this.crawls.claimRefund(crawl)) {
+    if (response.jobCost !== undefined && this.jobs.claimRefund(job)) {
       const used = this.billing.amount(response.jobCost);
-      const { cap, buyer } = crawl;
+      const { cap, buyer } = job;
       result.content.push(text(await this.refunds.pay({ cap, buyer, used })));
     }
     return result;
@@ -191,8 +194,8 @@ function isSettled(result: TextResult): boolean {
   return !result.isError && settlement?.success === true;
 }
 
-/** The id in Firecrawl's answer to a crawl it started. */
-function crawlId(body: string): string | undefined {
+/** The id in Firecrawl's answer to a job it started. */
+function jobId(body: string): string | undefined {
   try {
     const { id } = JSON.parse(body) as { id?: unknown };
     return typeof id === "string" && id ? id : undefined;
