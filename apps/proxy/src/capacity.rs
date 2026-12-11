@@ -307,6 +307,9 @@ impl Capacity {
             pipe.incr(key, actual_cost as i64 - *reserved as i64)
                 .ignore();
         }
+        if pipe.is_empty() {
+            return Ok(());
+        }
         pipe.query_async(&mut self.conn.clone()).await
     }
 
