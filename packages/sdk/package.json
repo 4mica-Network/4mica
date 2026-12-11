@@ -6,7 +6,7 @@
   "type": "module",
   "repository": {
     "type": "git",
-    "url": "https://github.com/4mica-Network/homepage.git",
+    "url": "https://github.com/4mica-Network/4mica.git",
     "directory": "packages/sdk"
   },
   "homepage": "https://github.com/4mica-Network/homepage/tree/main/packages/sdk#readme",

@@ -1,76 +1,252 @@
-name: Release SDK
+name: Release
 
+# Publishes every package whose version in main is not on its registry yet:
+# npm (@4mica/sdk, @4mica/cli, @4mica/x402), PyPI (sdk-4mica, 4mica-x402),
+# crates.io (sdk-4mica) and the facilitator image on GHCR. Versions are set
+# before this runs, by `pnpm version-packages` in a pull request into dev; see
+# packages/release/README.md. Re-running it after a partial failure publishes
+# only what is still missing.
+#
+# npm, PyPI and crates.io trust this file by name (trusted publishing), so no
+# registry token is stored anywhere: renaming the file breaks publishing.
 on:
   workflow_dispatch:
 
-concurrency: ${{ github.workflow }}-${{ github.ref }}
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+permissions: {}
 
 jobs:
-  # What is published is scanned first: the CLI holds wallet keys, and the
-  # SDK signs with them.
+  plan:
+    name: What to publish
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: read
+    outputs:
+      npm: ${{ steps.plan.outputs.npm }}
+      sdk_python: ${{ steps.plan.outputs.sdk_python }}
+      x402_python: ${{ steps.plan.outputs.x402_python }}
+      sdk_rust: ${{ steps.plan.outputs.sdk_rust }}
+      facilitator: ${{ steps.plan.outputs.facilitator }}
+    steps:
+      - name: Only main is released
+        if: github.ref != 'refs/heads/main'
+        run: |
+          echo "::error::Release runs on main only; this run is on ${GITHUB_REF}."
+          exit 1
+
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+
+      - name: No unversioned changesets
+        run: node packages/release/src/cli.ts no-pending
+
+      - name: Manifests match package.json
+        run: node packages/release/src/cli.ts verify
+
+      - name: Find unpublished versions
+        id: plan
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node packages/release/src/cli.ts plan
+
+  # The CLI holds wallet keys and the SDK signs with them: what goes to npm is
+  # scanned first.
   scan:
     name: Dependency scan
+    needs: plan
+    if: needs.plan.outputs.npm != ''
+    permissions:
+      contents: read
     uses: ./.github/workflows/dependency-scan.yml
     with:
       filters: '["@4mica/cli...","@4mica/sdk...","@4mica/x402..."]'
 
-  release:
-    name: Version & publish @4mica/sdk*
-    needs: scan
+  npm:
+    name: npm
+    needs: [plan, scan]
+    if: needs.plan.outputs.npm != ''
     runs-on: ubuntu-latest
+    environment: npm
     permissions:
-      contents: write
-      pull-requests: write
+      contents: read
       id-token: write
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
         with:
-          fetch-depth: 0
+          persist-credentials: false
 
-      - name: Install pnpm
-        uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@v4
 
-      - name: Use Node.js
-        uses: actions/setup-node@v4
+      - uses: actions/setup-node@v4
         with:
           node-version-file: .nvmrc
           cache: pnpm
           registry-url: https://registry.npmjs.org
 
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile
+      - name: npm supports trusted publishing
+        run: |
+          v=$(npm --version)
+          node -e '
+            const [a, b, c] = process.argv[1].split(".").map(Number);
+            process.exit(a > 11 || (a === 11 && (b > 5 || (b === 5 && c >= 1))) ? 0 : 1);
+          ' "$v" || { echo "::error::npm $v is older than 11.5.1 and cannot use trusted publishing"; exit 1; }
 
-      - name: Lint
-        run: pnpm lint
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm lint
+      - run: pnpm test
 
-      - name: Test
-        run: pnpm test
-
-      # Only the packages this workflow publishes. The apps need runtime secrets
-      # (DATABASE_URL and friends) to build and are deployed by their own workflows.
       - name: Build
-        run: pnpm turbo run build --filter='@4mica/sdk*' --filter=@4mica/cli --filter=@4mica/x402
+        run: pnpm turbo run build --filter=@4mica/sdk --filter=@4mica/cli --filter=@4mica/x402
 
       - name: CLI snapshot is current
         run: git diff --exit-code -- packages/cli/snapshot.json
 
-      # Same scope: turbo schedules `build` for every package in the graph when a task
-      # depends on it, so an unscoped run would build the apps again.
       - name: Verify package exports
-        run: pnpm turbo run check:exports --filter='@4mica/sdk*' --filter=@4mica/cli --filter=@4mica/x402
+        run: pnpm turbo run check:exports --filter=@4mica/sdk --filter=@4mica/cli --filter=@4mica/x402
 
-      - name: Create Release PR or publish
-        uses: changesets/action@v1
+      # Skips versions npm already has. Trusted publishing signs provenance
+      # without any setting.
+      - name: Publish
+        run: pnpm exec changeset publish
+
+  sdk-python:
+    name: PyPI sdk-4mica
+    needs: plan
+    if: needs.plan.outputs.sdk_python != ''
+    runs-on: ubuntu-latest
+    environment: pypi
+    permissions:
+      contents: read
+      id-token: write
+    defaults:
+      run:
+        working-directory: packages/sdk-python
+    steps:
+      - uses: actions/checkout@v4
         with:
-          version: pnpm run version-packages
-          publish: pnpm run release
-          commit: "chore(release): version @4mica/sdk packages"
-          title: "chore(release): version @4mica/sdk packages"
+          persist-credentials: false
+
+      - uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.12"
+
+      - run: uv sync --extra dev
+      - run: uv run pytest -q
+      - run: uv build
+
+      - uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          packages-dir: packages/sdk-python/dist
+
+  x402-python:
+    name: PyPI 4mica-x402
+    # After sdk-4mica, which it depends on, when both are released.
+    needs: [plan, sdk-python]
+    if: >-
+      always() && needs.plan.result == 'success' && needs.plan.outputs.x402_python != ''
+      && (needs.sdk-python.result == 'success' || needs.sdk-python.result == 'skipped')
+    runs-on: ubuntu-latest
+    environment: pypi
+    permissions:
+      contents: read
+      id-token: write
+    defaults:
+      run:
+        working-directory: apps/facilitator/packages/python/x402
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.12"
+
+      - run: uv sync --python 3.12 --extra dev --extra fastapi --extra flask --extra httpx
+      - run: uv run python -m pytest -q
+      - run: uv build
+
+      - uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          packages-dir: apps/facilitator/packages/python/x402/dist
+
+  sdk-rust:
+    name: crates.io sdk-4mica
+    needs: plan
+    if: needs.plan.outputs.sdk_rust != ''
+    runs-on: ubuntu-latest
+    environment: crates-io
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: rust-lang/crates-io-auth-action@v1
+        id: auth
+
+      - name: Publish
+        run: cargo publish --locked -p sdk-4mica
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
-          # Signed provenance: npm shows which commit and workflow built the
-          # tarball. Needs the id-token permission above.
-          NPM_CONFIG_PROVENANCE: "true"
+          CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
+
+  facilitator:
+    name: Facilitator image
+    needs: plan
+    if: needs.plan.outputs.facilitator != ''
+    permissions:
+      contents: read
+      packages: write
+    uses: ./.github/workflows/facilitator-release.yml
+    with:
+      version: ${{ needs.plan.outputs.facilitator }}
+
+  # Tags what was published as `<package>@<version>`, also after a partial
+  # failure. A tag that already exists is left alone.
+  tag:
+    name: Tag releases
+    needs: [plan, npm, sdk-python, x402-python, sdk-rust, facilitator]
+    if: always() && needs.plan.result == 'success'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Tag
+        env:
+          NPM: ${{ needs.npm.result == 'success' && needs.plan.outputs.npm || '' }}
+          SDK_PYTHON: ${{ needs.sdk-python.result == 'success' && needs.plan.outputs.sdk_python || '' }}
+          X402_PYTHON: ${{ needs.x402-python.result == 'success' && needs.plan.outputs.x402_python || '' }}
+          SDK_RUST: ${{ needs.sdk-rust.result == 'success' && needs.plan.outputs.sdk_rust || '' }}
+          FACILITATOR: ${{ needs.facilitator.result == 'success' && needs.plan.outputs.facilitator || '' }}
+        run: |
+          set -euo pipefail
+          tags=()
+          for t in $NPM; do tags+=("$t"); done
+          if [ -n "$SDK_PYTHON" ]; then tags+=("@4mica/sdk-python@$SDK_PYTHON"); fi
+          if [ -n "$X402_PYTHON" ]; then tags+=("@4mica/x402-python@$X402_PYTHON"); fi
+          if [ -n "$SDK_RUST" ]; then tags+=("@4mica/sdk-rust@$SDK_RUST"); fi
+          if [ -n "$FACILITATOR" ]; then tags+=("@4mica/facilitator@$FACILITATOR"); fi
+          for tag in "${tags[@]}"; do
+            if git ls-remote --exit-code --tags origin "refs/tags/$tag" >/dev/null; then
+              echo "$tag already exists"
+            else
+              git tag "$tag" "$GITHUB_SHA"
+              git push origin "refs/tags/$tag"
+              echo "- \`$tag\`" >> "$GITHUB_STEP_SUMMARY"
+            fi
+          done

@@ -1,0 +1,6 @@
+{
+  "name": "@4mica/x402-python",
+  "version": "2.2.1",
+  "private": true,
+  "description": "Version source for 4mica-x402 on PyPI. Changesets bumps it here and `pnpm version-packages` copies it into pyproject.toml; see packages/release."
+}

@@ -1,0 +1,18 @@
+{
+  "name": "@4mica/release",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Release tooling: keeps the PyPI, crates.io and image versions in step with Changesets, and tells the Release workflow what is still unpublished.",
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "clean": "rm -rf .turbo"
+  },
+  "devDependencies": {
+    "@4mica/tsconfig": "workspace:*",
+    "@types/node": "catalog:node24",
+    "typescript": "catalog:typescript-latest",
+    "vitest": "catalog:"
+  }
+}

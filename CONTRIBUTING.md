@@ -211,16 +211,22 @@ and `pnpm test`, so both must pass to commit. For editor setup, see the
 
 ## Changesets & releases
 
-For any change to a published package (the SDK, `@4mica/x402`, or the CLI), add a
-changeset describing the change:
+Every pull request into `dev` that changes shipped code in a published package
+needs a changeset, and CI fails one without it. The published packages are the
+SDKs (TypeScript, Python, Rust), `@4mica/x402` and its Python twin, the CLI and
+the facilitator image.
 
 ```bash
-pnpm changeset
+pnpm changeset          # pick the packages and the bump, write the changelog line
+pnpm changeset --empty  # the change ships nothing
 ```
 
 - Each package versions **independently**.
-- `apps/dashboard` and other `private` packages are not published, so they don't
-  need a changeset.
+- Tests, docs and manifests do not count as shipped code; the exact paths are
+  in `packages/release/src/targets.ts`.
+- Releasing is `pnpm version-packages` in a pull request into `dev`, a
+  promotion, then the Release workflow; see
+  [`packages/release/README.md`](./packages/release/README.md).
 
 ## Pull requests
 
@@ -231,7 +237,7 @@ pnpm changeset
    git checkout -b feat/your-change
    ```
 
-3. Make your change and add a changeset if it touches a published package.
+3. Make your change and add a changeset if it changes a published package.
 4. Run the quality gates above.
 5. Open a pull request with a concise description, screenshots for UI changes,
    and any environment/deployment notes.
