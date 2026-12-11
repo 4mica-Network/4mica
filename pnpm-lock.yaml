@@ -138,6 +138,9 @@ catalogs:
     '@x402/fetch':
       specifier: 2.33.0
       version: 2.33.0
+    '@x402/mcp':
+      specifier: 2.33.0
+      version: 2.33.0
     ahooks:
       specifier: ^3.9.7
       version: 3.9.7
@@ -390,7 +393,7 @@ overrides:
   proxy-addr@>=1.1.0 <2.0.8: ^2.0.8
   uuid@<11.1.1: ^11.1.1
   ws@>=7.0.0 <7.5.14: ^7.5.14
-  ws@>=8.0.0 <8.23.0: ^8.23.0
+  ws@>=8.0.0 <8.23.0: ^8.23.1
 
 importers:
 
@@ -886,6 +889,52 @@ importers:
       vitest:
         specifier: 'catalog:'
         version: 4.1.8(@opentelemetry/api@1.10.0)(@types/node@26.3.0)(@vitest/coverage-v8@4.1.8)(@vitest/ui@4.1.8)(jsdom@29.1.1(@noble/hashes@2.4.0))(vite@8.3.8(@types/node@26.3.0)(esbuild@0.28.1)(jiti@2.7.0)(tsx@4.22.4)(yaml@2.9.0))
+
+  apps/firecrawl-seller:
+    dependencies:
+      '@4mica/x402':
+        specifier: workspace:*
+        version: link:../facilitator/packages/typescript/x402
+      '@modelcontextprotocol/sdk':
+        specifier: 'catalog:'
+        version: 1.30.0(zod@3.25.76)
+      '@x402/core':
+        specifier: 'catalog:'
+        version: 2.33.0
+      '@x402/mcp':
+        specifier: 'catalog:'
+        version: 2.33.0
+      dotenv:
+        specifier: 'catalog:'
+        version: 17.4.2
+      viem:
+        specifier: 'catalog:'
+        version: 2.54.3(bufferutil@4.1.0)(typescript@5.9.3)(utf-8-validate@5.0.10)(zod@3.25.76)
+      zod:
+        specifier: 'catalog:'
+        version: 3.25.76
+    devDependencies:
+      '@4mica/sdk':
+        specifier: workspace:*
+        version: link:../../packages/sdk
+      '@4mica/tsconfig':
+        specifier: workspace:*
+        version: link:../../packages/tsconfig
+      '@types/express':
+        specifier: 'catalog:'
+        version: 5.0.6
+      '@types/node':
+        specifier: catalog:node24
+        version: 24.12.4
+      tsx:
+        specifier: 'catalog:'
+        version: 4.22.4
+      typescript:
+        specifier: catalog:typescript-latest
+        version: 5.9.3
+      vitest:
+        specifier: 'catalog:'
+        version: 4.1.8(@opentelemetry/api@1.10.0)(@types/node@24.12.4)(@vitest/coverage-v8@4.1.8)(@vitest/ui@4.1.8)(jsdom@29.1.1(@noble/hashes@2.4.0))(vite@8.3.8(@types/node@24.12.4)(esbuild@0.28.1)(jiti@2.7.0)(tsx@4.22.4)(yaml@2.9.0))
 
   apps/playground:
     dependencies:
@@ -3585,6 +3634,16 @@ packages:
       '@cfworker/json-schema':
         optional: true
 
+  '@modelcontextprotocol/sdk@1.32.2':
+    resolution: {integrity: sha512-SWsVtH/0vULSQStoZ6xxH2K09Li8fXYTMC64ZeogCdpZ3XSi1eCPOByV1OpuJxuI3OcmHhosDWYyii07tpPsLw==}
+    engines: {node: '>=18'}
+    peerDependencies:
+      '@cfworker/json-schema': ^4.1.1
+      zod: ^3.25 || ^4.0
+    peerDependenciesMeta:
+      '@cfworker/json-schema':
+        optional: true
+
   '@msgpack/msgpack@3.1.3':
     resolution: {integrity: sha512-47XIizs9XZXvuJgoaJUIE2lFoID8ugvc0jzSHP+Ptfk8nTbnR8g788wv48N03Kx0UkAv559HWRQ3yzOgzlRNUA==}
     engines: {node: '>= 18'}
@@ -5586,7 +5645,7 @@ packages:
     engines: {node: '>=20.18.0'}
     peerDependencies:
       typescript: '>=5.3.3'
-      ws: ^8.23.0
+      ws: ^8.23.1
 
   '@solana/rpc-subscriptions-channel-websocket@5.5.1':
     resolution: {integrity: sha512-7tGfBBrYY8TrngOyxSHoCU5shy86iA9SRMRrPSyBhEaZRAk6dnbdpmUTez7gtdVo0BCvh9nzQtUycKWSS7PnFQ==}
@@ -6908,6 +6967,9 @@ packages:
 
   '@x402/fetch@2.33.0':
     resolution: {integrity: sha512-jnV0ZE8gQ7/0u6Se2EM7nszVJp0aeL1WwCLOWp/8vAglXLPyPMXJfV/xVaNbBfEiFCMKKW/85TQaKB7z7aPIUA==}
+
+  '@x402/mcp@2.33.0':
+    resolution: {integrity: sha512-7u0owSnLKagELJMGrUdcFnU3Fy1QkiL2A5aUzlSBWx6zErRSyltpjiIJWeDG5xuNI4buPrDfUWZYNegcBP1XYg==}
 
   '@x402/paywall@2.33.0':
     resolution: {integrity: sha512-0cxrvYWf4xZEW9wTv7uZjDj5q/lAwhV2hFHPoQhM1uEZFDejvngHmgCA4WGsRjaRDxFjSAVI2wea3KmaNYUOIQ==}
@@ -12056,9 +12118,6 @@ packages:
   zod@3.25.76:
     resolution: {integrity: sha512-gzUt/qt81nXsFGKIFcC3YnfEAx5NkunCfnDlvuBSSFS02bcXu4Lmea0AFIUwbLWxWPx3d9p8S5QoaujKcNQxcQ==}
 
-  zod@4.4.3:
-    resolution: {integrity: sha512-ytENFjIJFl2UwYglde2jchW2Hwm4GJFLDiSXWdTrJQBIN9Fcyp7n4DhxJEiWNAJMV1/BqWfW/kkg71UDcHJyTQ==}
-
   zod@4.6.7:
     resolution: {integrity: sha512-g8W2D2kU6a8untc053fX1uVBKzM7yqAxW/3zwk83+6RyF2+SKOuV+c0wBDhUwzV1PaGapmZH+rmcUzPf+3CGwg==}
 
@@ -13879,6 +13938,28 @@ snapshots:
       raw-body: 3.0.2
       zod: 3.25.76
       zod-to-json-schema: 3.25.2(zod@3.25.76)
+    transitivePeerDependencies:
+      - supports-color
+
+  '@modelcontextprotocol/sdk@1.32.2(zod@4.6.7)':
+    dependencies:
+      '@hono/node-server': 1.19.14(hono@4.12.27)
+      ajv: 8.20.0
+      ajv-formats: 3.0.1(ajv@8.20.0)
+      content-type: 1.0.5
+      cors: 2.8.6
+      cross-spawn: 7.1.2
+      eventsource: 3.0.7
+      eventsource-parser: 3.1.1
+      express: 5.3.0
+      express-rate-limit: 8.7.0(express@5.3.0)
+      hono: 4.12.27
+      jose: 6.2.3
+      json-schema-typed: 8.0.2
+      pkce-challenge: 5.0.1
+      raw-body: 3.0.2
+      zod: 4.6.7
+      zod-to-json-schema: 3.25.2(zod@4.6.7)
     transitivePeerDependencies:
       - supports-color
 
@@ -18286,6 +18367,15 @@ snapshots:
     dependencies:
       '@x402/core': 2.33.0
 
+  '@x402/mcp@2.33.0':
+    dependencies:
+      '@modelcontextprotocol/sdk': 1.32.2(zod@4.6.7)
+      '@x402/core': 2.33.0
+      zod: 4.6.7
+    transitivePeerDependencies:
+      - '@cfworker/json-schema'
+      - supports-color
+
   '@x402/paywall@2.33.0(@solana/sysvars@8.6.0(fastestsmallesttextencoderdecoder@1.0.22)(typescript@5.9.3))(@tanstack/query-core@5.102.3)(@types/react@19.2.16)(algosdk@3.7.0)(bufferutil@4.1.0)(fastestsmallesttextencoderdecoder@1.0.22)(ioredis@5.11.1)(react-dom@19.2.7(react@19.2.7))(react@19.2.7)(typescript@5.9.3)(use-sync-external-store@1.4.0(react@19.2.7))(utf-8-validate@5.0.10)(ws@8.23.1(bufferutil@4.1.0)(utf-8-validate@5.0.10))(zod@4.6.7)':
     dependencies:
       '@algorandfoundation/algokit-utils': 10.0.0-alpha.46
@@ -20591,7 +20681,7 @@ snapshots:
       tinyglobby: 0.2.17
       unbash: 3.0.0
       yaml: 2.9.0
-      zod: 4.4.3
+      zod: 4.6.7
 
   kuler@2.0.0: {}
 
@@ -22379,7 +22469,7 @@ snapshots:
     dependencies:
       bytes: 3.1.2
       http-errors: 2.0.1
-      iconv-lite: 0.7.2
+      iconv-lite: 0.7.3
       unpipe: 1.0.0
 
   rc9@3.0.1:
@@ -24352,9 +24442,11 @@ snapshots:
     dependencies:
       zod: 3.25.76
 
-  zod@3.25.76: {}
+  zod-to-json-schema@3.25.2(zod@4.6.7):
+    dependencies:
+      zod: 4.6.7
 
-  zod@4.4.3: {}
+  zod@3.25.76: {}
 
   zod@4.6.7: {}
 

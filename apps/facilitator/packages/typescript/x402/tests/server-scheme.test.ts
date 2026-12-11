@@ -1,4 +1,5 @@
 import { type SupportedTokenInfo, SupportedTokensResponse } from '@4mica/sdk'
+import { resolvePaymentFlow } from '@x402/core/server'
 import type { Network, PaymentRequirements } from '@x402/core/types'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
@@ -244,5 +245,24 @@ describe('FourMicaEvmScheme.enhancePaymentRequirements', () => {
     )
     expect(built.extra).toEqual({ validation, rpcUrl: 'http://localhost:3000/' })
     expect(load).not.toHaveBeenCalled()
+  })
+})
+
+describe('FourMicaEvmScheme payment flows', () => {
+  const scheme = new FourMicaEvmScheme()
+
+  it('settles after the handler unless asked otherwise', () => {
+    expect(resolvePaymentFlow(scheme, requirements({})).paymentFlow).toBe('authorization')
+  })
+
+  it('settles before the handler when the requirements ask for upfront', () => {
+    const upfront = requirements({ paymentFlow: 'upfront' })
+    expect(resolvePaymentFlow(scheme, upfront).paymentFlow).toBe('upfront')
+  })
+
+  it('refuses escrow, which needs a second settlement core has no use for', () => {
+    expect(() => resolvePaymentFlow(scheme, requirements({ paymentFlow: 'escrow' }))).toThrow(
+      /does not support paymentFlow "escrow"/
+    )
   })
 })

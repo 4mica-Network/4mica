@@ -55,13 +55,12 @@ export interface FourMicaEvmSchemeOptions {
  */
 export class FourMicaEvmScheme implements SchemeNetworkServer {
   readonly scheme = '4mica-credit'
-  // No on-wire assetTransferMethod: a claim is a claim. The signed payment is
-  // verified before the handler runs and settled (guarantee issued) after it
-  // — the library's authorization flow.
+  // `authorization` settles after the handler, but verify doesn't check
+  // collateral, so a seller whose handler costs money can use `upfront`.
   readonly defaultAssetTransferMethod = SDK_DEFAULT_ASSET_TRANSFER_METHOD
   readonly paymentFlows: Readonly<Record<string, PaymentFlowConfig>> = {
     [SDK_DEFAULT_ASSET_TRANSFER_METHOD]: {
-      supported: ['authorization'],
+      supported: ['authorization', 'upfront'],
       default: 'authorization',
     },
   }
