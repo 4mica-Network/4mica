@@ -10,10 +10,10 @@ const seller = new FirecrawlSeller(
   await FourMicaBilling.create(config),
   proxyClient(config.PROXY_URL, config.PROXY_TOKEN),
 );
-setInterval(() => seller.retryRefunds(), 60_000);
+setInterval(() => seller.sweep(), 60_000);
 
 const app = createMcpExpressApp({ host: config.HOST });
-// Stateless Streamable HTTP: a fresh server and transport per request, so any instance serves any call.
+// A fresh server and transport per request. Jobs and refunds live in memory, so run one instance.
 app.post("/mcp", async (req, res) => {
   const mcp = seller.mcpServer();
   const transport = new StreamableHTTPServerTransport({

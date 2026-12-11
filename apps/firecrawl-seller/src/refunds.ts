@@ -1,5 +1,5 @@
-import type { PaymentRequirements } from "@4mica/x402";
-import { type Billing, RefundRefused } from "./billing.js";
+import type { PaymentPayload, PaymentRequirements } from "@4mica/x402";
+import { type Billing, type RefundOutcome, refundFor } from "./billing.js";
 
 export interface Refund {
   cap: PaymentRequirements;
@@ -8,54 +8,79 @@ export interface Refund {
   used: string;
 }
 
-interface Refused {
+interface Pending {
   refund: Refund;
-  /** When it was first refused. */
+  amount: bigint;
   since: number;
+  /** Kept while its outcome is unknown, to resend unchanged. */
+  sent?: PaymentPayload;
 }
 
-// A refund still refused after a day is given up on and logged.
 const RETRY_FOR_MS = 24 * 60 * 60 * 1000;
 
-/** Pays buyers back the part of their cap a call did not use. */
-// shortcut: in memory, so a restart forgets refused refunds; persist them before running more than one instance.
+// Core checks these before it finds the guarantee a resent refund already got, so the first send
+// may have been paid.
+const AMBIGUOUS_ON_RESEND = /cycle_mismatch|stale_timestamp|duplicate_request/;
+
+/** Pays buyers back what their cap did not use. */
+// TODO: in memory, persist them before running more than one instance.
 export class Refunds {
-  private refused: Refused[] = [];
+  private pending: Pending[] = [];
 
   constructor(private readonly billing: Billing) {}
 
-  /** Refunds now and returns a note for the buyer. A refused refund is kept for `retry`. */
-  pay(refund: Refund): Promise<string> {
-    return this.attempt(refund, Date.now());
+  /** Returns a note for the buyer. */
+  async pay(refund: Refund): Promise<string> {
+    const { cap, used } = refund;
+    const cost = `Cost ${used} of a ${cap.amount} cap`;
+    const amount = refundFor(cap, used);
+    if (amount === 0n) return `${cost}; nothing to refund.`;
+    const paid = await this.attempt({ refund, amount, since: Date.now() });
+    return paid
+      ? `${cost}; refunded ${amount}.`
+      : `${cost}; the refund of ${amount} is pending and will be retried.`;
   }
 
-  // Netting credit is per cycle, so a refund refused now can succeed once the seller is paid again.
+  // A refused refund can pass once the seller is paid again in the cycle.
   async retry() {
-    const refused = this.refused;
-    this.refused = [];
-    for (const { refund, since } of refused) {
-      if (Date.now() - since > RETRY_FOR_MS) {
-        console.error("refund given up after a day of refusals:", refund);
+    const pending = this.pending;
+    this.pending = [];
+    for (const entry of pending) {
+      if (Date.now() - entry.since > RETRY_FOR_MS) {
+        console.error("refund given up after a day:", entry.refund);
         continue;
       }
-      await this.attempt(refund, since);
+      await this.attempt(entry);
     }
   }
 
-  private async attempt(refund: Refund, since: number): Promise<string> {
-    const { cap, buyer, used } = refund;
-    const cost = `Cost ${used} of a ${cap.amount} cap`;
+  private async attempt(entry: Pending): Promise<boolean> {
+    const resend = entry.sent !== undefined;
+    let outcome: RefundOutcome;
     try {
-      const refunded = await this.billing.refund(cap, buyer, used);
-      return `${cost}; refunded ${refunded ?? 0}.`;
+      const { cap, buyer } = entry.refund;
+      entry.sent ??= await this.billing.signRefund(cap, buyer, entry.amount);
+      outcome = await this.billing.sendRefund(entry.sent);
     } catch (error) {
-      console.error("refund failed:", error);
-      // Anything else may have paid, and trying again could refund twice.
-      if (!(error instanceof RefundRefused)) {
-        return `${cost}; the refund may not have gone through.`;
-      }
-      this.refused.push({ refund, since });
-      return `${cost}; the refund was refused for now and will be retried.`;
+      // If sending threw, the same refund is resent next time.
+      outcome = { status: "unknown", reason: String(error) };
     }
+
+    if (outcome.status === "paid") return true;
+    if (
+      outcome.status === "refused" &&
+      resend &&
+      AMBIGUOUS_ON_RESEND.test(outcome.reason)
+    ) {
+      console.error("refund may have been paid; check by hand:", {
+        refund: entry.refund,
+        reason: outcome.reason,
+      });
+      return false;
+    }
+    console.error(`refund ${outcome.status}:`, outcome.reason);
+    if (outcome.status === "refused") entry.sent = undefined;
+    this.pending.push(entry);
+    return false;
   }
 }

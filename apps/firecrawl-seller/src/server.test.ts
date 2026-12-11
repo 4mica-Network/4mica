@@ -1,11 +1,16 @@
 import { SupportedTokensResponse } from "@4mica/sdk";
-import type { Network } from "@4mica/x402";
+import type { Network, PaymentPayload, PaymentRequirements } from "@4mica/x402";
 import { FourMicaEvmScheme, x402ResourceServer } from "@4mica/x402/server";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import type { FacilitatorClient } from "@x402/core/server";
 import { createx402MCPClient } from "@x402/mcp";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { amountOf, type Billing, RefundRefused, refundFor } from "./billing.js";
+import {
+  amountOf,
+  type Billing,
+  perDollarRequirements,
+  type RefundOutcome,
+} from "./billing.js";
 import type { ProxyCall, ProxyResult } from "./proxy.js";
 import { FirecrawlSeller } from "./server.js";
 
@@ -27,12 +32,17 @@ async function connect(proxy: (call: ProxyCall) => ProxyResult) {
       { symbol: "USDC", address: USDC, decimals: 6 },
     ]),
   );
-  const settle = vi.fn(async () => ({
-    success: true,
-    transaction: "0xabc",
-    network: NETWORK,
-    payer: BUYER,
-  }));
+  // In order, to check the cap is settled before Firecrawl is called.
+  const steps: string[] = [];
+  const settle = vi.fn(async () => {
+    steps.push("settle");
+    return {
+      success: true,
+      transaction: "0xabc",
+      network: NETWORK,
+      payer: BUYER,
+    };
+  });
   const facilitator: FacilitatorClient = {
     getSupported: async () => ({
       kinds: [{ x402Version: 2, scheme: "4mica-credit", network: NETWORK }],
@@ -47,26 +57,36 @@ async function connect(proxy: (call: ProxyCall) => ProxyResult) {
     new FourMicaEvmScheme(),
   );
   await server.initialize();
-  const [perDollar] = await server.buildPaymentRequirements({
-    scheme: "4mica-credit",
-    network: NETWORK,
-    payTo: SELLER,
-    price: "$1",
-  });
-  if (!perDollar) throw new Error("no requirements");
+  const perDollar = await perDollarRequirements(server, NETWORK, SELLER);
 
-  const refund = vi.fn(async (cap, _buyer: string, used: string) => {
-    const amount = refundFor(cap, used);
-    return amount ? amount.toString() : undefined;
-  });
+  const signRefund = vi.fn(
+    async (cap: PaymentRequirements, buyer: string, amount: bigint) =>
+      ({
+        x402Version: 2,
+        resource: {
+          url: "mcp://firecrawl/refund",
+          description: "",
+          mimeType: "",
+        },
+        accepted: { ...cap, payTo: buyer, amount: amount.toString() },
+        payload: {},
+      }) satisfies PaymentPayload,
+  );
+  const sendRefund = vi.fn(
+    async (_refund: PaymentPayload): Promise<RefundOutcome> => ({
+      status: "paid",
+    }),
+  );
   const billing: Billing = {
     server,
     amount: (micros) => amountOf(perDollar, micros),
     cap: (micros) => ({ ...perDollar, amount: amountOf(perDollar, micros) }),
-    refund,
+    signRefund,
+    sendRefund,
   };
   const calls: ProxyCall[] = [];
   const seller = new FirecrawlSeller(billing, async (call) => {
+    steps.push(`${call.method} ${call.path}`);
     calls.push(call);
     return proxy(call);
   });
@@ -95,28 +115,38 @@ async function connect(proxy: (call: ProxyCall) => ProxyResult) {
   await client.connect(clientSide);
   return {
     client,
+    steps,
     settle,
-    refund,
+    signRefund,
+    sendRefund,
     calls,
-    retryRefunds: () => seller.retryRefunds(),
+    sweep: () => seller.sweep(),
   };
 }
 
 const texts = (result: { content: unknown[] }) =>
   result.content.map((item) => (item as { text: string }).text);
 
+/** The amounts refunded to the buyer, in the order they were signed. */
+const signed = (signRefund: { mock: { calls: unknown[][] } }) =>
+  signRefund.mock.calls.map(([, buyer, amount]) => `${buyer} ${amount}`);
+
+const ok = (text: string, cost: number): ProxyResult => ({
+  ok: true,
+  status: 200,
+  text,
+  cost,
+});
+
 describe("firecrawl seller", () => {
   afterEach(() => {
     vi.restoreAllMocks();
   });
 
-  it("charges a scrape's cap and refunds what Firecrawl did not use", async () => {
-    const { client, settle, refund, calls } = await connect(() => ({
-      ok: true,
-      status: 200,
-      text: '{"success":true}',
-      cost: 2000,
-    }));
+  it("settles a scrape's cap before calling Firecrawl, then refunds what it did not use", async () => {
+    const { client, steps, signRefund, calls } = await connect(() =>
+      ok('{"success":true}', 2000),
+    );
 
     const result = await client.callTool("scrape", {
       url: "https://example.com",
@@ -124,41 +154,38 @@ describe("firecrawl seller", () => {
 
     expect(result.paymentMade).toBe(true);
     expect(result.paymentResponse?.success).toBe(true);
-    expect(settle).toHaveBeenCalledTimes(1);
+    expect(steps).toEqual(["settle", "POST /v2/scrape"]);
     expect(calls[0]).toMatchObject({
-      path: "/v2/scrape",
       payer: BUYER,
-      maxCost: 10_000,
+      maxCost: 30_000,
+      body: {
+        url: "https://example.com",
+        proxy: "basic",
+        parsers: [{ type: "pdf", maxPages: 5 }],
+      },
     });
-    expect(refund).toHaveBeenCalledWith(
-      expect.objectContaining({ amount: "10000" }),
-      BUYER,
-      "2000",
-    );
+    expect(signed(signRefund)).toEqual([`${BUYER} 28000`]);
     expect(texts(result)).toEqual([
       '{"success":true}',
-      "Cost 2000 of a 10000 cap; refunded 8000.",
+      "Cost 2000 of a 30000 cap; refunded 28000.",
     ]);
   });
 
   it("refunds the whole cap of a call a free plan served", async () => {
-    const { client, refund } = await connect(() => ({
-      ok: true,
-      status: 200,
-      text: '{"success":true}',
-      cost: 0,
-    }));
+    const { client, signRefund } = await connect(() =>
+      ok('{"success":true}', 0),
+    );
 
     const result = await client.callTool("scrape", {
       url: "https://example.com",
     });
 
-    expect(refund).toHaveBeenCalledWith(expect.anything(), BUYER, "0");
-    expect(texts(result)[1]).toBe("Cost 0 of a 10000 cap; refunded 10000.");
+    expect(signed(signRefund)).toEqual([`${BUYER} 30000`]);
+    expect(texts(result)[1]).toBe("Cost 0 of a 30000 cap; refunded 30000.");
   });
 
-  it("does not charge a call Firecrawl failed", async () => {
-    const { client, settle, refund } = await connect(() => ({
+  it("refunds the whole cap of a call Firecrawl failed", async () => {
+    const { client, settle, signRefund } = await connect(() => ({
       ok: false,
       status: 400,
       text: "bad url",
@@ -170,64 +197,135 @@ describe("firecrawl seller", () => {
     });
 
     expect(result.isError).toBe(true);
-    expect(settle).not.toHaveBeenCalled();
-    expect(refund).not.toHaveBeenCalled();
+    expect(settle).toHaveBeenCalledTimes(1);
+    expect(signed(signRefund)).toEqual([`${BUYER} 30000`]);
+    expect(texts(result)).toEqual([
+      "Firecrawl failed (400): bad url",
+      "Cost 0 of a 30000 cap; refunded 30000.",
+    ]);
   });
 
-  it("keeps a refused refund and pays it on the next retry", async () => {
-    const { client, refund, retryRefunds } = await connect(() => ({
-      ok: true,
-      status: 200,
-      text: '{"success":true}',
-      cost: 2000,
-    }));
-    refund.mockRejectedValueOnce(new RefundRefused("no credit yet"));
+  it("does not call Firecrawl for a payment core would not guarantee", async () => {
+    const { client, settle, calls, signRefund } = await connect(() =>
+      ok('{"success":true}', 2000),
+    );
+    settle.mockResolvedValueOnce({
+      success: false,
+      errorReason: "invalid_4mica_credit_insufficient_funds",
+      transaction: "",
+      network: NETWORK,
+      payer: BUYER,
+    } as never);
+
+    const result = await client.callTool("scrape", {
+      url: "https://example.com",
+    });
+
+    expect(result.isError).toBe(true);
+    expect(calls).toEqual([]);
+    expect(signRefund).not.toHaveBeenCalled();
+  });
+
+  it("signs a refused refund anew on the next sweep", async () => {
+    const { client, signRefund, sendRefund, sweep } = await connect(() =>
+      ok('{"success":true}', 2000),
+    );
+    sendRefund.mockResolvedValueOnce({
+      status: "refused",
+      reason: "invalid_4mica_credit_checkpoint_required",
+    });
+    vi.spyOn(console, "error").mockImplementation(() => {});
 
     const result = await client.callTool("scrape", {
       url: "https://example.com",
     });
     expect(texts(result)[1]).toBe(
-      "Cost 2000 of a 10000 cap; the refund was refused for now and will be retried.",
+      "Cost 2000 of a 30000 cap; the refund of 28000 is pending and will be retried.",
     );
 
-    await retryRefunds();
-    await retryRefunds();
-    expect(refund).toHaveBeenCalledTimes(2);
-    expect(refund).toHaveBeenLastCalledWith(
-      expect.objectContaining({ amount: "10000" }),
-      BUYER,
-      "2000",
+    await sweep();
+    await sweep();
+    expect(signed(signRefund)).toEqual([`${BUYER} 28000`, `${BUYER} 28000`]);
+    expect(sendRefund).toHaveBeenCalledTimes(2);
+    expect(sendRefund.mock.calls[1]?.[0]).not.toBe(
+      sendRefund.mock.calls[0]?.[0],
     );
   });
 
-  it("gives up on a refund still refused after a day", async () => {
-    const { client, refund, retryRefunds } = await connect(() => ({
-      ok: true,
-      status: 200,
-      text: '{"success":true}',
-      cost: 2000,
-    }));
-    refund.mockRejectedValue(new RefundRefused("no credit"));
+  it.each<[string, () => Promise<RefundOutcome>]>([
+    [
+      "could not reach the facilitator",
+      () => Promise.reject(new Error("timeout")),
+    ],
+    [
+      "may have issued it",
+      async () => ({ status: "unknown", reason: "unexpected_settle_error" }),
+    ],
+  ])("resends the same refund when it %s", async (_case, firstAnswer) => {
+    const { client, signRefund, sendRefund, sweep } = await connect(() =>
+      ok('{"success":true}', 2000),
+    );
+    sendRefund.mockImplementationOnce(firstAnswer);
     vi.spyOn(console, "error").mockImplementation(() => {});
 
     await client.callTool("scrape", { url: "https://example.com" });
-    await retryRefunds();
-    expect(refund).toHaveBeenCalledTimes(2);
+    await sweep();
+    await sweep();
+
+    expect(signRefund).toHaveBeenCalledTimes(1);
+    expect(sendRefund).toHaveBeenCalledTimes(2);
+    expect(sendRefund.mock.calls[1]?.[0]).toBe(sendRefund.mock.calls[0]?.[0]);
+  });
+
+  it("stops at a resent refund core refuses for a reason it checks before finding the first", async () => {
+    const { client, signRefund, sendRefund, sweep } = await connect(() =>
+      ok('{"success":true}', 2000),
+    );
+    sendRefund
+      .mockResolvedValueOnce({
+        status: "unknown",
+        reason: "unexpected_settle_error",
+      })
+      .mockResolvedValueOnce({
+        status: "refused",
+        reason: "invalid_4mica_credit_cycle_mismatch",
+      });
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+
+    await client.callTool("scrape", { url: "https://example.com" });
+    await sweep();
+    await sweep();
+
+    expect(signRefund).toHaveBeenCalledTimes(1);
+    expect(sendRefund).toHaveBeenCalledTimes(2);
+    expect(error).toHaveBeenCalledWith(
+      "refund may have been paid; check by hand:",
+      expect.anything(),
+    );
+  });
+
+  it("gives up on a refund still not paid after a day", async () => {
+    const { client, sendRefund, sweep } = await connect(() =>
+      ok('{"success":true}', 2000),
+    );
+    sendRefund.mockResolvedValue({ status: "refused", reason: "no credit" });
+    vi.spyOn(console, "error").mockImplementation(() => {});
+
+    await client.callTool("scrape", { url: "https://example.com" });
+    await sweep();
+    expect(sendRefund).toHaveBeenCalledTimes(2);
 
     const dayLater = Date.now() + 24 * 60 * 60 * 1000 + 1;
     vi.spyOn(Date, "now").mockReturnValue(dayLater);
-    await retryRefunds();
-    await retryRefunds();
-    expect(refund).toHaveBeenCalledTimes(2);
+    await sweep();
+    await sweep();
+    expect(sendRefund).toHaveBeenCalledTimes(2);
   });
 
-  it("does not charge a job Firecrawl gave no id for", async () => {
-    const { client, settle } = await connect(() => ({
-      ok: true,
-      status: 200,
-      text: "<html>oops</html>",
-      cost: 20_000,
-    }));
+  it("refunds the whole cap of a job Firecrawl gave no id for", async () => {
+    const { client, signRefund } = await connect(() =>
+      ok("<html>oops</html>", 20_000),
+    );
 
     const result = await client.callTool("crawl", {
       url: "https://example.com",
@@ -235,35 +333,18 @@ describe("firecrawl seller", () => {
 
     expect(result.isError).toBe(true);
     expect(texts(result)[0]).toContain("Firecrawl started no job");
-    expect(settle).not.toHaveBeenCalled();
+    expect(signed(signRefund)).toEqual([`${BUYER} 60000`]);
   });
 
   it("holds a crawl's cap until it finishes, then refunds once", async () => {
     const statuses: ProxyResult[] = [
-      { ok: true, status: 200, text: '{"status":"scraping"}', cost: 0 },
-      {
-        ok: true,
-        status: 200,
-        text: '{"status":"completed"}',
-        cost: 0,
-        jobCost: 4000,
-      },
-      {
-        ok: true,
-        status: 200,
-        text: '{"status":"completed"}',
-        cost: 0,
-        jobCost: 4000,
-      },
+      ok('{"status":"scraping"}', 0),
+      { ...ok('{"status":"completed"}', 0), jobCost: 4000 },
+      { ...ok('{"status":"completed"}', 0), jobCost: 4000 },
     ];
-    const { client, refund, calls } = await connect((call) =>
+    const { client, signRefund, calls } = await connect((call) =>
       call.method === "POST"
-        ? {
-            ok: true,
-            status: 200,
-            text: JSON.stringify({ success: true, id: CRAWL }),
-            cost: 20_000,
-          }
+        ? ok(JSON.stringify({ success: true, id: CRAWL }), 20_000)
         : (statuses.shift() as ProxyResult),
     );
 
@@ -272,7 +353,13 @@ describe("firecrawl seller", () => {
       limit: 2,
     });
     expect(started.paymentMade).toBe(true);
-    expect(refund).not.toHaveBeenCalled();
+    expect(signRefund).not.toHaveBeenCalled();
+    expect(calls[0]?.body).toMatchObject({
+      scrapeOptions: {
+        proxy: "basic",
+        parsers: [{ type: "pdf", maxPages: 1 }],
+      },
+    });
 
     const polls = [];
     for (let i = 0; i < 3; i++) {
@@ -285,26 +372,38 @@ describe("firecrawl seller", () => {
       payer: BUYER,
       maxCost: 0,
     });
-    expect(refund).toHaveBeenCalledTimes(1);
-    expect(refund).toHaveBeenCalledWith(
-      expect.objectContaining({ amount: "20000" }),
-      BUYER,
-      "4000",
-    );
+    expect(signed(signRefund)).toEqual([`${BUYER} 56000`]);
     expect(polls.map((poll) => poll.length)).toEqual([1, 2, 1]);
-    expect(polls[1]?.[1]).toBe("Cost 4000 of a 20000 cap; refunded 16000.");
+    expect(polls[1]?.[1]).toBe("Cost 4000 of a 60000 cap; refunded 56000.");
+  });
+
+  it("refunds a finished job nobody asked about on the next sweep", async () => {
+    const { client, signRefund, calls, sweep } = await connect((call) =>
+      call.method === "POST"
+        ? ok(JSON.stringify({ success: true, id: CRAWL }), 20_000)
+        : { ...ok('{"status":"completed"}', 0), jobCost: 4000 },
+    );
+
+    await client.callTool("crawl", { url: "https://example.com" });
+    await sweep();
+    await sweep();
+
+    expect(calls.map(({ method, path }) => `${method} ${path}`)).toEqual([
+      "POST /v2/crawl",
+      `GET /v2/crawl/${CRAWL}`,
+    ]);
+    expect(signed(signRefund)).toEqual([`${BUYER} 56000`]);
   });
 
   it("follows a batch scrape at its own endpoints, not a crawl's", async () => {
-    const { client, calls } = await connect((call) => ({
-      ok: true,
-      status: 200,
-      text:
+    const { client, calls } = await connect((call) =>
+      ok(
         call.method === "POST"
           ? JSON.stringify({ success: true, id: CRAWL })
           : '{"status":"cancelled"}',
-      cost: 20_000,
-    }));
+        20_000,
+      ),
+    );
 
     await client.callTool("batch_scrape", { urls: ["https://example.com"] });
     await client.callTool("batch_scrape_status", { id: CRAWL });

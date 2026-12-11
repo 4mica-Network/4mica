@@ -11,7 +11,7 @@ import {
   MCP_PAYMENT_RESPONSE_META_KEY,
 } from "@x402/mcp";
 import { type Billing, payerOf } from "./billing.js";
-import { Jobs } from "./jobs.js";
+import { type Job, Jobs } from "./jobs.js";
 import type { CallProxy } from "./proxy.js";
 import { Refunds } from "./refunds.js";
 import { JOB_INPUT, type JobTool, type PaidTool, TOOLS } from "./tools.js";
@@ -23,15 +23,13 @@ interface TextResult {
   _meta?: Record<string, unknown>;
 }
 
-/** Carry a call's cost and started job's id from before settlement to after it. */
+/** Carry the handler's cost and job id out through the payment wrapper. */
 const COST_META = "proxy/cost";
 const JOB_META = "proxy/job";
 
 /**
- * Sells Firecrawl through the proxy as MCP tools. A paid tool:
- * 1. charges its cap up front (`@x402/mcp` verifies the payment);
- * 2. calls Firecrawl, and the cap is settled only if that succeeded;
- * 3. refunds what the call did not use; a job's refund waits for its status or cancel tool to see it finish.
+ * Sells Firecrawl through the proxy as MCP tools. A paid tool settles its cap before calling
+ * Firecrawl and refunds what the call did not use; a job's refund waits until it finishes.
  */
 export class FirecrawlSeller {
   private readonly refunds: Refunds;
@@ -44,7 +42,7 @@ export class FirecrawlSeller {
     this.refunds = new Refunds(billing);
   }
 
-  /** A server with every tool on it; stateless, so make one per request. */
+  /** Stateless: make one per request. */
   mcpServer(): McpServer {
     const mcp = new McpServer({ name: "firecrawl", version: "0.0.0" });
     for (const tool of TOOLS) {
@@ -54,8 +52,14 @@ export class FirecrawlSeller {
     return mcp;
   }
 
-  retryRefunds(): Promise<void> {
-    return this.refunds.retry();
+  /** Refunds finished jobs nobody polled and retries pending refunds. Run it every minute. */
+  async sweep(): Promise<void> {
+    for (const job of this.jobs.unrefunded()) {
+      await this.callJob(job, "GET").catch((error) =>
+        console.error("job check failed:", job.id, error),
+      );
+    }
+    await this.refunds.retry();
   }
 
   private registerPaidTool(mcp: McpServer, tool: PaidTool) {
@@ -75,10 +79,12 @@ export class FirecrawlSeller {
     ) => {
       const result = (await charged(args, extra)) as TextResult;
       const buyer = payerOf(extra._meta);
-      if (!buyer || !isSettled(result)) return result;
-      return tool.startsJob
-        ? this.holdJob(tool, cap, buyer, result)
-        : this.refund(tool, cap, buyer, result);
+      if (!buyer || !isCharged(result)) return result;
+      // Charged up front, so a failed call is refunded in full.
+      if (result.isError) return this.refund(cap, buyer, "0", result);
+      if (tool.startsJob) return this.holdJob(tool, cap, buyer, result);
+      const cost = Number(result._meta?.[COST_META] ?? tool.cap);
+      return this.refund(cap, buyer, this.billing.amount(cost), result);
     };
     mcp.registerTool(
       tool.name,
@@ -88,7 +94,6 @@ export class FirecrawlSeller {
     );
   }
 
-  /** Runs once the payment is verified, before the cap is settled. */
   private async callFirecrawl(
     tool: PaidTool,
     args: Record<string, unknown>,
@@ -106,7 +111,7 @@ export class FirecrawlSeller {
     if (!response.ok) {
       return failure(`Firecrawl failed (${response.status}): ${response.text}`);
     }
-    // Read here, not after settling: a job without an id could never be refunded.
+    // A job without an id can't be followed, so fail the call and refund it.
     const job = tool.startsJob ? jobId(response.text) : undefined;
     if (tool.startsJob && !job) {
       return failure(`Firecrawl started no job: ${response.text}`);
@@ -117,20 +122,17 @@ export class FirecrawlSeller {
     };
   }
 
-  /** Pays back what the call did not use of its cap. */
+  /** `used` is in the cap's asset units. */
   private async refund(
-    tool: PaidTool,
     cap: PaymentRequirements,
     buyer: string,
+    used: string,
     result: TextResult,
   ): Promise<TextResult> {
-    const cost = Number(result._meta?.[COST_META] ?? tool.cap);
-    const used = this.billing.amount(cost);
     result.content.push(text(await this.refunds.pay({ cap, buyer, used })));
     return result;
   }
 
-  /** Keeps a job's cap until its status or cancel tool sees it finish. */
   private holdJob(
     tool: PaidTool,
     cap: PaymentRequirements,
@@ -138,7 +140,7 @@ export class FirecrawlSeller {
     result: TextResult,
   ): TextResult {
     const id = String(result._meta?.[JOB_META]);
-    this.jobs.start(id, { buyer, cap, path: tool.path });
+    this.jobs.start({ id, buyer, cap, path: tool.path });
     result.content.push(
       text(
         `Charged the ${cap.amount} cap; what the job leaves unused is refunded once it finishes.`,
@@ -155,14 +157,21 @@ export class FirecrawlSeller {
     );
   }
 
-  /** Calls Firecrawl about a job; refunds its unused cap the first time an answer shows it finished. */
   private async followJob(tool: JobTool, id: string): Promise<TextResult> {
     const job = this.jobs.find(id);
-    // A crawl's id is no batch scrape's, and the other way around.
+    // A crawl id can't be used on batch scrape's endpoints, or the other way around.
     if (job?.path !== tool.path) return failure("Unknown id.");
+    return this.callJob(job, tool.method);
+  }
+
+  /** Refunds the job the first time an answer shows it finished. */
+  private async callJob(
+    job: Job,
+    method: JobTool["method"],
+  ): Promise<TextResult> {
     const response = await this.proxy({
-      method: tool.method,
-      path: `${tool.path}/${id}`,
+      method,
+      path: `${job.path}/${job.id}`,
       payer: job.buyer,
       maxCost: 0,
     });
@@ -186,15 +195,14 @@ const failure = (message: string): TextResult => ({
   content: [text(message)],
 });
 
-/** Whether the call succeeded and its cap was settled. */
-function isSettled(result: TextResult): boolean {
+/** Whether the cap was settled, even if the call then failed. */
+function isCharged(result: TextResult): boolean {
   const settlement = result._meta?.[MCP_PAYMENT_RESPONSE_META_KEY] as
     | SettleResponse
     | undefined;
-  return !result.isError && settlement?.success === true;
+  return settlement?.success === true;
 }
 
-/** The id in Firecrawl's answer to a job it started. */
 function jobId(body: string): string | undefined {
   try {
     const { id } = JSON.parse(body) as { id?: unknown };

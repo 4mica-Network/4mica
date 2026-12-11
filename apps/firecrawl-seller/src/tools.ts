@@ -1,10 +1,7 @@
 import type { ZodRawShapeCompat } from "@modelcontextprotocol/sdk/server/zod-compat.js";
 import { z } from "zod";
 
-/**
- * A Firecrawl endpoint, as a tool of the same name. Its input is a subset of the endpoint's
- * request body, sent as is: the fields that keep a call within the cap.
- */
+/** A Firecrawl endpoint as a tool of the same name, taking a subset of its request body. */
 export interface PaidTool {
   kind: "paid";
   name: string;
@@ -12,16 +9,13 @@ export interface PaidTool {
   method: "POST";
   path: string;
   input: ZodRawShapeCompat;
-  /** The cap, in micro-USD. The buyer pays it up front and gets back what goes unused. */
+  /** In micro-USD. */
   cap: number;
-  /** Starts a job, whose cost is only known once it finishes. */
+  /** Its cost is known only once the job finishes. */
   startsJob?: boolean;
 }
 
-/**
- * Free: a call on a job a paid tool started at `path`, sent to `path/{id}`. Pays back the job's
- * unused cap once it finishes.
- */
+/** Free. Calls `path/{id}` on a job started at `path`. */
 export interface JobTool {
   kind: "job";
   name: string;
@@ -34,17 +28,35 @@ export type Tool = PaidTool | JobTool;
 
 export const JOB_INPUT = { id: z.string().uuid() };
 
+// The dearest credit among the proxy's accounts (Hobby: $16 for 3000), so a cap covers any of them.
+const MAX_CREDIT_PRICE = 6_000;
+
+/** The cap for a call that uses at most `n` credits. */
+const credits = (n: number) => n * MAX_CREDIT_PRICE;
+
 const pages = z.number().int().min(1).max(10);
 const strings = z.array(z.string()).optional();
 
-// No json, summary or screenshot formats, proxy or actions: they cost more than a page's credit.
-const pageOptions = {
+/**
+ * No formats or actions that cost more than a page's credit. The proxy and PDF pages are pinned:
+ * Firecrawl's `auto` proxy can fall back to a pricier one, and a PDF is billed per page.
+ */
+const pageOptions = (pdfPages: number) => ({
   formats: z.array(z.enum(["markdown", "html", "rawHtml", "links"])).optional(),
   onlyMainContent: z.boolean().optional(),
   includeTags: strings,
   excludeTags: strings,
   waitFor: z.number().int().min(0).max(30_000).optional(),
-};
+  proxy: z.literal("basic").default("basic"),
+  parsers: z
+    .tuple([
+      z.object({
+        type: z.literal("pdf"),
+        maxPages: z.number().int().min(1).max(pdfPages).default(pdfPages),
+      }),
+    ])
+    .default([{ type: "pdf", maxPages: pdfPages }]),
+});
 
 const sitemap = z.enum(["include", "skip", "only"]).optional();
 
@@ -55,9 +67,8 @@ export const TOOLS: Tool[] = [
     description: "Scrape one page.",
     method: "POST",
     path: "/v2/scrape",
-    input: { url: z.string().url(), ...pageOptions },
-    // shortcut: a PDF costs a credit per page, so a long one can cost more than this cap; pass Firecrawl's PDF page limit once confirmed.
-    cap: 10_000,
+    input: { url: z.string().url(), ...pageOptions(5) },
+    cap: credits(5),
   },
   {
     kind: "paid",
@@ -66,8 +77,12 @@ export const TOOLS: Tool[] = [
       "Start scraping up to 10 pages. Returns an id for batch_scrape_status.",
     method: "POST",
     path: "/v2/batch/scrape",
-    input: { urls: z.array(z.string().url()).min(1).max(10), ...pageOptions },
-    cap: 20_000,
+    // A credit a page, so one PDF page.
+    input: {
+      urls: z.array(z.string().url()).min(1).max(10),
+      ...pageOptions(1),
+    },
+    cap: credits(10),
     startsJob: true,
   },
   {
@@ -104,9 +119,9 @@ export const TOOLS: Tool[] = [
       crawlEntireDomain: z.boolean().optional(),
       allowExternalLinks: z.boolean().optional(),
       allowSubdomains: z.boolean().optional(),
-      scrapeOptions: z.object(pageOptions).optional(),
+      scrapeOptions: z.object(pageOptions(1)).default({}),
     },
-    cap: 20_000,
+    cap: credits(10),
     startsJob: true,
   },
   {
@@ -139,7 +154,7 @@ export const TOOLS: Tool[] = [
       ignoreQueryParameters: z.boolean().optional(),
       limit: z.number().int().min(1).max(100_000).optional(),
     },
-    cap: 2_000,
+    cap: credits(1),
   },
   {
     kind: "paid",
@@ -148,6 +163,6 @@ export const TOOLS: Tool[] = [
     method: "POST",
     path: "/v2/search",
     input: { query: z.string().min(1), limit: pages.default(5) },
-    cap: 4_000,
+    cap: credits(2),
   },
 ];
