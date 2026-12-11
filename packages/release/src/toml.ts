@@ -1,6 +1,3 @@
-// Just enough TOML for one key: `version` in the `[project]` table of a
-// pyproject.toml or the `[package]` table of a Cargo.toml.
-
 const VERSION = /^(version\s*=\s*")([^"]*)(".*)$/;
 
 const tableLines = (text: string, section: string) => {

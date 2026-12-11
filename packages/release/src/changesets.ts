@@ -4,10 +4,6 @@ import type { Target } from "./targets.ts";
 
 const ENTRY = /^\s*["']?([^"':\s]+)["']?\s*:\s*(major|minor|patch|none)\s*$/;
 
-/**
- * Package names a changeset releases. An empty list is an empty changeset
- * (`pnpm changeset --empty`), which says on purpose that nothing ships.
- */
 export const releasedPackages = (changeset: string): string[] => {
   const lines = changeset.split("\n");
   if (lines[0]?.trim() !== "---") throw new Error("no frontmatter");
@@ -26,7 +22,6 @@ export const releasedPackages = (changeset: string): string[] => {
 export const isChangeset = (path: string): boolean =>
   /^\.changeset\/[^/]+\.md$/.test(path) && path !== ".changeset/README.md";
 
-/** Changesets waiting in the repository: none may be left when releasing. */
 export const pendingChangesets = (root: string): string[] =>
   readdirSync(join(root, ".changeset"))
     .map((file) => `.changeset/${file}`)
@@ -38,14 +33,9 @@ const ships = (target: Target, file: string): boolean =>
     return path.endsWith("/") ? file.startsWith(full) : file === full;
   });
 
-/** Targets whose shipped files are among `files`. */
 export const touchedTargets = (targets: Target[], files: string[]): Target[] =>
   targets.filter((target) => files.some((file) => ships(target, file)));
 
-/**
- * Targets a pull request changes without a changeset naming them. An empty
- * changeset in the pull request covers everything.
- */
 export const uncovered = (
   targets: Target[],
   changedFiles: string[],

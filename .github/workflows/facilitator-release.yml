@@ -1,8 +1,6 @@
 name: Facilitator release image
 
 on:
-  # release.yml calls this with the version to publish. Dispatch by hand
-  # builds whatever ref you pick, for an image that is not a release.
   workflow_call:
     inputs:
       version:
@@ -40,12 +38,6 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      # Keeps publishing to the pre-monorepo image name so existing
-      # deployments keep working.
-      #   release (version input)  -> :2.2.0, :2.2
-      #   dispatch on a branch     -> :<branch>
-      #   dispatch on facilitator-v1.2.3 (old tags) -> :1.2.3, :1.2
-      #   every build              -> :sha-<full sha>
       - name: Derive image tags
         id: meta
         uses: docker/metadata-action@v5

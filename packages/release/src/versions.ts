@@ -32,7 +32,6 @@ export interface Drift {
   manifest: string;
 }
 
-/** Targets whose native manifest disagrees with their package.json. */
 export const drift = (root: string, targets: Target[]): Drift[] =>
   targets
     .filter((target) => target.manifest)
@@ -43,7 +42,6 @@ export const drift = (root: string, targets: Target[]): Drift[] =>
     }))
     .filter(({ stub, manifest }) => stub !== manifest);
 
-/** Copies each package.json version into its native manifest. */
 export const sync = (root: string, targets: Target[]): Drift[] => {
   const changed = drift(root, targets);
   for (const { target, stub } of changed) {

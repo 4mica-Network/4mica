@@ -1,14 +1,5 @@
 name: Release
 
-# Publishes every package whose version in main is not on its registry yet:
-# npm (@4mica/sdk, @4mica/cli, @4mica/x402), PyPI (sdk-4mica, 4mica-x402),
-# crates.io (sdk-4mica) and the facilitator image on GHCR. Versions are set
-# before this runs, by `pnpm version-packages` in a pull request into dev; see
-# packages/release/README.md. Re-running it after a partial failure publishes
-# only what is still missing.
-#
-# npm, PyPI and crates.io trust this file by name (trusted publishing), so no
-# registry token is stored anywhere: renaming the file breaks publishing.
 on:
   workflow_dispatch:
 
@@ -58,8 +49,6 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
         run: node packages/release/src/cli.ts plan
 
-  # The CLI holds wallet keys and the SDK signs with them: what goes to npm is
-  # scanned first.
   scan:
     name: Dependency scan
     needs: plan
@@ -113,8 +102,6 @@ jobs:
       - name: Verify package exports
         run: pnpm turbo run check:exports --filter=@4mica/sdk --filter=@4mica/cli --filter=@4mica/x402
 
-      # Skips versions npm already has. Trusted publishing signs provenance
-      # without any setting.
       - name: Publish
         run: pnpm exec changeset publish
 
@@ -149,7 +136,6 @@ jobs:
 
   x402-python:
     name: PyPI 4mica-x402
-    # After sdk-4mica, which it depends on, when both are released.
     needs: [plan, sdk-python]
     if: >-
       always() && needs.plan.result == 'success' && needs.plan.outputs.x402_python != ''
@@ -214,8 +200,6 @@ jobs:
     with:
       version: ${{ needs.plan.outputs.facilitator }}
 
-  # Tags what was published as `<package>@<version>`, also after a partial
-  # failure. A tag that already exists is left alone.
   tag:
     name: Tag releases
     needs: [plan, npm, sdk-python, x402-python, sdk-rust, facilitator]

@@ -1,6 +1,5 @@
 import { distName, type Target } from "./targets.ts";
 
-// crates.io refuses requests without a User-Agent that says who is calling.
 const USER_AGENT = "4mica-release (https://github.com/4mica-Network/4mica)";
 
 const exists = (url: string, response: Response): boolean => {
@@ -25,7 +24,6 @@ const ghcrToken = async (
   return token;
 };
 
-/** Whether `version` of `target` is already on its registry. */
 export const isPublished = async (
   target: Target,
   version: string,

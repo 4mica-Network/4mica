@@ -24,8 +24,6 @@ describe("this repository", () => {
     }
   });
 
-  // Changesets bumps package.json only, and `pnpm version-packages` copies the
-  // version on. A hand edit to one side alone fails here.
   it("keeps every pyproject.toml and Cargo.toml in step with its package.json", () => {
     expect(
       drift(repoRoot, targets).map(

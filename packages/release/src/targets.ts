@@ -1,25 +1,12 @@
 export type Registry = "npm" | "pypi" | "crates" | "ghcr";
 
 export interface Target {
-  /** Workspace package name. Released versions are tagged `<name>@<version>`. */
   name: string;
-  /** Repository-relative directory of the package.json Changesets versions. */
   dir: string;
   registry: Registry;
-  /** Name on the registry, when it is not `name`. */
   dist?: string;
-  /**
-   * The native manifest. Changesets only reads package.json, so `sync` copies
-   * the version from there into this file.
-   */
   manifest?: { file: string; section: "project" | "package" };
-  /**
-   * What ships, relative to `dir`: a change here needs a changeset. A trailing
-   * slash marks a directory. Manifests are left out on purpose, so a version
-   * PR or a dependency bump does not ask for one.
-   */
   ships: string[];
-  /** Release workflow output that carries the version still to publish. */
   output?: string;
 }
 

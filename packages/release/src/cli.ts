@@ -1,13 +1,3 @@
-// node packages/release/src/cli.ts <command>
-//
-//   sync [--no-lock]          copy package.json versions into pyproject.toml / Cargo.toml,
-//                             then refresh uv.lock and Cargo.lock (part of `pnpm version-packages`)
-//   verify                    fail when a manifest disagrees with its package.json
-//   no-pending                fail when .changeset/ still holds changesets
-//   require-changesets <base> fail when the change from <base> to HEAD touches a published
-//                             package without a changeset naming it. In a pull_request run
-//                             <base> is HEAD^1: the merge commit's first parent is the base.
-//   plan                      write each package's unpublished version to $GITHUB_OUTPUT
 import { execFileSync } from "node:child_process";
 import { appendFileSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -39,7 +29,6 @@ const commands: Record<string, (args: string[]) => Promise<void> | void> = {
       );
     }
     if (args.includes("--no-lock")) return;
-    // Every lockfile, not just the changed ones: 4mica-x402 locks sdk-4mica by path.
     for (const target of targets) {
       if (target.registry === "pypi") run("uv", ["lock"], target.dir);
     }
