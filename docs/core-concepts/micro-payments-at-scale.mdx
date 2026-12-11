@@ -3,322 +3,192 @@ title: "Micropayments at scale"
 description: "How 4Mica makes high-volume, low-value agent payments practical without settling every request on chain."
 ---
 
-Micropayments only work when the payment system costs less than the payment is
-worth.
+A micropayment only works when the payment system costs less than the payment
+is worth.
 
-That sounds obvious, but it is the reason most internet micropayment attempts
-have struggled. A tiny payment can be economically rational for a buyer and
-seller, but the payment rail often adds more cost, latency, operational work,
-or user friction than the payment itself.
+One agent task can involve hundreds of small paid requests: a data lookup, a
+model call, a file conversion, a handoff to another agent. Each may be worth a
+fraction of a cent. The payment has to feel like a normal API call.
 
-Agent traffic makes this problem unavoidable. One task can involve hundreds of
-small paid requests: a data lookup, a model call, a verification step, a file
-conversion, a quote, an agent-to-agent handoff. Each request may be worth only
-fractions of a cent, a few cents, or a small usage-based fee. The payment layer
-has to make that feel like a normal API call.
-
-4Mica makes this practical by separating payment authorization from final
-settlement. Each request can be authorized with an off-chain signed guarantee,
-while settlement happens later through collateral-backed netting cycles.
+4Mica separates authorization from settlement. Each request is authorized with
+an off-chain signed guarantee. Settlement happens later, once per settlement
+cycle, on net positions.
 
 ## The micropayment problem
 
-Micropayments are not hard because the amounts are small. They are hard because
-small amounts leave very little room for overhead.
-
-If a resource costs one cent, the payment rail cannot require a long checkout
-flow, a card authorization fee, a manual invoice, or an on-chain transaction for
-that request. The user experience and the economics both break.
-
-At agent scale, the problem compounds:
+Small amounts leave no room for overhead.
 
 | Constraint | Why it breaks at scale |
 | --- | --- |
-| Per-request fees | A fixed fee can exceed the value of the request. |
-| Per-request chain writes | Block space and finality latency become bottlenecks. |
-| Per-seller accounts | Agents may discover many services during one task. |
-| Prepaid balances | Funds get fragmented across sellers and sit idle. |
-| Human approval | Agents cannot stop for checkout on every paid call. |
-| Manual reconciliation | Thousands of small records need machine-readable proof. |
-
-The payment system needs to be cheap enough for tiny amounts, fast enough for
-software, and reliable enough for sellers to serve before final settlement.
+| Per-request fees | A fixed fee can exceed the value of the request |
+| Per-request chain writes | Every call pays gas and waits for inclusion |
+| Per-seller accounts | An agent may discover many services in one task |
+| Prepaid balances | Funds are scattered across sellers and sit idle |
+| Human approval | An agent cannot stop for checkout on every call |
 
 ## Why direct settlement does not scale
 
 A direct stablecoin transfer is simple: the buyer sends tokens, the seller
-waits for confirmation, and the request completes after payment is final.
-
-That is useful for occasional payments. It is not the right shape for
-high-volume agent traffic.
+waits for confirmation, and the request completes.
 
 ```mermaid
 flowchart LR
     A[Agent request] --> B[Sign token transfer]
     B --> C[Broadcast transaction]
-    C --> D[Wait for inclusion and finality]
+    C --> D[Wait for inclusion]
     D --> E[Seller serves response]
     E --> F[Repeat for every request]
 ```
 
-The problem is not stablecoins themselves. Stablecoins are excellent settlement
-assets. The problem is making the blockchain the bottleneck for every small
-HTTP interaction.
-
-For a high-frequency agent, per-request settlement creates:
-
-- latency before each protected response;
-- gas cost or network cost on every call;
-- more failed-request handling when transactions are delayed;
-- more operational records to reconcile;
-- more pressure on block space;
-- more capital sitting in pending transactions.
-
-The better model is to keep the request path lightweight and settle aggregated
-obligations later.
+That is fine for occasional payments. For a high-frequency agent it means
+latency and a network fee on every call, and more failed requests whenever a
+transaction is delayed. Stablecoins are good settlement assets. The problem is
+putting the blockchain in the path of every HTTP request.
 
 ## 4Mica's approach
 
-4Mica turns each paid request into a signed guarantee instead of an immediate
-token transfer.
-
-The guarantee says, in effect:
-
-> This wallet authorizes this amount, for this recipient, asset, request, and
-> version, backed by collateral recognized by Core.
-
-Core verifies the signed fields and the payer's available capacity. If the
-guarantee is accepted, Core locks capacity and returns payment evidence. The
-seller can serve the resource. Later, payable guarantees enter clearing cycles
-and settle as net positions.
+Each paid request becomes a signed guarantee instead of a token transfer. The
+payer signs the amount, recipient, asset, settlement cycle, and a request ID.
+4Mica core verifies the signature, checks that the payer can back the amount in
+full, reserves that backing, and returns a signed guarantee receipt. The seller
+serves. When the cycle ends, guarantees are netted and only net positions
+settle on-chain.
 
 ```mermaid
 sequenceDiagram
     participant Agent as Buyer agent
     participant Seller
-    participant Core as 4Mica Core
-    participant Cycle as Netting cycle
-    participant Settlement
+    participant Core as 4Mica core
+    participant CH as ClearingHouse
 
     Agent->>Seller: Request protected resource
     Seller-->>Agent: 402 payment requirements
-    Agent->>Agent: Check policy and sign guarantee
+    Agent->>Agent: Check policy and sign the payment
     Agent-->>Seller: Retry with signed payment
-    Seller->>Core: Submit guarantee
-    Core->>Core: Verify signature and collateral
-    Core-->>Seller: Accepted certificate
-    Seller-->>Agent: Serve response
-    Core->>Cycle: Add payable guarantee
-    Cycle->>Settlement: Settle net positions later
+    Seller->>Core: Submit through the facilitator
+    Core->>Core: Verify signature and backing
+    Core-->>Seller: Guarantee receipt
+    Seller-->>Agent: Response
+    Core->>CH: Commit the cycle's net positions
+    Agent->>CH: Pay net debit
+    Seller->>CH: Claim net credit
 ```
 
-This design keeps the request path API-native. The buyer does not need to wait
-for a blockchain transfer per call, and the seller does not need to run a
-private prepaid balance for every buyer.
+The buyer does not wait for a transfer per call, and the seller does not keep
+a prepaid balance for every buyer.
 
 ## Authorization and settlement are different jobs
 
-Micropayments become easier when authorization and settlement are not forced to
-happen at the same instant.
-
 | Job | What it needs | 4Mica mechanism |
 | --- | --- | --- |
-| Authorization | Fast, cheap proof that the payer agreed to a specific request. | Off-chain wallet signature over structured guarantee fields. |
-| Acceptance | Confidence that the payment is backed and not a replay. | Core verifies signature, request identity, version, and collateral. |
-| Settlement | Durable movement of value after obligations are known. | Netting cycles, debtor payments, creditor claims, and collateral coverage. |
+| Authorization | Fast, cheap proof that the payer agreed | An EIP-712 signature from the payer's wallet |
+| Acceptance | Confidence that the payment is backed and not a replay | Core checks the signature, the request ID, the cycle, and the backing |
+| Settlement | Durable movement of value | Netting, then debtor payments and creditor claims through the `ClearingHouse` |
 
-This separation is the central trick. Authorization happens at machine speed.
-Settlement happens in batches, after the system knows the net result.
+Read [how x402 works](./how-x402-works) for the HTTP flow and
+[transaction lifecycle](./transaction-lifecycle) for what happens to a
+guarantee afterwards.
 
-Read [how x402 works](./how-x402-works) for the HTTP negotiation flow and
-[transaction lifecycle](./transaction-lifecycle) for how guarantees move through
-Core.
+## Why netting matters
 
-## Why netting matters for small payments
+Netting keeps many small obligations from becoming many small transactions.
 
-Netting is what keeps many tiny obligations from becoming many tiny settlement
-transactions.
-
-Imagine an agent buys five small services and also sells two outputs during the
-same cycle. Without netting, every payment needs its own settlement. With
-netting, opposite-direction obligations can offset, and only the remaining net
-position needs to move.
+Suppose an agent pays for services and also sells its own output in the same
+cycle and asset:
 
 ```text
-Outgoing payable guarantees: 40
-Incoming payable guarantees: 27
-Net debit: 13
+Guarantees it issued:    40 USDC
+Guarantees it received:  27 USDC
+Net debit:               13 USDC
 ```
 
-The buyer and sellers still have individual records for every request. Netting
-changes settlement movement, not payment history.
+The agent makes one payment of 13 USDC for the cycle, however many requests
+produced those totals. A participant whose position is a net credit makes one
+claim. Each participant has one net position per asset per cycle.
 
-```mermaid
-flowchart TB
-    A[Many tiny accepted guarantees] --> B[Cycle groups them]
-    B --> C[Compute net debtor and creditor positions]
-    C --> D[Fewer settlement actions]
-    D --> E[Lower operational overhead]
-```
+Netting changes how value moves, not the record. Every guarantee keeps its own
+receipt.
 
-See [bilateral netting cycles](./bilateral-netting-cycles) and
-[settlements](./settlements) for the detailed clearing and finality model.
+See [netting cycles](./bilateral-netting-cycles) and
+[settlements](./settlements).
 
 ## Why collateral matters
 
-If sellers serve before final settlement, they need protection. Otherwise a
-signed promise would be too weak for real commerce.
+A seller that serves before settlement needs protection. Core issues a
+guarantee only when the payer can back it in full, and reserves that backing.
 
-Collateral gives the guarantee economic weight. Before Core accepts a
-guarantee, it checks whether the payer has enough available capacity. Once
-accepted, capacity is locked so the same collateral cannot be reused
-indefinitely across many sellers.
-
-That locked capacity protects the settlement delay:
-
-| Moment | Collateral role |
+| Moment | Role of collateral |
 | --- | --- |
-| Before payment | Deposited collateral creates payment capacity. |
-| When Core accepts | Capacity is locked for the guarantee. |
-| During cycle | Locked capacity backs the unresolved obligation. |
-| After normal settlement | Capacity can unlock according to protocol rules. |
-| After eligible default | Locked collateral can cover the creditor claim. |
+| Before payment | Deposited collateral is what the payer can guarantee against |
+| When core accepts | The amount is reserved |
+| During the cycle | The reservation backs the open obligation |
+| After the payer pays its net debit | The reservation is released |
+| If the payer does not pay | The net debit is taken from its collateral |
 
-This is why micropayments at scale are not just “small payments.” They are a
-credit and settlement system designed around small, frequent obligations.
-
-Read [collateral ratios](./collateral-ratios) for how deposited value turns
-into safe payment capacity.
+See [collateral](./collateral-ratios).
 
 ## The role of x402
 
-x402 gives the payment flow a standard HTTP shape.
+x402 gives the payment an HTTP shape. A protected resource answers with
+`402 Payment Required` and machine-readable terms. The buyer reads them,
+applies policy, signs, and retries.
 
-Instead of requiring a user to visit checkout, a protected resource can reply
-with a `402 Payment Required` response that includes machine-readable payment
-terms. The buyer reads the terms, applies policy, signs the payment, and retries
-the request.
-
-For micropayments, this matters because the payment negotiation must be as
-programmable as the service being purchased.
-
-| x402 piece | Why it matters for micropayments |
+| x402 piece | Why it matters here |
 | --- | --- |
-| `402 Payment Required` | The resource can advertise a price at request time. |
-| Payment requirements | The buyer can inspect amount, asset, network, recipient, and scheme. |
-| Signed payment payload | The buyer can authorize without a browser checkout. |
-| Facilitator verification | The seller can outsource payment validation and settlement submission. |
-| Payment response | The seller can return evidence alongside the protected response. |
+| `402 Payment Required` | The resource states its price at request time |
+| Payment requirements | The buyer can check amount, asset, network, recipient, and scheme |
+| Signed payment | The buyer authorizes without a checkout page |
+| Facilitator | The seller hands off checking and submitting the payment |
+| `PAYMENT-RESPONSE` header | The seller returns the guarantee receipt with the response |
 
-x402 is the interface. 4Mica's collateral-backed guarantee flow is the payment
-scheme that makes high-volume small payments efficient.
+x402 is the interface. `4mica-credit` is the payment scheme that makes
+high-volume small payments cheap.
 
-## What counts as “small”
+## Small payments still need policy
 
-Micropayment does not always mean sub-cent. In agent systems, “micro” is more
-about the relationship between payment value and payment overhead.
+When paying is easy enough for software to do alone, limits matter more. Many
+low-value payments add up, and a malicious seller can exploit a loose policy.
 
-A payment is micro in practice when:
+The SDK enforces three limits: an amount per payment (1 USDC by default), a
+running total for the session, and an allowed list of `payTo` addresses.
+Anything finer, such as a budget per task or per day, belongs in your own
+agent code.
 
-- it is too small for card-style fixed fees
-- it happens too frequently for manual billing
-- it is not worth a separate account setup
-- it should be authorized by software policy
-- it benefits from batching or net settlement
+See [wallet](./wallet) and
+[budgets and spending limits](/buyer/budgets-and-spending-limits).
 
-That can include fractions of a cent for data, a few cents for a model call, or
-small usage-based fees for compute, content, validation, search, monitoring, or
-agent-to-agent work.
+## Three clocks
 
-The goal is not to make every resource cheap. The goal is to make pricing
-granular. Sellers can charge for the actual unit of value instead of forcing
-buyers into monthly plans, prepaid credits, or broad subscriptions.
-
-## Many tiny decisions need policy
-
-Micropayments should not mean uncontrolled spending.
-
-When payments become easy enough for software to make automatically, buyer
-policy becomes more important. The wallet signer should not approve every small
-request just because the amount is low. Many low-value payments can add up
-quickly, and malicious sellers can exploit weak limits.
-
-Buyer policy should answer:
-
-<AccordionGroup>
-  <Accordion title="Which sellers are allowed?">
-    The buyer may allow known services automatically, require approval for new
-    sellers, or block sellers that lack reputation or expected metadata.
-  </Accordion>
-  <Accordion title="Which routes or tasks can spend?">
-    A research task, monitoring task, and production workflow may need different
-    per-request and daily limits.
-  </Accordion>
-  <Accordion title="How much can one request cost?">
-    Per-request caps prevent one unexpectedly expensive resource from consuming
-    too much capacity.
-  </Accordion>
-  <Accordion title="How much can a task spend overall?">
-    Aggregate budgets matter more than individual micropayment size.
-  </Accordion>
-  <Accordion title="Which assets and networks are allowed?">
-    The buyer should only sign guarantees for assets and networks it intends to
-    use.
-  </Accordion>
-</AccordionGroup>
-
-See [wallet](./wallet) for the relationship between agent, signer, policy, and
-collateral.
-
-## Throughput, latency, and finality
-
-At scale, three clocks matter:
-
-| Clock | What the user experiences |
+| Clock | What it measures |
 | --- | --- |
-| Request latency | How long the buyer waits for the protected response. |
-| Verification latency | How long payment acceptance takes before the seller serves. |
-| Settlement finality | How long before the economic result is paid, claimed, or covered. |
+| Request latency | How long the buyer waits for the response |
+| Acceptance latency | How long `/verify` and `/settle` add before the seller responds |
+| Settlement | How long until net positions are paid, claimed, or covered from collateral |
 
-4Mica optimizes the first two for software interaction. The buyer signs
-off-chain, the seller verifies and settles through the facilitator, and Core
-accepts or rejects the guarantee without requiring a per-request blockchain
-transfer.
+The first two stay on the request path and involve no chain write. Settlement
+is asynchronous: a cycle is 24 hours by default, and its net positions are
+paid in a window after it ends.
 
-Final settlement is intentionally asynchronous. Payable guarantees move into
-cycles, net positions are computed, and debtors pay or default coverage applies.
-
-This model is useful because most agents care that the request can proceed now,
-while finance and accounting systems care that final value is resolved
-reliably.
-
-## What can go wrong at scale
-
-Most micropayment failures are not dramatic. They are small mismatches repeated
-many times.
+## What goes wrong at scale
 
 <AccordionGroup>
   <Accordion title="The buyer signs too freely">
-    Small requests can accumulate into large spend. Use per-request, per-seller,
-    per-task, and time-window limits.
+    Small requests accumulate. Set a per-payment limit and a total.
   </Accordion>
   <Accordion title="The seller prices unclearly">
-    If payment requirements do not describe the resource well, agents cannot
-    make good buying decisions.
+    An agent cannot decide well if the payment requirements do not describe
+    the resource.
   </Accordion>
-  <Accordion title="Collateral capacity is exhausted">
-    A wallet may still own collateral but have too much locked exposure to
-    accept more guarantees.
+  <Accordion title="Available collateral runs out">
+    A wallet can hold collateral that is all reserved. Core then refuses new
+    payments until a cycle settles or the wallet deposits more.
   </Accordion>
-  <Accordion title="Settlement monitoring is missing">
-    A buyer with net debits must pay during the payment window. A seller should
-    know whether credits were claimed or default-covered.
+  <Accordion title="Nobody pays the net debit">
+    A buyer with a net debit must pay it in the payment window, or it is taken
+    from collateral as a default.
   </Accordion>
   <Accordion title="Records are incomplete">
-    Without request IDs, guarantee IDs, and settlement outcomes, high-volume
-    payment support becomes guesswork.
+    Without request IDs and guarantee receipts, reconciling thousands of small
+    payments is guesswork.
   </Accordion>
 </AccordionGroup>
-
-The architecture removes unnecessary payment friction. It does not remove the
-need for policy, monitoring, and clear pricing.

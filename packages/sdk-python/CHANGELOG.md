@@ -1,9 +1,64 @@
 # Changelog
 
-## 2.1.0 - Unreleased
+## 2.2.0 - 2026-12-10
+
+Contract ABIs are vendored from `4mica-core` `ed150a6` (2026-12-09).
 
 ### Added
 
+- **Withdrawals to another address.** `client.withdraw.request_to(asset,
+  amount, recipient)` opens a request whose payout goes to `recipient`
+  (`requestWithdrawalTo` on the Treasury). It has the routes `request` has:
+  `send()` goes gasless where it can, `gasless()` signs a
+  `WithdrawalRequestToAuthorization` (`sign()`, `authorization(auth)`,
+  `verify()`) and posts it to the facilitator as `{"action": "requestTo"}`,
+  and `self_funded()` sends the wallet's own transaction. The zero address
+  is refused: `request()` already pays the account itself. On the facade,
+  `await client.withdraw("2 USDC", to="0x...")`.
+- `WithdrawReceipt.recipient` and `WithdrawResult.recipient` name the payout
+  address of a request made this way. `WithdrawalRequest.recipient` and
+  `PendingWithdrawal.recipient` say where a pending request pays: the
+  account's own address unless the request named another. They are read
+  from the Treasury's `withdrawalRecipient`; a Treasury that predates it
+  always pays the account, and is reported that way.
+- `digest_for_request_withdrawal_to`, `REQUEST_WITHDRAWAL_TO_TYPE` and
+  `ContractGateway.request_withdrawal_to` / `withdrawal_recipient` for code
+  that signs or sends on its own.
+- `WithdrawalAlreadyRequestedError`: the Treasury now keeps one pending
+  request per asset and refuses a second until the first is finalized or
+  cancelled. A Treasury deployed before that rule still replaces the pending
+  request and restarts its grace period.
+
+### Changed
+
+- `ClaimExceedsFundedLiquidity` and `UserShareUnderflow` are gone from the
+  contracts and from the vendored ABIs. Deployments that predate the change
+  still raise them, so both still decode to their typed errors.
+
+## 2.1.0 - 2026-12-04
+
+### Migrating from 2.0
+
+- `client.payment.list_received()` takes the cycle to list and returns a page:
+  `list_received(cycle_id, limit=None, after=None)` →
+  `RecipientGuaranteesPage`. `cycle_id` is the on-chain `bytes32` id
+  (`position.cycle_id`, or `(await client.payment.active_cycle(asset)).cycle_id`);
+  pass `page.next_cursor` back as `after`.
+- `RpcProxy.with_admin_api_key` and `ADMIN_API_KEY_HEADER` are gone: pass a
+  bearer token whose role is `admin` with `with_bearer_token` or
+  `with_token_provider`.
+- `UnsupportedAssetError` takes the arguments every `ContractError` takes.
+- With no network named, the SDK connects to Base mainnet. Name
+  `base-sepolia` or `ethereum-sepolia` to stay on a testnet.
+- `FacilitatorRejectedError` and `RpcProxy.update_user_suspension` take
+  their flags by keyword.
+- `SupportedTokenInfo.decimals` is an `int`, never `None`.
+
+### Added
+
+- An `ethereum` preset: Ethereum mainnet (`eip155:1`), core at
+  `https://ethereum.api.4mica.io/`. It has no hosted facilitator yet, so
+  everything on it is self-funded.
 - The package ships `py.typed`, so type checkers read its annotations; it
   passes `mypy --strict`.
 - **`FourMica`**: a short way in, matching `FourMica` in the TypeScript SDK.
@@ -89,6 +144,52 @@
 
 ### Changed
 
+- **`client.payment.list_received(cycle_id, limit=None, after=None)` takes a
+  cycle and returns a `RecipientGuaranteesPage`**, mirroring `list_issued`.
+  It reads core v2.0.0's `/core/recipients/{addr}/guarantees`; it used to read
+  `/core/recipients/{addr}/payments`, which core deprecated because nothing
+  records those payments any more, so it only ever returned old rows. A
+  no-argument call now fails rather than returning that stale list. New:
+  `RpcProxy.list_recipient_guarantees(recipient, cycle_id, limit=, after=)`,
+  `RecipientGuaranteeInfo` (with `payer` where the payer's item has
+  `recipient`) and `RecipientGuaranteesPage`.
+- `RpcProxy.list_recipient_payments` still works but warns
+  `DeprecationWarning`, as core marks the route deprecated.
+- **Removed `RpcProxy.with_admin_api_key` and `ADMIN_API_KEY_HEADER`.** The
+  `x-api-key` header it sent is read nowhere in core; suspending a user
+  takes a bearer token whose role is `admin`, so pass one with
+  `with_bearer_token` or `with_token_provider`.
+- **Reverts carry their arguments.** `ContractError` gains `error_name` and
+  `error_args` (decoded, keyed by the contract's parameter names), and the
+  message shows them: `AlreadyPaid(cycleId=0x…, debtor=0x…)` instead of
+  `AlreadyPaid()`. `UnsupportedAssetError.asset` is now the asset the
+  contract named, not `"unknown"`, and the class takes the same arguments as
+  every other `ContractError`. Every custom error a user-facing Treasury or
+  ClearingHouse call can raise is typed after it: new are
+  `InvalidSignatureError`,
+  `UserShareUnderflowError`, `EscrowUnderflowError`,
+  `ReconciliationLossError`, `EthReconciliationLossError`,
+  `AuthorizationExpiredError`, `AuthorizationNotYetValidError`,
+  `AuthorizationAlreadyUsedError`, `CycleNotFoundError`,
+  `InvalidCycleStatusError`, `InvalidProofError`,
+  `ExactPaymentRequiredError`, `AlreadyPaidError`, `AlreadyClaimedError`,
+  `PaymentWindowElapsedError`, `PaymentFinalityPendingError`,
+  `ClaimExceedsFundedLiquidityError`,
+  `CycleUnderfundedError`, `ClaimConversionShortfallError`,
+  `ResolvedDebitExceedsCommittedError`,
+  `ClaimedCreditExceedsCommittedError`, `NativeAssetUnsupportedError` and
+  `AuthorizationCycleMismatchError`. A selector in none of the SDK's ABIs
+  raises `UnknownRevertError`, as documented, instead of a plain
+  `ContractError`.
+
+- **The default network is Base mainnet.** `FourMica.connect()` and
+  `ConfigBuilder` with no network named now connect to `base`
+  (`https://base.api.4mica.io/`) and its facilitator,
+  `https://payment.4mica.io/`, so funds are real. Name `base-sepolia` or
+  `ethereum-sepolia` to stay on a testnet.
+- The `base` preset now brings the hosted mainnet facilitator,
+  `https://payment.4mica.io/`.
+
 - The SDK no longer sets `SSL_CERT_FILE` and `REQUESTS_CA_BUNDLE` in the
   process environment. The chain provider gets certifi's bundle directly.
 - `FacilitatorRejectedError(code, message, *, retryable=, transaction=,
@@ -116,6 +217,63 @@
 
 ### Fixed
 
+- **A pending withdrawal is ready by the grace period it was requested
+  under.** The Treasury snapshots the grace period into each request and
+  finalizes against that; `withdrawals()` and `finalize_withdrawal()` used
+  the current `withdrawalGracePeriod()`, so after the period changed they
+  reported the wrong `ready_at` and refused, or let through, a finalize the
+  contract would not. They now read the stored request through
+  `withdrawalRequests(user, asset)`, exposed as
+  `client.account.withdrawal_request(asset)` returning a `WithdrawalRequest`
+  with its `grace_period` and `ready_at`.
+- A bearer token given with any casing of the scheme (`BEARER x`) is sent as
+  `Bearer x`. Core strips only `Bearer ` and `bearer `, so it used to refuse
+  such a token as invalid.
+- The README said the SDK targets core 2.0.0-alpha.4; it needs core v2.0.0.
+  It also showed a recipient issuing a guarantee with an ordinary session,
+  which core refuses: issuing takes the `guarantee:issue` scope and a caller
+  that is the recipient or holds the `facilitator` role.
+
+- Every request to the facilitator now names the client's network
+  (`network: "eip155:<chain_id>"`). A facilitator that serves several networks
+  routes on it; before, it fell back to its first configured network, so a
+  gasless deposit, withdrawal, payment or claim on any other network was sent
+  to the wrong chain and failed with `chain_unavailable`.
+- The `ethereum-sepolia` preset now brings the hosted testnet facilitator,
+  `https://testnet.payment.4mica.io/`, as `base-sepolia` does.
+- Self-funded transactions hold up behind an RPC endpoint whose nodes do not
+  all see the same block, as a load-balanced public one does:
+  - A transaction's nonce is the higher of the node's pending count and one
+    past the last nonce this client saw mined. Before, a deposit sent right
+    after its approval could be refused with `nonce too low`. A send whose
+    outcome is unknown does not move the nonce on.
+  - For 30 seconds after one of the wallet's own transactions is mined, the
+    next one is simulated, and its gas estimated, at the block that mined it.
+    Before, a deposit could be refused with `transfer amount exceeds
+    allowance` by a node that had not caught up with the approval. A node that
+    does not have that block yet is asked three times, then read at its latest.
+    A revert at that block is checked once more at the latest block, so a
+    change someone else made since, such as collateral credited by the
+    facilitator, does not refuse the send.
+- A revert that carries a reason is a `ContractError` that says it:
+  `reverted: ERC20: transfer amount exceeds allowance`, where it was the
+  exception's raw tuple. Aave's numeric reasons are spelled out, e.g.
+  `reverted: 51 (Aave: supply cap exceeded)`.
+- Self-funded transactions on a chain with a base fee are priced as EIP-1559
+  transactions that offer up to twice the current base fee plus the node's
+  suggested tip; the chain still charges only the base fee and the tip.
+  Before, they offered exactly the node's current gas price, so a base fee
+  that rose before the transaction was mined left it pending, the call raised
+  `TransactionOutcomeUnknownError` after 60 seconds, and every later
+  transaction from the wallet queued behind it. A chain without a base fee is
+  priced as before.
+- The facilitator is given 120 seconds to answer, up from 30, and 10 seconds
+  to accept the connection. A wallet's first gasless deposit makes the
+  facilitator send two transactions and wait for both; on Ethereum's 12-second
+  blocks that could pass 30 seconds and raise `OutcomeUnknownError` for a
+  deposit that went through. An error from `httpx` that carries no text, as a
+  read timeout does, now names its type: `facilitator request failed:
+  ReadTimeout`.
 - Integers above `2**256 - 1`, negative ones and `True`/`False` are refused
   wherever a u256 is read, including deposit and withdrawal amounts, where
   a negative amount is now an `InvalidParamsError` rather than

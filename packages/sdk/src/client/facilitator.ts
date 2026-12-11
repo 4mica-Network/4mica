@@ -66,10 +66,16 @@ export function neverArrived(err: unknown): boolean {
 export class Facilitator {
   private baseUrl?: string;
   private fetchFn: FetchFn;
+  private network?: string;
 
-  constructor(baseUrl: string | undefined, fetchFn: FetchFn = fetch) {
+  constructor(
+    baseUrl: string | undefined,
+    fetchFn: FetchFn = fetch,
+    network?: string,
+  ) {
     this.baseUrl = baseUrl;
     this.fetchFn = fetchFn;
+    this.network = network;
   }
 
   isConfigured(): boolean {
@@ -94,7 +100,11 @@ export class Facilitator {
       response = await fetchFn(base + path, {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify(body),
+        body: JSON.stringify(
+          this.network === undefined || "network" in body
+            ? body
+            : { ...body, network: this.network },
+        ),
       });
     } catch (err) {
       const message = `facilitator request failed: ${err instanceof Error ? err.message : String(err)}`;
@@ -199,7 +209,7 @@ export function rejectionError(
     return new Permit2AllowanceRequiredError(text, eip2612NonceFrom(payload));
   }
   if (code === "sponsorship_unavailable") {
-    return new FacilitatorNotConfiguredError();
+    return new FacilitatorNotConfiguredError(message ? text : undefined);
   }
   return new FacilitatorRejectedError(
     code,

@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from typing import Any
 
 
@@ -223,7 +223,16 @@ class TimestampNotPastCutoffError(CoreRefusalError):
 
 
 class ContractError(FourMicaError):
-    pass
+    def __init__(
+        self,
+        message: str = "",
+        *,
+        error_name: str | None = None,
+        error_args: Mapping[str, Any] | None = None,
+    ) -> None:
+        super().__init__(message)
+        self.error_name = error_name
+        self.error_args: dict[str, Any] = dict(error_args or {})
 
 
 class UnknownRevertError(ContractError):
@@ -253,6 +262,11 @@ class NoWithdrawalRequestedError(ContractError):
     pass
 
 
+class WithdrawalAlreadyRequestedError(ContractError):
+    """One request per asset: finalize or cancel the pending one first. A
+    Treasury that predates this error replaces the pending request instead."""
+
+
 class GracePeriodNotElapsedError(ContractError):
     pass
 
@@ -262,9 +276,9 @@ class TransferFailedError(ContractError):
 
 
 class UnsupportedAssetError(ContractError):
-    def __init__(self, asset: str) -> None:
-        super().__init__(f"unsupported asset: {asset}")
-        self.asset = asset
+    @property
+    def asset(self) -> str:
+        return str(self.error_args.get("asset", ""))
 
 
 class InsufficientLiquidityError(ContractError):
@@ -294,6 +308,98 @@ class ValueMismatchError(ContractError):
 
 class ZeroCollateralCreditError(ContractError):
     """The deposit was too small to mint any pool shares."""
+
+
+class InvalidSignatureError(ContractError):
+    pass
+
+
+class UserShareUnderflowError(ContractError):
+    pass
+
+
+class EscrowUnderflowError(ContractError):
+    pass
+
+
+class ReconciliationLossError(ContractError):
+    pass
+
+
+class EthReconciliationLossError(ContractError):
+    pass
+
+
+class AuthorizationExpiredError(ContractError):
+    pass
+
+
+class AuthorizationNotYetValidError(ContractError):
+    pass
+
+
+class AuthorizationAlreadyUsedError(ContractError):
+    pass
+
+
+class CycleNotFoundError(ContractError):
+    pass
+
+
+class InvalidCycleStatusError(ContractError):
+    pass
+
+
+class InvalidProofError(ContractError):
+    pass
+
+
+class ExactPaymentRequiredError(ContractError):
+    pass
+
+
+class AlreadyPaidError(ContractError):
+    pass
+
+
+class AlreadyClaimedError(ContractError):
+    pass
+
+
+class PaymentWindowElapsedError(ContractError):
+    pass
+
+
+class PaymentFinalityPendingError(ContractError):
+    pass
+
+
+class ClaimExceedsFundedLiquidityError(ContractError):
+    pass
+
+
+class CycleUnderfundedError(ContractError):
+    pass
+
+
+class ClaimConversionShortfallError(ContractError):
+    pass
+
+
+class ResolvedDebitExceedsCommittedError(ContractError):
+    pass
+
+
+class ClaimedCreditExceedsCommittedError(ContractError):
+    pass
+
+
+class NativeAssetUnsupportedError(ContractError):
+    pass
+
+
+class AuthorizationCycleMismatchError(ContractError):
+    pass
 
 
 class Erc20AllowanceRequiredError(FourMicaError):
@@ -461,6 +567,8 @@ class SpendLimitError(PaymentError):
 
 __all__: list[str] = [
     "AddressMismatchError",
+    "AlreadyClaimedError",
+    "AlreadyPaidError",
     "AmbiguousTokenError",
     "AmountPrecisionError",
     "AmountZeroError",
@@ -470,17 +578,29 @@ __all__: list[str] = [
     "AuthStatusError",
     "AuthTransportError",
     "AuthUrlError",
+    "AuthorizationAlreadyUsedError",
+    "AuthorizationCycleMismatchError",
+    "AuthorizationExpiredError",
+    "AuthorizationNotYetValidError",
     "ChainRpcUnavailableError",
     "CheckpointMismatchError",
     "CheckpointRequiredError",
+    "ClaimConversionShortfallError",
+    "ClaimExceedsFundedLiquidityError",
+    "ClaimedCreditExceedsCommittedError",
     "ClientError",
     "ClientInitializationError",
     "ConfigError",
     "ContractError",
     "CoreRefusalError",
     "CycleMismatchError",
+    "CycleNotFoundError",
+    "CycleUnderfundedError",
     "DepositsDisabledError",
     "Erc20AllowanceRequiredError",
+    "EscrowUnderflowError",
+    "EthReconciliationLossError",
+    "ExactPaymentRequiredError",
     "FacilitatorNotConfiguredError",
     "FacilitatorRejectedError",
     "FourMicaError",
@@ -490,17 +610,25 @@ __all__: list[str] = [
     "InsufficientAvailableError",
     "InsufficientBalanceError",
     "InsufficientLiquidityError",
+    "InvalidCycleStatusError",
     "InvalidParamsError",
     "InvalidPayerAddressError",
+    "InvalidProofError",
+    "InvalidSignatureError",
     "MalformedReceiptError",
     "MissingTokenDomainSeparatorError",
+    "NativeAssetUnsupportedError",
     "NoWithdrawalRequestedError",
     "OutcomeUnknownError",
     "PausedError",
     "PaymentError",
+    "PaymentFinalityPendingError",
+    "PaymentWindowElapsedError",
     "Permit2AllowanceRequiredError",
     "PoolInsolventError",
     "ReceiptSignerMismatchError",
+    "ReconciliationLossError",
+    "ResolvedDebitExceedsCommittedError",
     "RevertedOnChainError",
     "RpcError",
     "SigningError",
@@ -517,7 +645,9 @@ __all__: list[str] = [
     "UnreadableReceiptSignatureError",
     "UnsupportedAssetError",
     "UntrustedCheckpointBatchError",
+    "UserShareUnderflowError",
     "ValueMismatchError",
+    "WithdrawalAlreadyRequestedError",
     "X402Error",
     "ZeroCollateralCreditError",
 ]

@@ -19,6 +19,7 @@ import type {
   Position,
   SettleOptions,
   SettleResult,
+  WithdrawOptions,
   WithdrawResult,
 } from "@/facade/models";
 import type { PaymentProtocol } from "@/facade/protocols/types";
@@ -229,12 +230,19 @@ export class FourMica {
     return balances;
   }
 
-  /** Requests a withdrawal; `finalizeWithdrawal` pays it out after the grace period. */
+  /**
+   * Requests a withdrawal; `finalizeWithdrawal` pays it out after the grace
+   * period, to the wallet or to `options.to`.
+   */
   async withdraw(
     amount: AmountInput,
-    options: NetworkOption = {},
+    options: WithdrawOptions = {},
   ): Promise<WithdrawResult> {
-    return requestWithdrawal(await this.session(options.network), amount);
+    return requestWithdrawal(
+      await this.session(options.network),
+      amount,
+      options.to,
+    );
   }
 
   async finalizeWithdrawal(
@@ -282,7 +290,10 @@ export class FourMica {
 
   /**
    * Pays a 4Mica 402 on a network this session has open, within the spend
-   * limits, and retries once. Anything else comes back untouched.
+   * limits, and retries once. If the seller refuses the payment for a
+   * reason the payer can fix (core wants a checkpoint, the cycle or
+   * timestamp is stale, or the payment came before a checkpoint cutoff),
+   * fixes it and retries once more. Anything else comes back untouched.
    */
   async fetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
     await this.session();

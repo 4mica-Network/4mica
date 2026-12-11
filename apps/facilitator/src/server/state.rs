@@ -1,8 +1,9 @@
 use std::str::FromStr;
-use std::sync::Arc;
+use std::sync::{Arc, PoisonError, RwLock};
 
 use alloy::primitives::{B256, Bytes};
 use alloy::sol_types::Eip712Domain;
+use axum::extract::FromRef;
 use rpc::{Guarantee, PaymentRequest, PaymentRequestPayload, ValidationRequirement};
 use sdk_4mica::{Address, U256};
 use serde_json::Map;
@@ -16,39 +17,61 @@ use crate::server::model::{
     HealthResponse, PaymentRequirements, RelayerHealth, SettleRequest, SettleResponse,
     SupportedKind, VerifyRequest, VerifyResponse, X402PaymentPayload,
 };
+use crate::tokens::{Acceptance, AcceptedTokens, choose};
 use crate::verifier::{ReceiptValidator, verify_payer_signature};
 use crate::{
     exact::ExactService,
     issuer::{GuaranteeIssuer, IssueError},
 };
 
-/// x402 protocol versions this facilitator speaks.
-///
-/// Deliberately independent of the payment payload version: x402 v1 and v2 differ only in the
-/// envelope and requirements shape, and both carry the same signed payment request underneath.
-///
-/// Must stay in step with the `X402Version<N>` envelopes in [`crate::server::model`], which are
-/// what actually constrain deserialization: a payload outside this set is rejected before any
-/// handler sees it, so the checks below are a defensive backstop rather than the real gate.
+/// Must stay in step with the `X402Version<N>` envelopes in `model`, which gate deserialization.
 pub const SUPPORTED_X402_VERSIONS: [u8; 2] = [1, 2];
 
 pub(super) type SharedState = Arc<AppState>;
 
+#[derive(Clone)]
+pub(crate) struct LiveState(Arc<RwLock<SharedState>>);
+
+impl LiveState {
+    pub fn new(state: AppState) -> Self {
+        Self(Arc::new(RwLock::new(Arc::new(state))))
+    }
+
+    #[cfg(test)]
+    pub fn from_shared(state: SharedState) -> Self {
+        Self(Arc::new(RwLock::new(state)))
+    }
+
+    pub fn current(&self) -> SharedState {
+        self.0
+            .read()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
+
+    pub fn replace(&self, state: AppState) {
+        *self.0.write().unwrap_or_else(PoisonError::into_inner) = Arc::new(state);
+    }
+}
+
+impl FromRef<LiveState> for SharedState {
+    fn from_ref(live: &LiveState) -> Self {
+        live.current()
+    }
+}
+
 pub(crate) struct AppState {
     four_mica: Vec<FourMicaHandler>,
     exact: Option<Arc<dyn ExactService>>,
-    /// Networks that opted into gas sponsorship. Empty means `/deposit` is unavailable, which is a
-    /// valid deployment — the facilitator still serves `/verify` and `/settle`.
     relayers: Vec<Relayer>,
-    /// Per-network resolvers for clearing-cycle terms, keyed by CAIP-2 network id. Every network
-    /// gets one — resolving terms only needs core, not a relayer.
     clearing: Vec<(String, Arc<ClearingActions>)>,
-    /// Throttling shared across networks: the relayer's gas budget and this process's capacity are
-    /// global resources, so limiting per-network would let N networks multiply the exposure.
+    accepted_tokens: Vec<(String, Arc<AcceptedTokens>)>,
+    unavailable: Vec<String>,
+    relayers_down: Vec<String>,
     guards: SponsorGuards,
 }
 
-/// One guard per sponsored action, so a burst of deposits cannot exhaust what a withdrawal needs.
+#[derive(Clone)]
 pub struct SponsorGuards {
     pub deposit: Arc<SponsorGuard>,
     pub withdraw: Arc<SponsorGuard>,
@@ -69,8 +92,26 @@ impl AppState {
             exact,
             relayers,
             clearing,
+            accepted_tokens: Vec::new(),
+            unavailable: Vec::new(),
+            relayers_down: Vec::new(),
             guards,
         }
+    }
+
+    pub fn with_unavailable_networks(mut self, unavailable: Vec<String>) -> Self {
+        self.unavailable = unavailable;
+        self
+    }
+
+    pub fn with_relayers_down(mut self, relayers_down: Vec<String>) -> Self {
+        self.relayers_down = relayers_down;
+        self
+    }
+
+    pub fn with_accepted_tokens(mut self, accepted: Vec<(String, Arc<AcceptedTokens>)>) -> Self {
+        self.accepted_tokens = accepted;
+        self
     }
 
     pub fn deposit_guard(&self) -> &Arc<SponsorGuard> {
@@ -96,14 +137,10 @@ impl AppState {
             .map(|(_, actions)| actions)
     }
 
-    /// Health plus the operational signals worth paging on.
-    ///
-    /// Balances come from the relayer's TTL cache, so polling this endpoint cannot amplify into
-    /// RPC load.
     pub async fn health(&self) -> HealthResponse {
         let floor = self.guards.deposit.limits().min_relayer_balance_wei;
         let mut relayers = Vec::with_capacity(self.relayers.len());
-        let mut degraded = false;
+        let mut degraded = !self.unavailable.is_empty();
 
         for relayer in &self.relayers {
             let balance = match relayer.cached_balance().await {
@@ -120,8 +157,6 @@ impl AppState {
                     None
                 }
             };
-            // An unreadable balance is a degraded state too: we cannot tell whether the relayer can
-            // pay, and reporting "ok" would be a lie.
             let below_floor = match balance {
                 Some(balance) => !floor.is_zero() && balance <= floor,
                 None => true,
@@ -132,31 +167,91 @@ impl AppState {
                 below_floor,
             });
         }
+        for network in &self.relayers_down {
+            if !self.unavailable.contains(network) {
+                degraded = true;
+                relayers.push(RelayerHealth {
+                    network: network.clone(),
+                    below_floor: true,
+                });
+            }
+        }
 
         HealthResponse {
             status: if degraded { "degraded" } else { "ok" },
             relayers,
+            unavailable_networks: self.unavailable.clone(),
         }
     }
 
-    /// Resolves the relayer for `network`, defaulting to the first configured one when the caller
-    /// omits it — the single-network case, which is most deployments.
     pub fn relayer_for(&self, network: Option<&str>) -> Result<&Relayer, NoRelayer> {
         match network {
             Some(network) => self
                 .relayers
                 .iter()
                 .find(|relayer| relayer.network() == network)
-                .ok_or_else(|| NoRelayer::Network(network.to_string())),
-            None => self.relayers.first().ok_or(NoRelayer::NotConfigured),
+                .ok_or_else(|| {
+                    if self.relayers_down.iter().any(|down| down == network) {
+                        NoRelayer::Unavailable(network.to_string())
+                    } else {
+                        NoRelayer::Network(network.to_string())
+                    }
+                }),
+            None => self.relayers.first().ok_or_else(|| self.no_relayer()),
         }
     }
 
-    pub fn network(&self) -> &str {
-        self.four_mica
-            .first()
-            .map(|handler| handler.network())
-            .unwrap_or("unknown")
+    fn no_relayer(&self) -> NoRelayer {
+        match self.relayers_down.first() {
+            Some(network) => NoRelayer::Unavailable(network.clone()),
+            None => NoRelayer::NotConfigured,
+        }
+    }
+
+    pub async fn route_asset(
+        &self,
+        network: Option<&str>,
+        asset: Address,
+    ) -> Result<(&Relayer, Acceptance), NoRelayer> {
+        let candidates = self.relayers_for(network)?;
+        let mut accepted = Vec::with_capacity(candidates.len());
+        for relayer in &candidates {
+            let accepts = self.accepts(relayer.network(), asset).await;
+            if accepts == Some(true) {
+                return Ok((relayer, Acceptance::Accepted));
+            }
+            accepted.push(accepts);
+        }
+        let (index, acceptance) = choose(&accepted);
+        Ok((candidates[index], acceptance))
+    }
+
+    pub async fn relayer_for_asset(
+        &self,
+        network: Option<&str>,
+        asset: Address,
+    ) -> Result<&Relayer, NoRelayer> {
+        if let [only] = self.relayers_for(network)?[..] {
+            return Ok(only);
+        }
+        Ok(self.route_asset(network, asset).await?.0)
+    }
+
+    pub fn relayers_for(&self, network: Option<&str>) -> Result<Vec<&Relayer>, NoRelayer> {
+        match network {
+            Some(_) => Ok(vec![self.relayer_for(network)?]),
+            None if self.relayers.is_empty() => Err(self.no_relayer()),
+            None => Ok(self.relayers.iter().collect()),
+        }
+    }
+
+    pub fn relayer_networks(&self) -> Vec<&str> {
+        self.relayers.iter().map(Relayer::network).collect()
+    }
+
+    async fn accepts(&self, network: &str, asset: Address) -> Option<bool> {
+        let (_, tokens) = self.accepted_tokens.iter().find(|(id, _)| id == network)?;
+        tokens.contains(asset).await
     }
 
     pub fn validate_version(&self, version: u8) -> Result<(), ValidationError> {
@@ -273,16 +368,13 @@ impl AppState {
     }
 }
 
+#[derive(Clone)]
 pub(crate) struct FourMicaHandler {
     scheme: String,
     network: String,
     verifier: Arc<dyn ReceiptValidator>,
     issuer: Arc<dyn GuaranteeIssuer>,
-    /// The ClearingHouse domain payers sign payment requests under, taken from core's public
-    /// params so `/verify` checks exactly what core checks at `/settle`.
     payment_domain: Eip712Domain,
-    /// Validator identities core whitelisted. A signed validation requirement naming anything else
-    /// is rejected before we ask core to issue, since core would reject it anyway.
     validators: Vec<String>,
 }
 
@@ -303,10 +395,6 @@ impl FourMicaHandler {
             payment_domain,
             validators,
         }
-    }
-
-    pub(crate) fn network(&self) -> &str {
-        &self.network
     }
 
     fn matches(&self, scheme: &str, network: &str) -> bool {
@@ -463,20 +551,12 @@ impl FourMicaHandler {
         );
         self.ensure_payment_matches_requirements(payload, reqs, version)?;
         self.ensure_validation_matches_requirements(payload.validation(), reqs)?;
-        // Without this, `/verify` would vouch for any payer named in the payload, and the forgery
-        // would only surface at `/settle`, after the seller served the resource.
+        // Without this, `/verify` would vouch for any payer named in the payload.
         verify_payer_signature(request, &self.payment_domain)
             .map_err(ValidationError::InvalidPayment)?;
         Ok(())
     }
 
-    /// Cross-checks the signed validation requirement against the one the resource server
-    /// advertised in `extra.validation`.
-    ///
-    /// Presence must agree in both directions. A payer who signs a validation the server never
-    /// asked for would hand it a guarantee that is not payable until some validator approves it;
-    /// a payer who omits one the server did ask for would get an immediately-payable guarantee the
-    /// server did not agree to.
     fn ensure_validation_matches_requirements(
         &self,
         signed: Option<&ValidationRequirement>,
@@ -549,6 +629,15 @@ impl FourMicaHandler {
                     signed.validator
                 ),
             ));
+        }
+
+        if let Some(deadline) = required.deadline
+            && deadline <= unix_now()
+        {
+            return Err(ValidationError::InvalidRequirements(format!(
+                "extra.validation.deadline {deadline} has passed; the resource server must ask \
+                 for a later one"
+            )));
         }
 
         Ok(())
@@ -629,8 +718,6 @@ impl FourMicaHandler {
     }
 }
 
-/// Checks the receipt core signed is for exactly the payment the payer signed, so a seller is
-/// never handed a valid receipt for some other guarantee.
 fn ensure_receipt_matches_request(
     payload: &PaymentRequestPayload,
     issued: &Guarantee,
@@ -693,6 +780,12 @@ fn ensure_receipt_matches_request(
     Ok(())
 }
 
+fn unix_now() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs())
+}
+
 pub fn resolve_x402_version(
     payment_payload: &X402PaymentPayload,
     request_version: Option<u8>,
@@ -711,10 +804,6 @@ pub fn resolve_x402_version(
     Ok(payload_version)
 }
 
-/// Parses an address, tagging the failure with the field it came from and the variant that says
-/// *whose* input was wrong — a bad `payTo` is the resource server's fault, a bad payment address
-/// is the payer's. The underlying parse error is kept: "invalid
-/// checksum" and "wrong length" are very different operator problems.
 fn parse_address(
     value: &str,
     field: &str,
@@ -748,11 +837,6 @@ fn required_amount(reqs: &PaymentRequirements, version: u8) -> Result<U256, Vali
     }
 }
 
-/// Reads the optional `extra.validation` object a resource server uses to gate a payment.
-///
-/// Absent `extra`, or an `extra` without `validation`, means an ungated payment — not an error.
-/// A malformed `validation` object is an error, so a server typo cannot silently downgrade a
-/// payment to ungated.
 fn requirements_validation(
     reqs: &PaymentRequirements,
 ) -> Result<Option<ValidationRequirement>, ValidationError> {
@@ -828,12 +912,10 @@ pub enum ValidationError {
     InvalidRequirements(String),
     #[error("{0}")]
     InvalidPayment(String),
-    /// Core's receipt does not verify or is not for this payment: our fault, not the payer's.
     #[error("{0}")]
     InvalidReceipt(String),
     #[error(transparent)]
     IssueGuarantee(IssueError),
-    /// The payment disagrees with the requirements it was made for.
     #[error("{1}")]
     Mismatch(ErrorCode, String),
     #[error("unsupported scheme {0}")]
@@ -850,8 +932,6 @@ pub enum ValidationError {
 }
 
 impl ValidationError {
-    /// What the caller is told. `unexpected` is reported for failures that are not the request's
-    /// fault: `unexpected_verify_error` or `unexpected_settle_error`.
     pub fn failure(&self, unexpected: ErrorCode) -> Failure {
         let reason = match self {
             Self::InvalidHeader(_) | Self::InvalidPayment(_) => ErrorCode::InvalidPayload,
@@ -867,8 +947,7 @@ impl ValidationError {
             Self::IssueGuarantee(err) => (!err.refused, err.details.clone()),
             _ => (false, None),
         };
-        // `Exact` and `Other` wrap whatever an upstream client or library said, which can name the
-        // upstream's URL. The full text is logged by the handler; the caller gets the code.
+        // Upstream error text can name the upstream's URL, so the caller gets only the code.
         let message = match self {
             Self::Exact(_) => "the upstream facilitator could not process the request".into(),
             Self::Other(_) => "the request could not be processed".into(),

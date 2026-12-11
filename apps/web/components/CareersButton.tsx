@@ -7,7 +7,7 @@ import { messages } from "@/i18n";
 
 const MotionLink = motion(Link);
 
-export default function ViewOpenRolesButton() {
+export default function CareersButton() {
   return (
     <MotionLink
       href={routes.careers}
@@ -16,7 +16,7 @@ export default function ViewOpenRolesButton() {
       whileHover="hover"
       className="inline-flex items-center justify-center gap-1.5 rounded-md border border-overlay/15 bg-overlay/5 px-5 py-2.5 font-semibold text-ink-strong text-md transition-colors hover:bg-overlay/10"
     >
-      {messages.common.actions.viewOpenRoles}
+      {messages.common.actions.buildWithUs}
       <motion.i
         className="ri-arrow-right-line text-md"
         variants={{ rest: { x: 0 }, hover: { x: 4 } }}

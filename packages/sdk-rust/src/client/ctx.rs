@@ -30,6 +30,8 @@ use crate::{
     validators::{validate_address, validate_url},
 };
 
+pub(crate) const SDK_CLIENT: &str = concat!("rust-sdk-4mica/", env!("CARGO_PKG_VERSION"));
+
 struct Inner<S> {
     cfg: Config<S>,
     rpc_proxy: RpcProxy,
@@ -133,7 +135,7 @@ impl<S> ClientCtx<S> {
         let core_domain_separator =
             Self::resolve_core_domain_separator(&public_params, contract_address);
 
-        let facilitator = Facilitator::new(cfg.facilitator_url.clone());
+        let facilitator = Facilitator::new(cfg.facilitator_url.clone(), public_params.chain_id);
 
         Ok(Self(Arc::new(Inner {
             cfg,
@@ -157,8 +159,8 @@ impl<S> ClientCtx<S> {
     }
 
     fn build_rpc_proxy(cfg: &Config<S>) -> Result<RpcProxy, ClientError> {
-        let mut proxy =
-            RpcProxy::new(cfg.rpc_url.as_ref()).map_err(|e| ClientError::Rpc(e.to_string()))?;
+        let mut proxy = RpcProxy::new_with_sdk_client(cfg.rpc_url.as_ref(), SDK_CLIENT)
+            .map_err(|e| ClientError::Rpc(e.to_string()))?;
         if let CredentialsConfig::Bearer(token) = &cfg.credentials {
             proxy = proxy.with_bearer_token(token.clone());
         }

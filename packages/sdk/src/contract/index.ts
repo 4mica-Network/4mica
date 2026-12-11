@@ -2,19 +2,25 @@ import {
   type Account,
   BaseError,
   ContractFunctionRevertedError,
+  ContractFunctionZeroDataError,
   createPublicClient,
   createWalletClient,
+  decodeErrorResult,
   erc20Abi,
   getContract,
   type Hex,
   HttpRequestError,
   http,
   InternalRpcError,
+  type NonceManager,
+  parseAbi,
   RpcRequestError,
   TimeoutError,
 } from "viem";
+import { getTransactionCount } from "viem/actions";
 import { clearingHouseAbi } from "@/abi/clearinghouse";
 import { treasuryAbi } from "@/abi/treasury";
+import { ZERO_ADDRESS } from "@/amounts";
 import { getChain } from "@/chain";
 import type {
   ClearingHouseContract,
@@ -32,29 +38,39 @@ import {
   AuthorizationCycleMismatchError,
   AuthorizationExpiredError,
   AuthorizationNotYetValidError,
+  ClaimConversionShortfallError,
   ClaimExceedsFundedLiquidityError,
+  ClaimedCreditExceedsCommittedError,
   ContractError,
   CycleNotFoundError,
+  CycleUnderfundedError,
   DepositsDisabledError,
   EscrowUnderflowError,
+  EthReconciliationLossError,
   ExactPaymentRequiredError,
   GracePeriodNotElapsedError,
   InsufficientAvailableError,
   InsufficientLiquidityError,
   InvalidCycleStatusError,
   InvalidProofError,
+  InvalidSignatureError,
+  NativeAssetUnsupportedError,
   NoWithdrawalRequestedError,
   PausedError,
   PaymentFinalityPendingError,
   PaymentWindowElapsedError,
   PoolInsolventError,
+  ReconciliationLossError,
+  ResolvedDebitExceedsCommittedError,
   RevertedOnChainError,
   StablecoinDepositsDisabledError,
   TransactionOutcomeUnknownError,
   TransferFailedError,
   UnknownRevertError,
   UnsupportedAssetError,
+  UserShareUnderflowError,
   ValueMismatchError,
+  WithdrawalAlreadyRequestedError,
   ZeroCollateralCreditError,
 } from "@/errors";
 import { normalizeAddress, parseU256 } from "@/utils";
@@ -69,12 +85,49 @@ function revertU256(value: unknown): bigint {
   return typeof value === "bigint" ? value : parseU256(String(value ?? 0));
 }
 
+const AAVE_REASONS: Record<string, string> = {
+  "26": "amount must be greater than zero",
+  "27": "reserve is inactive",
+  "28": "reserve is frozen",
+  "29": "reserve is paused",
+  "51": "supply cap exceeded",
+};
+
+function describeReason(reason: string): string {
+  const aave = AAVE_REASONS[reason];
+  return aave ? `${reason} (Aave: ${aave})` : reason;
+}
+
+/**
+ * Errors the vendored ABIs no longer declare, raised by Treasuries and
+ * ClearingHouses deployed before they were dropped.
+ */
+const legacyErrorsAbi = parseAbi([
+  "error ClaimExceedsFundedLiquidity(uint256 available, uint256 requested)",
+  "error UserShareUnderflow(address asset, address user, uint256 deduction, uint256 balance)",
+]);
+
 /**
  * Map a decoded Treasury / ClearingHouse custom error to its typed SDK
  * exception. Reverts with no matching decoder fall through to
  * {@link UnknownRevertError}; anything without revert data stays a plain
  * {@link ContractError} carrying the extracted message.
  */
+const revertAbi = [
+  ...treasuryAbi,
+  ...clearingHouseAbi,
+  ...legacyErrorsAbi,
+].filter((item) => item.type === "error");
+
+function decodeAnyContractError(raw: Hex | undefined) {
+  if (raw === undefined) return undefined;
+  try {
+    return decodeErrorResult({ abi: revertAbi, data: raw });
+  } catch {
+    return undefined;
+  }
+}
+
 function decodeRevert(error: unknown, context: string): ContractError | null {
   if (!(error instanceof BaseError)) return null;
   const revert = error.walk(
@@ -82,8 +135,9 @@ function decodeRevert(error: unknown, context: string): ContractError | null {
   );
   if (!(revert instanceof ContractFunctionRevertedError)) return null;
 
-  const name = revert.data?.errorName;
-  const args = revert.data?.args ?? [];
+  const data = revert.data ?? decodeAnyContractError(revert.raw);
+  const name = data?.errorName;
+  const args = data?.args ?? [];
   switch (name) {
     case "AmountZero":
       return new AmountZeroError(`${context}: amount is zero`);
@@ -94,6 +148,11 @@ function decodeRevert(error: unknown, context: string): ContractError | null {
     case "NoWithdrawalRequested":
       return new NoWithdrawalRequestedError(
         `${context}: no withdrawal requested`,
+      );
+    case "WithdrawalAlreadyRequested":
+      return new WithdrawalAlreadyRequestedError(
+        `${context}: a withdrawal of this asset is already pending; ` +
+          "cancel or finalize it first",
       );
     case "GracePeriodNotElapsed":
       return new GracePeriodNotElapsedError(
@@ -170,6 +229,57 @@ function decodeRevert(error: unknown, context: string): ContractError | null {
         revertStr(args[0]),
         revertStr(args[1]),
       );
+    case "CycleUnderfunded":
+      return new CycleUnderfundedError(
+        revertU256(args[0]),
+        revertU256(args[1]),
+      );
+    case "ClaimedCreditExceedsCommitted":
+      return new ClaimedCreditExceedsCommittedError(
+        revertU256(args[0]),
+        revertU256(args[1]),
+      );
+    case "ResolvedDebitExceedsCommitted":
+      return new ResolvedDebitExceedsCommittedError(
+        revertU256(args[0]),
+        revertU256(args[1]),
+      );
+    case "ClaimConversionShortfall":
+      return new ClaimConversionShortfallError(
+        revertU256(args[0]),
+        revertU256(args[1]),
+      );
+    case "NativeAssetUnsupported":
+      return new NativeAssetUnsupportedError(
+        `${context}: a native-asset cycle cannot be paid by signature`,
+      );
+    case "InvalidSignature":
+      return new InvalidSignatureError(
+        `${context}: the authorization is not signed by the user`,
+      );
+    case "ReconciliationLoss":
+      return new ReconciliationLossError(
+        revertStr(args[0]),
+        revertU256(args[1]),
+        revertU256(args[2]),
+      );
+    case "EthReconciliationLoss":
+      return new EthReconciliationLossError(
+        revertU256(args[0]),
+        revertU256(args[1]),
+      );
+    case "UserShareUnderflow":
+      return new UserShareUnderflowError(
+        revertStr(args[0]),
+        revertStr(args[1]),
+        revertU256(args[2]),
+        revertU256(args[3]),
+      );
+    case "Error":
+    case "Panic":
+      return new ContractError(
+        `${context}: reverted: ${describeReason(revert.reason ?? revertStr(args[0]))}`,
+      );
     case undefined:
       break;
     default:
@@ -180,6 +290,24 @@ function decodeRevert(error: unknown, context: string): ContractError | null {
     return new UnknownRevertError(raw.slice(0, 10), raw);
   }
   return null;
+}
+
+/**
+ * Whether a failed read means the contract has no such view: it reverted with
+ * its own error or with none, or answered nothing. viem also files a node's
+ * internal error under "reverted", and that says nothing about the contract.
+ */
+function lacksTheView(error: unknown): boolean {
+  if (!(error instanceof BaseError)) return false;
+  const refusal = error.walk(
+    (err) =>
+      err instanceof ContractFunctionRevertedError ||
+      err instanceof ContractFunctionZeroDataError,
+  );
+  if (refusal instanceof ContractFunctionZeroDataError) return true;
+  if (!(refusal instanceof ContractFunctionRevertedError)) return false;
+  if (refusal.raw !== undefined && refusal.raw !== "0x") return true;
+  return /execution reverted/i.test(refusal.reason ?? "execution reverted");
 }
 
 // The requests that put a signed transaction on the wire, as viem prints them
@@ -266,9 +394,57 @@ function wrapViemError(
 const DEFAULT_CLEARING_GAS_LIMIT = 1_000_000n;
 const DEFAULT_RECEIPT_TIMEOUT_MS = 60_000;
 const DEFAULT_RECEIPT_POLLING_INTERVAL_MS = 2_000;
+const OWN_TX_WINDOW_MS = 15_000;
+const OWN_TX_ATTEMPTS = 3;
+const OWN_TX_RETRY_MS = 500;
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function revertedBeforeBroadcast(error: unknown): boolean {
+  if (!(error instanceof BaseError) || lostBroadcast(error)) return false;
+  const revert = error.walk(
+    (err) => err instanceof ContractFunctionRevertedError,
+  );
+  if (!(revert instanceof ContractFunctionRevertedError)) return false;
+  return (
+    revert.data !== undefined ||
+    revert.raw !== undefined ||
+    /execution reverted/i.test(revert.reason ?? "")
+  );
+}
+
+type TrackedNonces = NonceManager & { forget(): void };
+
+function trackedNonces(): TrackedNonces {
+  let next = 0;
+  let unconfirmed: number | undefined;
+  const get: NonceManager["get"] = async ({ address, client }) => {
+    const pending = await getTransactionCount(client, {
+      address,
+      blockTag: "pending",
+    });
+    return Math.max(pending, next);
+  };
+  return {
+    get,
+    async consume(parameters) {
+      const nonce = await get(parameters);
+      next = nonce + 1;
+      unconfirmed = nonce;
+      return nonce;
+    },
+    increment() {},
+    reset() {
+      if (unconfirmed !== undefined) next = unconfirmed;
+      unconfirmed = undefined;
+    },
+    forget() {
+      next = 0;
+      unconfirmed = undefined;
+    },
+  };
 }
 
 export class ContractGateway {
@@ -278,15 +454,19 @@ export class ContractGateway {
   private erc20Cache = new Map<string, Erc20Contract>();
   private clearingHouseCache = new Map<string, ClearingHouseContract>();
   private txQueue: Promise<void> = Promise.resolve();
+  private lastMinedAt = Number.NEGATIVE_INFINITY;
+  private readonly nonces: TrackedNonces;
 
   private constructor(
     publicClient: TPublicClient,
     walletClient: TWalletClient,
     contract: CoreContract,
+    nonces: TrackedNonces = trackedNonces(),
   ) {
     this.publicClient = publicClient;
     this.walletClient = walletClient;
     this.contract = contract;
+    this.nonces = nonces;
   }
 
   static async create(
@@ -309,9 +489,15 @@ export class ContractGateway {
       );
     }
 
+    const nonces = trackedNonces();
+    const account =
+      signer.type === "local" && !signer.nonceManager
+        ? { ...signer, nonceManager: nonces }
+        : signer;
+
     const walletClient = createWalletClient({
       transport: http(rpcUrl),
-      account: signer,
+      account,
       chain,
     });
 
@@ -324,7 +510,7 @@ export class ContractGateway {
       },
     });
 
-    return new ContractGateway(publicClient, walletClient, contract);
+    return new ContractGateway(publicClient, walletClient, contract, nonces);
   }
 
   private erc20(token: string): Erc20Contract {
@@ -357,12 +543,31 @@ export class ContractGateway {
 
   private enqueueTx<T>(fn: () => Promise<T>): Promise<T> {
     // Serialize transaction submissions to avoid nonce collisions.
-    const run = this.txQueue.then(fn, fn);
+    const submit = () => this.afterOwnTxs(fn);
+    const run = this.txQueue.then(submit, submit);
     this.txQueue = run.then(
       () => undefined,
       () => undefined,
     );
     return run;
+  }
+
+  private async afterOwnTxs<T>(fn: () => Promise<T>): Promise<T> {
+    for (let attempt = 1; ; attempt++) {
+      try {
+        return await fn();
+      } catch (error) {
+        const settling = Date.now() - this.lastMinedAt <= OWN_TX_WINDOW_MS;
+        if (
+          !settling ||
+          attempt >= OWN_TX_ATTEMPTS ||
+          !revertedBeforeBroadcast(error)
+        ) {
+          throw error;
+        }
+        await sleep(OWN_TX_RETRY_MS);
+      }
+    }
   }
 
   private splitWaitOptions(waitOptions?: TxReceiptWaitOptions): {
@@ -407,12 +612,14 @@ export class ContractGateway {
           : error instanceof Error
             ? error.message
             : String(error);
+      this.nonces.forget();
       throw new TransactionOutcomeUnknownError(
         `transaction ${hash} was sent, but its receipt was not seen ` +
           `(${reason}); it may still be mined`,
         { stage: "receipt", txHash: hash },
       );
     }
+    this.lastMinedAt = Date.now();
     if (receipt.status !== "success") {
       throw new RevertedOnChainError(hash);
     }
@@ -441,6 +648,45 @@ export class ContractGateway {
       () => this.publicClient.getBalance({ address: account.address }),
       "native balance read failed",
     );
+  }
+
+  async withdrawalRequest(
+    asset: string,
+  ): Promise<{ timestamp: bigint; amount: bigint; gracePeriod: bigint }> {
+    const account = this.walletClient.account;
+    if (!account) {
+      throw new ContractError("wallet client has no account configured");
+    }
+    const [timestamp, amount, gracePeriod] = await this.view(
+      () =>
+        this.contract.read.withdrawalRequests([account.address, asset as Hex]),
+      "withdrawalRequests read failed",
+    );
+    return { timestamp, amount, gracePeriod };
+  }
+
+  /**
+   * Where the signer's pending withdrawal of `asset` pays out: the address
+   * named with `requestWithdrawalTo`, otherwise the signer. A Treasury
+   * deployed before a request could name a recipient lacks this view and
+   * always pays the user, so a revert there reads as the signer too.
+   */
+  async withdrawalRecipient(asset: string): Promise<string> {
+    const account = this.walletClient.account;
+    if (!account) {
+      throw new ContractError("wallet client has no account configured");
+    }
+    let recipient: string;
+    try {
+      recipient = await this.contract.read.withdrawalRecipient([
+        account.address,
+        asset as Hex,
+      ]);
+    } catch (error) {
+      if (lacksTheView(error)) return account.address;
+      throw wrapViemError(error, "withdrawalRecipient read failed");
+    }
+    return BigInt(recipient) === 0n ? account.address : recipient;
   }
 
   /** Seconds. */
@@ -777,6 +1023,30 @@ export class ContractGateway {
       }
     } catch (error) {
       throw wrapViemError(error, "requestWithdrawal failed");
+    }
+
+    return this.waitChecked(hash, receipt);
+  }
+
+  /** Request a withdrawal that pays `recipient` when finalized. */
+  async requestWithdrawalTo(
+    amount: number | bigint | string,
+    recipient: string,
+    erc20Token?: string,
+    waitOptions?: TxReceiptWaitOptions,
+  ) {
+    const { receipt } = this.splitWaitOptions(waitOptions);
+    const value = parseU256(amount);
+    const asset = normalizeAddress(erc20Token ?? ZERO_ADDRESS) as Hex;
+    const payee = normalizeAddress(recipient) as Hex;
+
+    let hash: Hex;
+    try {
+      hash = await this.enqueueTx(() =>
+        this.contract.write.requestWithdrawalTo([asset, value, payee]),
+      );
+    } catch (error) {
+      throw wrapViemError(error, "requestWithdrawalTo failed");
     }
 
     return this.waitChecked(hash, receipt);

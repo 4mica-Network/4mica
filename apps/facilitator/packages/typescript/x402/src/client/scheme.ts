@@ -1,7 +1,10 @@
 import {
   Client,
   ConfigBuilder,
+  type PaymentRefusal,
+  type RecoveringPayer,
   RpcProxy,
+  recoverRefusedPayment,
   resolveNetworkRpcUrl,
   PaymentRequirementsV2 as SdkPaymentRequirementsV2,
   type SupportedTokenInfo,
@@ -19,7 +22,6 @@ import type {
 } from '@x402/core/types'
 import type { Account } from 'viem/accounts'
 import { SUPPORTED_NETWORKS } from '../server/scheme.js'
-import { type RecoveringPayer, recoverRefusedPayment } from './recovery.js'
 
 export interface FourMicaEvmSchemeClientOptions {
   /**
@@ -58,21 +60,25 @@ export class FourMicaEvmScheme implements SchemeNetworkClient {
    * A recovery that fails leaves the refusal for the caller.
    */
   readonly schemeHooks: SchemeClientHooks = {
-    onPaymentResponse: async ({ requirements, settleResponse }) => {
+    onPaymentResponse: async ({ paymentPayload, requirements, settleResponse }) => {
       if (!settleResponse || settleResponse.success) return
-      const payer = this.payers.get(this.rpcUrlFor(requirements) ?? '')
-      if (!payer) return
+      const reqId = reqIdOf(paymentPayload.payload)
+      if (reqId === undefined) return
+      let recovered: boolean
       try {
-        if (await recoverRefusedPayment(payer.payment, requirements.asset, settleResponse)) {
-          return { recovered: true }
-        }
+        recovered = await this.recover(requirements, settleResponse)
       } catch {
         // The caller still gets the refusal, which names what to fix.
+        return
       }
+      if (!recovered) return
+      this.retryReqIds.set(requirements, reqId)
+      return { recovered: true }
     },
   }
   // rpcUrl -> connected core
   private readonly payers = new Map<string, Payer>()
+  private readonly retryReqIds = new WeakMap<PaymentRequirements, bigint>()
   // rpcUrl -> the tokens that core accepts guarantees against
   private readonly tokensByRpcUrl = new Map<string, SupportedTokenInfo[]>()
 
@@ -85,7 +91,10 @@ export class FourMicaEvmScheme implements SchemeNetworkClient {
     const cfg = new ConfigBuilder().rpcUrl(rpcUrl).signer(signer).build()
     const client = await Client.connect(cfg)
 
-    return { flow: X402Flow.fromClient(client), payment: client.payment }
+    return {
+      flow: X402Flow.fromClient(client),
+      payment: client.payment,
+    }
   }
 
   /** Core's token list. Private static so tests can stub the network call. */
@@ -123,6 +132,13 @@ export class FourMicaEvmScheme implements SchemeNetworkClient {
     return scheme
   }
 
+  /** Fixes what a refusal says is stale, so a new payment can pass. `false` if that won't help. */
+  async recover(requirements: PaymentRequirements, refusal: PaymentRefusal): Promise<boolean> {
+    const payer = this.payers.get(this.rpcUrlFor(requirements) ?? '')
+    if (!payer) return false
+    return recoverRefusedPayment(payer.payment, requirements.asset, refusal)
+  }
+
   findDefaultAsset(asset: string, network: Network): FourMicaDefaultAsset | undefined {
     const rpcUrl = this.coreUrl(network)
     const tokens = rpcUrl ? this.tokensByRpcUrl.get(rpcUrl) : undefined
@@ -145,11 +161,14 @@ export class FourMicaEvmScheme implements SchemeNetworkClient {
     if (!rpcUrl) {
       throw new Error(`No core API URL known for network ${network}`)
     }
-    const x402Flow = (await this.payerFor(rpcUrl)).flow
+    const payer = await this.payerFor(rpcUrl)
+    const x402Flow = payer.flow
+    const reqId = this.retryReqIds.get(paymentRequirements)
 
     if (x402Version === 1) {
       const signed = await x402Flow.signPayment(
-        paymentRequirements as unknown as Record<string, unknown>
+        paymentRequirements as unknown as Record<string, unknown>,
+        { reqId }
       )
       return {
         x402Version: 1,
@@ -177,7 +196,8 @@ export class FourMicaEvmScheme implements SchemeNetworkClient {
         }),
         accepts: [accepted],
       })
-      const signed = await x402Flow.signPaymentV2(paymentRequired, accepted)
+      const signed = await x402Flow.signPaymentV2(paymentRequired, accepted, { reqId })
+      this.retryReqIds.delete(paymentRequirements)
 
       return {
         x402Version: 2,
@@ -194,14 +214,14 @@ export class FourMicaEvmScheme implements SchemeNetworkClient {
 
   /**
    * The core that signs `paymentRequirements`. Every payment carries core's
-   * active settlement cycle, so the payer always connects to a core: the one a
-   * resource server names in `extra.rpcUrl`, then the payer's own overrides,
-   * then the hosted deployment.
+   * active settlement cycle, so the payer always connects to a core.
    */
   private rpcUrlFor(paymentRequirements: PaymentRequirements): string | undefined {
+    const network = paymentRequirements.network as Network
     return (
+      this.coreUrls[network] ||
       (paymentRequirements.extra?.rpcUrl as string | undefined) ||
-      this.coreUrl(paymentRequirements.network as Network)
+      resolveNetworkRpcUrl(network)
     )
   }
 
@@ -216,4 +236,12 @@ export class FourMicaEvmScheme implements SchemeNetworkClient {
     }
     return payer
   }
+}
+
+function reqIdOf(payload: Record<string, unknown>): bigint | undefined {
+  const inner = payload.payload
+  if (inner === null || typeof inner !== 'object') return undefined
+  const reqId = (inner as Record<string, unknown>).req_id
+  if (typeof reqId !== 'string' || !/^0x[0-9a-fA-F]{1,64}$/.test(reqId)) return undefined
+  return BigInt(reqId)
 }

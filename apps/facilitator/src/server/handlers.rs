@@ -1,3 +1,6 @@
+use std::future::Future;
+use std::pin::Pin;
+
 use alloy::primitives::Address;
 use axum::{
     Json, Router,
@@ -15,17 +18,24 @@ use super::{
         PayResponse, SettleRequest, SettleResponse, SupportedResponse, VerifyRequest,
         VerifyResponse, WithdrawRequest, WithdrawResponse,
     },
-    state::SharedState,
+    state::{LiveState, SharedState},
 };
 use crate::clearing::{
     self, ClaimError, ClaimTerms, ClearingActions, OpenCredit, PayError, PayTerms,
 };
 use crate::deposit::{self, DepositError, DepositIntent};
 use crate::error_code::{ErrorCode, Refusal};
-use crate::relayer::Relayer;
+use crate::limits::RequestCharge;
+use crate::relayer::{NoRelayer, Relayer};
+use crate::tokens::Acceptance;
 use crate::withdraw::{self, WithdrawError, WithdrawIntent};
 
+#[cfg(test)]
 pub(super) fn build_router(state: SharedState) -> Router {
+    build_live_router(LiveState::from_shared(state))
+}
+
+pub(super) fn build_live_router(state: LiveState) -> Router {
     Router::new()
         .route("/", get(home_handler))
         .route("/supported", get(supported_handler))
@@ -44,8 +54,6 @@ pub(super) fn build_router(state: SharedState) -> Router {
         .with_state(state)
 }
 
-/// Preflight for [`deposit_handler`]. Runs every check without broadcasting, so a client can find
-/// out an authorization is unusable before anyone spends gas on it.
 async fn deposit_verify_handler(
     State(state): State<SharedState>,
     Json(request): Json<DepositRequest>,
@@ -63,25 +71,14 @@ async fn run_deposit_verify(
     state: &SharedState,
     request: DepositRequest,
 ) -> Result<(), DepositError> {
-    // Before any RPC work: /deposit/verify makes several eth_calls per request, so an unbounded
-    // caller could exhaust the node quota without ever submitting anything.
+    // Before any RPC work, so a caller cannot exhaust the node quota through verification alone.
     state.deposit_guard().check_global()?;
-    let relayer = state.relayer_for(request.network.as_deref())?;
-    let intent = DepositIntent::parse(
-        &request.asset,
-        &request.amount,
-        request.asset_transfer_method.as_deref(),
-        request.authorization,
-        request.permit2_authorization,
-        request.eip2612_permit.map(|p| p.parse()).transpose()?,
-    )?;
+    let network = request.network.clone();
+    let intent = parse_deposit(request)?;
+    let relayer = deposit_relayer(state, network.as_deref(), &intent).await?;
     deposit::verify(relayer, state.deposit_guard().limits(), &intent, now_secs()).await
 }
 
-/// Submits a gasless deposit, with the relayer paying gas.
-///
-/// The collateral is credited to `authorization.from`, never to the relayer — the token binds the
-/// destination and amount inside the signature, so this service cannot alter either.
 async fn deposit_handler(
     State(state): State<SharedState>,
     Json(request): Json<DepositRequest>,
@@ -110,15 +107,9 @@ async fn run_deposit(
     request: DepositRequest,
 ) -> Result<DepositResponse, DepositError> {
     state.deposit_guard().check_global()?;
-    let relayer = state.relayer_for(request.network.as_deref())?;
-    let intent = DepositIntent::parse(
-        &request.asset,
-        &request.amount,
-        request.asset_transfer_method.as_deref(),
-        request.authorization,
-        request.permit2_authorization,
-        request.eip2612_permit.map(|p| p.parse()).transpose()?,
-    )?;
+    let network = request.network.clone();
+    let intent = parse_deposit(request)?;
+    let relayer = deposit_relayer(state, network.as_deref(), &intent).await?;
 
     let tx_hash = deposit::submit(relayer, state.deposit_guard(), &intent, now_secs()).await?;
     Ok(DepositResponse::success(
@@ -128,7 +119,36 @@ async fn run_deposit(
     ))
 }
 
-/// Preflight for [`withdraw_handler`], with the same guarantee: every check, no broadcast.
+fn parse_deposit(request: DepositRequest) -> Result<DepositIntent, DepositError> {
+    DepositIntent::parse(
+        &request.asset,
+        &request.amount,
+        request.asset_transfer_method.as_deref(),
+        request.authorization,
+        request.permit2_authorization,
+        request.eip2612_permit.map(|p| p.parse()).transpose()?,
+    )
+}
+
+async fn deposit_relayer<'a>(
+    state: &'a SharedState,
+    network: Option<&str>,
+    intent: &DepositIntent,
+) -> Result<&'a Relayer, DepositError> {
+    let (relayer, acceptance) = state.route_asset(network, intent.asset).await?;
+    if acceptance == Acceptance::NotAccepted {
+        let networks = match network {
+            Some(_) => relayer.network().to_string(),
+            None => state.relayer_networks().join(" or "),
+        };
+        return Err(DepositError::UnsupportedAsset {
+            asset: intent.asset,
+            networks,
+        });
+    }
+    Ok(relayer)
+}
+
 async fn withdraw_verify_handler(
     State(state): State<SharedState>,
     Json(request): Json<WithdrawRequest>,
@@ -147,8 +167,11 @@ async fn run_withdraw_verify(
     request: WithdrawRequest,
 ) -> Result<(), WithdrawError> {
     state.withdraw_guard().check_global()?;
-    let relayer = state.relayer_for(request.network.as_deref())?;
+    let network = request.network.clone();
     let intent = request.parse()?;
+    let relayer = state
+        .relayer_for_asset(network.as_deref(), intent.asset())
+        .await?;
     withdraw::verify(
         relayer,
         state.withdraw_guard().limits(),
@@ -158,10 +181,6 @@ async fn run_withdraw_verify(
     .await
 }
 
-/// Submits a gasless withdrawal step, with the relayer paying gas.
-///
-/// The action always applies to the user named in the authorization, never to the relayer — the
-/// signature binds every field, so this service cannot alter any of them.
 async fn withdraw_handler(
     State(state): State<SharedState>,
     Json(request): Json<WithdrawRequest>,
@@ -173,6 +192,7 @@ async fn withdraw_handler(
                 tx_hash = response.transaction.as_deref().unwrap_or_default(),
                 user = response.user.as_deref().unwrap_or_default(),
                 asset = response.asset.as_deref().unwrap_or_default(),
+                recipient = response.recipient.as_deref().unwrap_or_default(),
                 network = response.network.as_deref().unwrap_or_default(),
                 "gasless withdrawal submitted"
             );
@@ -190,8 +210,11 @@ async fn run_withdraw(
     request: WithdrawRequest,
 ) -> Result<(WithdrawResponse, &'static str), WithdrawError> {
     state.withdraw_guard().check_global()?;
-    let relayer = state.relayer_for(request.network.as_deref())?;
+    let network = request.network.clone();
     let intent: WithdrawIntent = request.parse()?;
+    let relayer = state
+        .relayer_for_asset(network.as_deref(), intent.asset())
+        .await?;
 
     let tx_hash = withdraw::submit(relayer, state.withdraw_guard(), &intent, now_secs()).await?;
     Ok((
@@ -200,7 +223,6 @@ async fn run_withdraw(
     ))
 }
 
-/// Preflight for [`claim_handler`]: every check, no broadcast.
 async fn claim_verify_handler(
     State(state): State<SharedState>,
     Json(request): Json<ClaimRequest>,
@@ -220,10 +242,6 @@ async fn run_claim_verify(state: &SharedState, request: ClaimRequest) -> Result<
     clearing::verify(relayer, state.claim_guard().limits(), &terms).await
 }
 
-/// Submits a net-credit claim on the creditor's behalf, with the relayer paying gas.
-///
-/// The payout goes to `creditor` for the amount the committed Merkle leaf fixes — this service
-/// cannot alter either, which is why the request carries no signature.
 async fn claim_handler(
     State(state): State<SharedState>,
     Json(request): Json<ClaimRequest>,
@@ -257,7 +275,13 @@ async fn run_claim(
         return claim_open_credits(state, &request).await;
     }
     let (relayer, terms) = resolve_claim(state, &request).await?;
-    let tx_hash = clearing::submit(relayer, state.claim_guard(), &terms).await?;
+    let tx_hash = clearing::submit(
+        relayer,
+        state.claim_guard(),
+        &terms,
+        &mut RequestCharge::default(),
+    )
+    .await?;
     Ok(ClaimResponse::success(tx_hash, relayer.network(), &terms))
 }
 
@@ -268,17 +292,27 @@ async fn claim_open_credits(
     request: &ClaimRequest,
 ) -> Result<ClaimResponse, ClaimError> {
     let creditor = clearing::parse_creditor(&request.creditor)?;
-    let relayer = state.relayer_for(request.network.as_deref())?;
+    let relayers = state.relayers_for(request.network.as_deref())?;
+    let (relayer, credits) = first_accepted(
+        &relayers,
+        |relayer: &Relayer| {
+            Box::pin(async move {
+                clearing_actions(state, relayer.network())?
+                    .open_credits(creditor)
+                    .await
+            })
+        },
+        |outcome| matches!(outcome, Ok(credits) if !credits.is_empty()),
+    )
+    .await
+    .ok_or(NoRelayer::NotConfigured)?;
+    let credits = credits?;
     let actions = clearing_actions(state, relayer.network())?;
 
     let mut claims = Vec::new();
-    for credit in actions
-        .open_credits(creditor)
-        .await?
-        .iter()
-        .take(MAX_CYCLES_PER_CLAIM)
-    {
-        match claim_open_credit(state, relayer, actions, credit, creditor).await {
+    let mut charge = RequestCharge::default();
+    for credit in credits.iter().take(MAX_CYCLES_PER_CLAIM) {
+        match claim_open_credit(state, relayer, actions, credit, creditor, &mut charge).await {
             Ok(claimed) => claims.push(claimed),
             Err(err) => {
                 if err.blocked().is_some() {
@@ -311,10 +345,11 @@ async fn claim_open_credit(
     actions: &ClearingActions,
     credit: &OpenCredit,
     creditor: Address,
+    charge: &mut RequestCharge,
 ) -> Result<CycleClaim, ClaimError> {
     let cycle_id = clearing::parse_cycle_id(&credit.cycle_id_text)?;
     let terms = actions.claim_terms(cycle_id, creditor).await?;
-    let tx_hash = clearing::submit(relayer, state.claim_guard(), &terms).await?;
+    let tx_hash = clearing::submit(relayer, state.claim_guard(), &terms, charge).await?;
     log_claim_submitted(
         &format!("{tx_hash:#x}"),
         &format!("{creditor:#x}"),
@@ -332,8 +367,6 @@ fn log_claim_submitted(tx_hash: &str, creditor: &str, cycle_id: &str, amount: &s
     );
 }
 
-/// Preflight for [`pay_handler`]. Runs every check without broadcasting, so a debtor can find out
-/// an authorization is unusable before anyone spends gas on it.
 async fn pay_verify_handler(
     State(state): State<SharedState>,
     Json(request): Json<PayRequest>,
@@ -360,11 +393,6 @@ async fn run_pay_verify(state: &SharedState, request: PayRequest) -> Result<(), 
     .await
 }
 
-/// Submits a net-debit payment on the debtor's behalf, with the relayer paying gas.
-///
-/// The funds come from the debtor's own EIP-3009 signature — bound to the ClearingHouse, the
-/// committed amount, and the cycle — so this service can decide only whether to submit, never what
-/// is paid.
 async fn pay_handler(
     State(state): State<SharedState>,
     Json(request): Json<PayRequest>,
@@ -402,9 +430,6 @@ async fn run_pay(state: &SharedState, request: PayRequest) -> Result<PayResponse
     Ok(PayResponse::success(tx_hash, relayer.network(), &terms))
 }
 
-/// Validates the request's identifiers and authorization shape, then resolves the debit's terms
-/// from the network's core. The debtor is the authorization's `from` — core then proves (or
-/// refuses) a leaf for exactly that address, so a stranger's signature simply resolves no terms.
 async fn resolve_pay(
     state: &SharedState,
     request: PayRequest,
@@ -416,20 +441,31 @@ async fn resolve_pay(
         request.eip2612_permit.map(|p| p.parse()).transpose()?,
     )?;
     let cycle_id = clearing::parse_pay_cycle_id(&request.cycle_id)?;
-    let relayer = state.relayer_for(request.network.as_deref())?;
-    let actions = state
-        .clearing_actions_for(relayer.network())
-        .ok_or_else(|| {
-            PayError::ActionUnavailable(format!(
-                "no core endpoint configured for network {}",
-                relayer.network()
-            ))
-        })?;
-    let terms = actions.pay_terms(cycle_id, authorization.from()).await?;
-    Ok((relayer, terms, authorization))
+    let debtor = authorization.from();
+    let relayers = state.relayers_for(request.network.as_deref())?;
+    let (relayer, terms) = first_accepted(
+        &relayers,
+        |relayer: &Relayer| {
+            Box::pin(async move {
+                state
+                    .clearing_actions_for(relayer.network())
+                    .ok_or_else(|| {
+                        PayError::ActionUnavailable(format!(
+                            "no core endpoint configured for network {}",
+                            relayer.network()
+                        ))
+                    })?
+                    .pay_terms(cycle_id, debtor)
+                    .await
+            })
+        },
+        Result::is_ok,
+    )
+    .await
+    .ok_or(NoRelayer::NotConfigured)?;
+    Ok((relayer, terms?, authorization))
 }
 
-/// Validates the request's identifiers, then resolves the claim's terms from the network's core.
 async fn resolve_claim<'a>(
     state: &'a SharedState,
     request: &ClaimRequest,
@@ -439,11 +475,45 @@ async fn resolve_claim<'a>(
         ClaimError::InvalidRequest("`cycleId` is required to verify a claim".into())
     })?;
     let cycle_id = clearing::parse_cycle_id(cycle_id)?;
-    let relayer = state.relayer_for(request.network.as_deref())?;
-    let terms = clearing_actions(state, relayer.network())?
-        .claim_terms(cycle_id, creditor)
-        .await?;
-    Ok((relayer, terms))
+    let relayers = state.relayers_for(request.network.as_deref())?;
+    let (relayer, terms) = first_accepted(
+        &relayers,
+        |relayer: &Relayer| {
+            Box::pin(async move {
+                clearing_actions(state, relayer.network())?
+                    .claim_terms(cycle_id, creditor)
+                    .await
+            })
+        },
+        Result::is_ok,
+    )
+    .await
+    .ok_or(NoRelayer::NotConfigured)?;
+    Ok((relayer, terms?))
+}
+
+type Attempt<'a, T, E> = Pin<Box<dyn Future<Output = Result<T, E>> + Send + 'a>>;
+
+pub(super) async fn first_accepted<'a, C: Copy, T, E>(
+    candidates: &[C],
+    attempt: impl Fn(C) -> Attempt<'a, T, E>,
+    accept: impl Fn(&Result<T, E>) -> bool,
+) -> Option<(C, Result<T, E>)> {
+    let mut fallback: Option<(C, Result<T, E>)> = None;
+    for candidate in candidates {
+        let outcome = attempt(*candidate).await;
+        if accept(&outcome) {
+            return Some((*candidate, outcome));
+        }
+        // A later success replaces an earlier failure: one core being down must not hide another.
+        if fallback
+            .as_ref()
+            .is_none_or(|(_, kept)| kept.is_err() && outcome.is_ok())
+        {
+            fallback = Some((*candidate, outcome));
+        }
+    }
+    fallback
 }
 
 fn clearing_actions<'a>(
@@ -538,7 +608,10 @@ async fn settle_handler(
         Err(err) => {
             let failure = err.failure(ErrorCode::UnexpectedSettleError);
             warn!(reason = %err, code = %failure.reason, "settlement failed");
-            Json(SettleResponse::failed(failure, state.network()))
+            Json(SettleResponse::failed(
+                failure,
+                &request.payment_requirements.network,
+            ))
         }
     }
 }

@@ -1,36 +1,53 @@
 ---
 title: "Settle a payment"
-description: "Submit a signed payment guarantee and receive a BLS certificate."
+description: "Record a 4mica-credit payment: core issues the guarantee and the facilitator returns its receipt."
 ---
 
 `POST /settle`
 
-The facilitator revalidates the payment, submits the guarantee to 4Mica Core,
-and returns settlement evidence. V2 issuance includes the signed validation
-policy but does not itself prove the job outcome.
+`/settle` records the payment. The facilitator repeats the [`/verify`](/api-reference/facilitator/verify) checks, sends the signed payment request to core, and returns the guarantee receipt core issues. No transaction is broadcast and no money moves here: core reserves backing for the full amount, and money moves on-chain when the settlement cycle settles.
+
+A payment counts only once `/settle` succeeds, so do not release a paid response before it does. The shipped seller middleware calls `/verify`, runs your route handler with its response held back, then calls `/settle` (unless the handler answered `400` or above), and releases the response only if `/settle` succeeds; otherwise it answers `402`. The handler's work therefore happens before core accepts the payment. If that work is expensive, call `/settle` yourself before you do it.
 
 ## Request body
 
-<ParamField path="x402Version" type="number" post={["1|2"]} />
-<ParamField path="paymentPayload" type="object" required>
-  The decoded payment payload accepted by `/verify`.
-</ParamField>
-<ParamField path="paymentRequirements" type="object" required>
-  The original requirements advertised to the buyer.
-</ParamField>
-<ParamField path="paymentRequirements.extra" type="object" nullable>
-  V2 validation policy fields are supplied here.
-</ParamField>
+The body is the same as [`POST /verify`](/api-reference/facilitator/verify#request-body): `x402Version` (optional), `paymentPayload`, and `paymentRequirements`.
 
 ## Responses
 
+Every request the facilitator can parse returns `200`. Read `success`.
+
 <ResponseField name="success" type="boolean" required />
-<ResponseField name="error" type="string" nullable />
-<ResponseField name="txHash" type="string" nullable />
-<ResponseField name="networkId" type="string" nullable />
-<ResponseField name="certificate" type="object" nullable />
-<ResponseField name="certificate.claims" type="string" />
-<ResponseField name="certificate.signature" type="string" />
+<ResponseField name="payer" type="string">
+  The payer's address. Present on success.
+</ResponseField>
+<ResponseField name="transaction" type="string" required>
+  Empty for a `4mica-credit` payment, because issuing a guarantee broadcasts nothing.
+</ResponseField>
+<ResponseField name="network" type="string" required>
+  CAIP-2 network ID.
+</ResponseField>
+<ResponseField name="extra.receipt" type="object">
+  The guarantee receipt. Present on success.
+</ResponseField>
+<ResponseField name="extra.receipt.receipt" type="string">
+  The signed bytes as hex: the guarantee's EIP-712 type hash followed by the ABI-encoded guarantee.
+</ResponseField>
+<ResponseField name="extra.receipt.signature" type="string">
+  ECDSA signature by core's guarantee signer over `receipt`, as hex.
+</ResponseField>
+<ResponseField name="errorReason" type="string">
+  A machine-readable reason code. Present on failure.
+</ResponseField>
+<ResponseField name="errorMessage" type="string">
+  A sentence describing the failure. Present on failure.
+</ResponseField>
+<ResponseField name="extra.retryable" type="boolean">
+  Whether repeating the same request later may succeed. Present on failure.
+</ResponseField>
+<ResponseField name="extra.details" type="object">
+  What core attached to its refusal, passed on unchanged. Present for some failures.
+</ResponseField>
 
 <RequestExample>
 ```bash cURL
@@ -43,17 +60,18 @@ curl -X POST "https://testnet.payment.4mica.io/settle" \
       "scheme": "4mica-credit",
       "network": "eip155:84532",
       "payload": {
-        "claims": {
+        "payload": {
+          "version": "v1",
           "user_address": "0x1111111111111111111111111111111111111111",
           "recipient_address": "0x2222222222222222222222222222222222222222",
-          "req_id": "0x1",
+          "cycle_id": "0x4444444444444444444444444444444444444444444444444444444444444444",
+          "req_id": "0x9f2c51b7a0e34d68",
           "amount": "0x186a0",
-          "asset_address": "0x3333333333333333333333333333333333333333",
-          "timestamp": 1782122400,
-          "version": 1
+          "asset_address": "0xba50Cd2A20f6DA35D788639E581bca8d0B5d4D5f",
+          "timestamp": 1796292000,
+          "salt": "0x5555555555555555555555555555555555555555555555555555555555555555"
         },
-        "signature": "0xSignedPayment",
-        "scheme": "eip712"
+        "signature": "0xPayerSignature"
       }
     },
     "paymentRequirements": {
@@ -61,7 +79,7 @@ curl -X POST "https://testnet.payment.4mica.io/settle" \
       "network": "eip155:84532",
       "maxAmountRequired": "100000",
       "payTo": "0x2222222222222222222222222222222222222222",
-      "asset": "0x3333333333333333333333333333333333333333"
+      "asset": "0xba50Cd2A20f6DA35D788639E581bca8d0B5d4D5f"
     }
   }'
 ```
@@ -107,33 +125,72 @@ func main() {
 </RequestExample>
 
 <ResponseExample>
-```json 200 OK
+```json 200 Recorded
 {
   "success": true,
-  "error": null,
-  "txHash": null,
-  "networkId": "eip155:84532",
-  "certificate": {
-    "claims": "0xEncodedCertificateClaims",
-    "signature": "0xBlsSignature"
+  "payer": "0x1111111111111111111111111111111111111111",
+  "transaction": "",
+  "network": "eip155:84532",
+  "extra": {
+    "receipt": {
+      "receipt": "0xEncodedGuarantee",
+      "signature": "0xGuaranteeSignerSignature"
+    }
   }
 }
 ```
-```json 400 Bad Request
-{ "success": false, "error": "Invalid payment payload", "certificate": null }
-```
-```json 500 Internal Server Error
-{ "success": false, "error": "Unable to issue payment guarantee", "certificate": null }
+```json 200 Refused
+{
+  "success": false,
+  "errorReason": "invalid_4mica_credit_checkpoint_required",
+  "errorMessage": "payer must submit a checkpoint before more guarantees are accepted",
+  "transaction": "",
+  "network": "eip155:84532",
+  "extra": {
+    "retryable": false,
+    "details": {
+      "cycle_id": "0x4444444444444444444444444444444444444444444444444444444444444444",
+      "cycle_id_text": "0xba50cd2a20f6da35d788639e581bca8d0b5d4d5f:1796256000",
+      "asset_address": "0xba50Cd2A20f6DA35D788639E581bca8d0B5d4D5f",
+      "payer": "0x1111111111111111111111111111111111111111",
+      "uncheckpointed": 64,
+      "max_uncheckpointed": 64
+    }
+  }
+}
 ```
 </ResponseExample>
+
+## Reason codes
+
+`/settle` can return every [`/verify` reason code](/api-reference/facilitator/verify#reason-codes), plus the refusals core makes when it is asked to issue the guarantee:
+
+| `errorReason` | Meaning |
+| --- | --- |
+| `insufficient_funds` | The payer does not have enough free collateral to back the amount in full. |
+| `invalid_4mica_credit_payer_not_registered` | Core has no account for the payer: it has never deposited and never been paid. |
+| `invalid_4mica_credit_payer_suspended` | The payer is suspended. `extra.details.user` names it. |
+| `invalid_4mica_credit_recipient_suspended` | The recipient (`payTo`) is suspended, so core issues no guarantees to it. `extra.details.user` names it. |
+| `invalid_4mica_credit_cycle_mismatch` | The payment was signed for a cycle other than the active one. `extra.details` names the active cycle. |
+| `invalid_4mica_credit_future_timestamp` | The payment is stamped later than core's clock. |
+| `invalid_4mica_credit_stale_timestamp` | The payment is stamped before the active cycle started. |
+| `invalid_4mica_credit_timestamp_not_past_cutoff` | The payment is stamped at or before the payer's latest checkpoint cutoff. |
+| `invalid_4mica_credit_checkpoint_required` | The payer must submit a checkpoint before core accepts more guarantees in this cycle. |
+| `invalid_4mica_credit_duplicate_request` | The payer already used this `req_id` for a different payment in the cycle. |
+| `invalid_payload` | Core refused the request for a reason it attached no code to, such as a signature it could not verify, or a validation deadline closer than core's minimum validation window. |
+| `unexpected_settle_error` | Core was unreachable, lost a race with a concurrent write to the payer's account, or the facilitator failed for a reason that is not the request's fault. `extra.retryable` is `true` when core did not refuse the request itself; send the same payment again. |
+
+Sending the identical payment again is safe: core returns the receipt it already issued.
 
 ## Status codes
 
 | Code | Description |
 | --- | --- |
-| `200` | The payment was accepted and settlement evidence was returned. |
-| `400` | The payload and requirements are malformed or inconsistent. |
-| `500` | The facilitator or Core could not issue the guarantee. |
+| `200` | The facilitator processed the request. Check `success`. |
+| `400`, `415`, `422` | The body is not JSON the endpoint can parse. The response is plain text, not the JSON above. |
 
-Persist the certificate with the request and delivery record. See
-[transaction lifecycle](/core-concepts/transaction-lifecycle).
+## Check the receipt
+
+The facilitator verifies the receipt before it answers. You can verify it again offline: recover the signer of `receipt` under the `GuaranteeRegistry` EIP-712 domain (the chain ID and `guarantee_registry_address`) and compare it with `guarantee_signer`. Both values come from [`GET /core/public-params`](/api-reference/operator/public-params). The SDKs do this for you.
+
+Keep the receipt with your record of the request. See [transaction lifecycle](/core-concepts/transaction-lifecycle) for what happens to the guarantee next.

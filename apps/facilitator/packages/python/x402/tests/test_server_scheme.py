@@ -51,7 +51,7 @@ def test_parse_price_money_default_conversion(monkeypatch):
 def test_parse_price_unsupported_network():
     scheme = FourMicaEvmScheme()
     with pytest.raises(UnsupportedNetworkError):
-        scheme.parse_price("$1.00", "eip155:1")
+        scheme.parse_price("$1.00", "eip155:137")
 
 
 def test_enhance_payment_requirements_leaves_requirements_untouched():

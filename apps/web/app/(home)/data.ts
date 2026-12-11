@@ -5,8 +5,6 @@ export const FAQS = messages.home.faqs;
 
 export const STEPS = messages.home.steps;
 
-export const STATS = messages.home.stats;
-
 export const PRIMITIVES = messages.home.primitives;
 
 export const PARTNERS = [
@@ -45,11 +43,17 @@ export const TRUST_POINTS = messages.home.trustPoints;
 
 export const SCENARIO = {
   capital: 10_000,
+  settledVolume: 10_000,
+  feeRate: 0.005,
   gasCostX402: 1_000,
   x402LatencyHours: 278,
   micaLatencyHours: 2.7,
   yieldRate: 0.05,
 };
+
+const micaYield = SCENARIO.capital * SCENARIO.yieldRate;
+
+const micaFee = SCENARIO.settledVolume * SCENARIO.feeRate;
 
 export const x402Lines = [
   {
@@ -82,23 +86,28 @@ export const micaLines = [
   },
   {
     label: messages.home.scenarioLines.mica[1].label,
-    value: `+$${(SCENARIO.capital * SCENARIO.yieldRate).toLocaleString()} USDC`,
+    value: `+$${micaYield.toLocaleString()} USDC`,
     note: messages.home.scenarioLines.mica[1].note,
   },
   {
     label: messages.home.scenarioLines.mica[2].label,
-    value: messages.home.scenarioLines.mica[2].value,
+    value: `$${micaFee.toLocaleString()} USDC`,
     note: messages.home.scenarioLines.mica[2].note,
   },
   {
     label: messages.home.scenarioLines.mica[3].label,
-    value: `${SCENARIO.micaLatencyHours} hours`,
+    value: messages.home.scenarioLines.mica[3].value,
     note: messages.home.scenarioLines.mica[3].note,
+  },
+  {
+    label: messages.home.scenarioLines.mica[4].label,
+    value: `${SCENARIO.micaLatencyHours} hours`,
+    note: messages.home.scenarioLines.mica[4].note,
   },
 ];
 
 export const x402Total = SCENARIO.capital + SCENARIO.gasCostX402;
 
-export const micaNet = SCENARIO.capital - SCENARIO.capital * SCENARIO.yieldRate;
+export const micaNet = SCENARIO.capital - micaYield + micaFee;
 
 export const netDelta = x402Total - micaNet;

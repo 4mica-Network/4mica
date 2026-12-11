@@ -1,0 +1,202 @@
+---
+title: "Configuration"
+description: "Configure a 4Mica Rust client with ClientBuilder, environment variables, a custom signer, and authentication."
+---
+
+# Configuration
+
+`sdk-4mica` needs a signer and uses defaults for everything else. Set options on `ClientBuilder`, or let `ClientBuilder::from_env` read `4MICA_*` environment variables.
+
+## `ClientBuilder`
+
+`Client::builder()` returns a `ClientBuilder`. Chain the setters you need, then call `connect()`.
+
+| Method | Default | Description |
+| --- | --- | --- |
+| `signer(signer)` | None, required | The wallet that signs. Any alloy `Signer`; see [Signers](#signers). |
+| `network(network)` | `Network::Base` | A hosted network. Sets the core API URL and the network's hosted facilitator. |
+| `rpc_url(url)` | The network's core API URL | Core API URL of a self-hosted deployment. Replaces `network` and its hosted facilitator. |
+| `facilitator_url(url)` | The network's hosted facilitator | Facilitator that sponsors gas. An explicit URL always wins over a network's. |
+| `ethereum_http_rpc_url(url)` | Fetched from core | Ethereum JSON-RPC endpoint for chain reads and the wallet's own transactions. |
+| `contract_address(address)` | Fetched from core | Address of the Treasury contract, which holds collateral. |
+| `credentials(credentials)` | `Credentials::Siwe` | How API calls authenticate; see [Authentication](#authentication). |
+| `bearer_token(token)` | None | Shorthand for `credentials(Credentials::Bearer(token))`. A blank token is ignored. |
+| `auth_url(url)` | The core API URL | Auth base URL for SIWE credentials. |
+| `auth_refresh_margin_secs(secs)` | `60` | Refresh the access token when less than this many seconds remain. SIWE only. |
+
+```rust
+use alloy::signers::local::PrivateKeySigner;
+use sdk_4mica::{Client, Network};
+
+let signer: PrivateKeySigner = std::env::var("PRIVATE_KEY")?.parse()?;
+
+let client = Client::builder()
+    .network(Network::BaseSepolia)
+    .signer(signer)
+    .connect()
+    .await?;
+```
+
+`connect()` builds the configuration and then reaches core for its public parameters, which is why it is async and fallible. Its error is the umbrella `sdk_4mica::Error`, wrapping one of:
+
+- `ConfigError::Missing` when no signer is set.
+- `ConfigError::InvalidValue` when a URL or address does not parse.
+- `ClientError::Rpc` when core cannot be reached.
+- `ClientError::Initialization` when core does not accept the payment payload version this SDK signs.
+
+To separate the two steps, call `build()` for a `Config` and pass it to `Client::connect(config)` later.
+
+<Note>
+  You normally do not set `ethereum_http_rpc_url` or `contract_address`. Core
+  publishes both. The SDK connects to the Ethereum endpoint on first use and
+  checks its chain id against core's. A client that only takes gasless routes
+  never opens that connection.
+</Note>
+
+## Networks and the facilitator
+
+The builder starts on Base mainnet with Base's hosted facilitator. `network(...)` moves both together.
+
+| Call | Core API | Facilitator |
+| --- | --- | --- |
+| No `network` and no `rpc_url` | Base mainnet | `https://payment.4mica.io/` |
+| `network(Network::BaseSepolia)` | Base Sepolia | `https://testnet.payment.4mica.io/` |
+| `network(Network::EthereumSepolia)` | Ethereum Sepolia | `https://testnet.payment.4mica.io/` |
+| `rpc_url(url)` | `url` | None, unless you call `facilitator_url` |
+
+<Warning>
+  A builder with no network connects to Base mainnet and moves real funds.
+  Select the network explicitly in any code that moves money, and start on Base
+  Sepolia with a test wallet.
+</Warning>
+
+`network` and `rpc_url` replace each other, so the last one you call wins. `facilitator_url` is independent of call order.
+
+Without a facilitator, every operation is the wallet's own transaction and the wallet pays gas. To skip the facilitator for one operation, pin `.self_funded()` on its builder; see [gasless routes](/sdks/rust/client-operations#gasless-routes).
+
+See the [network table](/sdks/rust/overview#networks) for shorthands, CAIP-2 ids, and URLs.
+
+## Using environment variables
+
+`ClientBuilder::from_env()` reads these variables and returns a builder.
+
+| Variable | Description |
+| --- | --- |
+| `FOURMICA_WALLET_PRIVATE_KEY` | Hex private key. Required unless you call `signer(...)` on the returned builder. |
+| `FOURMICA_NETWORK` | Network shorthand or CAIP-2 id. Takes precedence over `FOURMICA_RPC_URL`. |
+| `FOURMICA_RPC_URL` | Core API URL of a self-hosted deployment. |
+| `FOURMICA_FACILITATOR_URL` | Facilitator that sponsors gas. |
+| `FOURMICA_ETHEREUM_HTTP_RPC_URL` | Ethereum JSON-RPC endpoint. |
+| `FOURMICA_CONTRACT_ADDRESS` | Treasury contract address. |
+| `FOURMICA_BEARER_TOKEN` | Access token. Selects bearer credentials in place of SIWE. |
+| `FOURMICA_AUTH_URL` | Auth base URL for SIWE credentials. |
+| `FOURMICA_AUTH_REFRESH_MARGIN_SECS` | Token refresh margin in seconds. |
+
+With neither `FOURMICA_NETWORK` nor `FOURMICA_RPC_URL` set, the builder stays on Base mainnet.
+
+Each variable is also read under its older `4MICA_` name, as in the TypeScript and Python SDKs. When both names are set to different values, `from_env()` returns `ConfigError::InvalidValue` instead of picking one. An empty value counts as unset.
+
+Put the variables in your shell or in a `.env` file and load it in your program, for example with the `dotenvy` crate:
+
+```ini
+FOURMICA_WALLET_PRIVATE_KEY=0x...
+FOURMICA_NETWORK=base-sepolia
+```
+
+```rust
+use sdk_4mica::{ClientBuilder, Network};
+
+dotenvy::dotenv().ok();
+
+let client = ClientBuilder::from_env()?
+    .network(Network::BaseSepolia)
+    .connect()
+    .await?;
+```
+
+Setters you call on the returned builder win over the environment: here `network` overrides `FOURMICA_NETWORK`. `from_env()` returns `ConfigError::InvalidValue` for an unknown network, a malformed private key, a refresh margin that does not parse as an unsigned integer, or two different values under the `FOURMICA_` and `4MICA_` names.
+
+## Signers
+
+`Client<S>` is generic over its signer. `S` can be any type that implements alloy's `Signer` trait: a local key, a hardware wallet, or a remote key service. The default is `PrivateKeySigner`.
+
+```rust
+use alloy::signers::local::PrivateKeySigner;
+
+let signer: PrivateKeySigner = std::env::var("PRIVATE_KEY")?.parse()?;
+```
+
+What the signer must implement depends on the route you take:
+
+| Call | Signer bounds |
+| --- | --- |
+| `connect()` | `Signer + Sync + Clone` |
+| Signing a payment, and every gasless pin (`.gasless()`, `.eip3009()`, `.permit2()`) | `Signer + Send + Sync` |
+| Unpinned `.send()`, `.self_funded()` terminals, and `client.tokens.approve` | `Signer + TxSigner<Signature> + Send + Sync + Clone + 'static` |
+
+A signing-only backend can therefore run every gasless flow. It needs transaction signing only for routes where the wallet sends its own transaction. An unpinned `.send()` counts as one of those, because it may fall back to a self-funded transaction.
+
+`client.signer_address()` returns the address the client signs as. Every deposit credits that account.
+
+## Authentication
+
+Core's authenticated endpoints take a bearer access token. `Credentials` decides where it comes from.
+
+| Variant | Behavior |
+| --- | --- |
+| `Credentials::Siwe` | The default. Signs in with the configured signer (Sign-In with Ethereum) and refreshes tokens as they near expiry. |
+| `Credentials::Bearer(token)` | Sends a token you already hold. The SDK never signs in. |
+| `Credentials::None` | Sends no credentials. Only public endpoints work. |
+
+Connecting never triggers a sign-in, because the public parameters are public. With SIWE, the first authenticated call signs in for you. Call `client.login()` to sign in ahead of time:
+
+```rust
+let tokens = client.login().await?;
+println!("access token expires in {}s", tokens.expires_in);
+```
+
+`login()` returns `AuthError::MissingConfig` when the credentials are not SIWE.
+
+Use a static token, or turn credentials off:
+
+```rust
+use sdk_4mica::{Client, Credentials, Network};
+
+let client = Client::builder()
+    .network(Network::BaseSepolia)
+    .signer(signer.clone())
+    .bearer_token(std::env::var("ACCESS_TOKEN")?)
+    .connect()
+    .await?;
+
+let anonymous = Client::builder()
+    .network(Network::BaseSepolia)
+    .signer(signer)
+    .credentials(Credentials::None)
+    .connect()
+    .await?;
+```
+
+Pass the bare access token. The SDK adds the `Bearer ` prefix to the `Authorization` header itself.
+
+<Warning>
+  Never commit private keys. Use a test wallet while you develop and a dedicated
+  service wallet, hardware-backed signer, MPC wallet, or hosted key management
+  system in production.
+</Warning>
+
+<Tip>
+  Start on Base Sepolia (`eip155:84532`) with small amounts. Once a flow works
+  end to end, move shared values into environment variables and switch networks.
+</Tip>
+
+## Next steps
+
+<Columns cols={2}>
+  <Card title="Overview" icon="book-open" href="/sdks/rust/overview">
+    Install the SDK and see the capabilities at a glance.
+  </Card>
+  <Card title="Client operations" icon="wallet" href="/sdks/rust/client-operations">
+    Deposit collateral, withdraw, sign payments, and settle cleared cycles.
+  </Card>
+</Columns>

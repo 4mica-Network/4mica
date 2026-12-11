@@ -9,13 +9,19 @@ All SDK errors extend `FourMicaError`. Import the specific classes to branch on 
 
 | Error                    | When it is thrown                                             |
 | ------------------------ | ------------------------------------------------------------ |
-| `ConfigError`            | Invalid `ConfigBuilder` input.                               |
+| `ConfigError`            | Invalid `FourMica.connect` or `ConfigBuilder` input.         |
+| `InvalidParamsError`     | A malformed argument: an amount that is not a decimal string, a `spend` limit that does not parse, a native asset on a gasless route. `AmountPrecisionError` (more decimals than the token has), `TokenNotSupportedError`, and `AmbiguousTokenError` extend it. |
 | `RpcError`               | The 4Mica core service returned an error, or the request never arrived. Carries `.status` and `.body`, plus `.code` and `.details` when core attached a coded refusal. |
 | `CoreRefusalError`       | A coded refusal from core, with its `details` decoded. Extends `RpcError`. See [Coded refusals](#coded-refusals). |
 | `ClientError`            | Client-side connection failures: `ClientInitializationError`, `ChainRpcUnavailableError`, … |
 | `PaymentError`           | The guarantee flow: `SigningError`, `AddressMismatchError`, the receipt errors below, and `UntrustedCheckpointBatchError`, … |
-| `ContractError`          | An on-chain call failed. Known reverts are typed: `AmountZeroError`, `InsufficientAvailableError`, `InsufficientLiquidityError`, `PoolInsolventError`, `DepositsDisabledError`, `StablecoinDepositsDisabledError`, `PausedError`, …, with `UnknownRevertError` as the fallthrough. |
+| `SpendLimitError`        | `client.fetch` refused a payment the session's spend limits do not allow. Nothing was signed. `.limit` is `"perPayment"`, `"total"`, `"assets"`, or `"payTo"`, and `.url` is the request. Extends `PaymentError`. |
+| `ContractError`          | An on-chain call failed. Known reverts are typed: `AmountZeroError`, `InsufficientAvailableError`, `InsufficientLiquidityError`, `PoolInsolventError`, `DepositsDisabledError`, `StablecoinDepositsDisabledError`, `PausedError`, …, with `UnknownRevertError` as the fallthrough. Each is the contract's error name with `Error` appended; see [Settlement reverts](#settlement-reverts). A revert that carries a reason string reports it in the message, such as `reverted: ERC20: transfer amount exceeds allowance`. |
 | `Erc20AllowanceRequiredError` | A self-funded token pull needs an allowance that is not in place. Call the matching `approve()` terminal and retry. |
+| `InsufficientBalanceError` | The wallet does not hold the amount a deposit needs. Thrown before anything is signed, with `.asset`, `.needed`, and `.available`. |
+| `GasRequiredError`       | The wallet has to send its own transaction and holds no native asset for gas. |
+| `SponsorshipError`       | Base class for the gasless routes: `FacilitatorNotConfiguredError`, `FacilitatorRejectedError`, `SponsorshipTransportError`, `Permit2AllowanceRequiredError`, and `OutcomeUnknownError`. |
+| `FacilitatorRejectedError` | The facilitator refused a sponsored action. `.code` is its snake_case reason, such as `rate_limited` or `simulation_reverted`, and `.retryable` says whether trying again can help. |
 | `OutcomeUnknownError`    | Something was sent and no usable answer came back, so it may have gone through. Do not retry before checking. See [Unknown outcomes](#unknown-outcomes). |
 | `X402Error`              | An x402 flow error: bad scheme, invalid requirements, or settlement transport. |
 | `AuthError`              | Base class for all authentication errors.                    |
@@ -35,6 +41,27 @@ When core refuses with a stable code, the SDK throws a `CoreRefusalError` subcla
 | `FutureTimestampError`        | `FUTURE_TIMESTAMP`          | The payment is stamped later than core's clock.                      |
 | `StaleTimestampError`         | `STALE_TIMESTAMP`           | The payment is stamped before the active cycle opened.               |
 | `TimestampNotPastCutoffError` | `TIMESTAMP_NOT_PAST_CUTOFF` | The payment is stamped at or before the payer's latest checkpoint cutoff. |
+
+When a seller's refusal of a payment carries one of these, `client.fetch` fixes the cause and pays once more, for every code here except `CHECKPOINT_MISMATCH`. See [refusals the client recovers from](/buyer/make-paid-requests-automatically#refusals-the-client-recovers-from). For payments you sign yourself, use [`recoverRefusedPayment`](/sdks/typescript/x402-flow#recover-from-a-refusal).
+
+## Settlement reverts
+
+A cycle payment or claim is run against the chain before it is sent, so these come back without spending gas:
+
+| Error | When it is thrown |
+| --- | --- |
+| `CycleUnderfundedError` | A claim before the cycle holds everything its credits add up to. Claims open once every debtor has paid or been settled from collateral, or the cycle is marked short. Carries `.available` and `.required`. |
+| `PaymentWindowElapsedError` | A payment after the cycle's payment deadline (`.deadline`). |
+| `AlreadyPaidError`, `AlreadyClaimedError` | The position was already settled. |
+| `ClaimExceedsFundedLiquidityError` | The cycle has less left to pay out than this claim. |
+| `ClaimedCreditExceedsCommittedError`, `ResolvedDebitExceedsCommittedError` | The claim or payment would take the cycle past the totals it committed. |
+| `ClaimConversionShortfallError` | The Treasury paid out less than the claim. |
+| `NativeAssetUnsupportedError` | A native-asset cycle paid by signature; only the debtor's own transaction can pay it. |
+| `InvalidSignatureError` | A gasless Treasury authorization not signed by its user. |
+
+`ReconciliationLossError`, `EthReconciliationLossError` and `UserShareUnderflowError` report a Treasury that holds less than it accounts for; they are not the caller's to fix.
+
+A payment or claim moves escrow through the Treasury, so a Treasury error raised inside it, such as `PausedError` or `EscrowUnderflowError`, arrives as that typed error too.
 
 ## Unknown outcomes
 
@@ -76,7 +103,7 @@ try {
 | --------------------------------- | ------------------------------------------------------------------ |
 | `MalformedReceiptError`           | The receipt does not decode: not hex, too short, or an unknown layout. |
 | `UnreadableReceiptSignatureError` | The receipt's signature is not a readable ECDSA signature.         |
-| `ReceiptSignerMismatchError`      | The receipt was signed by someone other than the operator signer. Carries `.expected` and `.recovered`. |
+| `ReceiptSignerMismatchError`      | The receipt was signed by someone other than core's guarantee signer. Carries `.expected` and `.recovered`. |
 
 ## Distinguishing errors
 
@@ -87,20 +114,21 @@ import {
   CheckpointRequiredError, // core wants a checkpoint before issuing more
   ContractError, // on-chain call failed or unexpected result
   Erc20AllowanceRequiredError, // a token pull needs an approve() first
-  ReceiptSignerMismatchError, // the receipt was not signed by the operator
+  ReceiptSignerMismatchError, // the receipt was not signed by core's guarantee signer
   RpcError, // 4Mica core service error (has .status, .body, .code, .details)
 } from "@4mica/sdk";
 
 try {
   const receipt = await client.payment.issueGuarantee(request);
   const guarantee = await client.payment.verifyGuarantee(receipt);
-  await client.settlement.claim(cycleId).send();
+  await client.settlement.pay(cycleId).selfFunded().send();
 } catch (err) {
   if (err instanceof CheckpointRequiredError) {
     // the payer must checkpoint err.details.cycleId before core issues more
   } else if (err instanceof ReceiptSignerMismatchError) {
-    // bad receipt — the operator did not sign this guarantee
+    // bad receipt: core's guarantee signer did not sign this guarantee
   } else if (err instanceof Erc20AllowanceRequiredError) {
+    // a self-funded payment needs the ClearingHouse allowance; grant it, then pay again
     await client.settlement.pay(cycleId).selfFunded().approve();
   } else if (err instanceof ContractError) {
     // on-chain settlement failed

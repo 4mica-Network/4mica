@@ -1,0 +1,87 @@
+---
+title: "Get the active cycle"
+description: "Read the settlement cycle a new payment for an asset must be signed for."
+---
+
+`GET /core/cycles/active`
+
+Every asset has its own settlement cycle. A payment request carries the on-chain ID of the active cycle for its asset, and core refuses one signed for any other cycle. The SDKs read this endpoint before they sign.
+
+## Authorization
+
+<ParamField path="Authorization" type="string" required post={["header"]}>
+  `Bearer <access_token>`. Any valid access token.
+</ParamField>
+
+## Query parameters
+
+<ParamField path="asset" type="string" required post={["query"]}>
+  Token address. Use the zero address for native ETH.
+</ParamField>
+
+## Responses
+
+<ResponseField name="cycle_id" type="string" required>
+  On-chain cycle ID, 32 bytes as hex. This is the `cycle_id` a payment request is signed with.
+</ResponseField>
+<ResponseField name="cycle_id_text" type="string" required>
+  Core's text ID for the cycle: the lowercase asset address, a colon, and `period_start`. The clearing endpoints take this form.
+</ResponseField>
+<ResponseField name="asset_address" type="string" required />
+<ResponseField name="period_start" type="number" required>
+  Unix seconds.
+</ResponseField>
+<ResponseField name="period_end" type="number" required>
+  Unix seconds.
+</ResponseField>
+<ResponseField name="server_time" type="number" required>
+  Core's clock in Unix seconds. Compare it with your own before you stamp a payment.
+</ResponseField>
+<ResponseField name="max_uncheckpointed" type="number" required>
+  How many guarantees a payer may hold in the cycle past its latest checkpoint before core asks for a new [checkpoint](/api-reference/operator/submit-checkpoint).
+</ResponseField>
+
+<RequestExample>
+```bash cURL
+curl "https://base.sepolia.api.4mica.io/core/cycles/active?asset=0xba50Cd2A20f6DA35D788639E581bca8d0B5d4D5f" \
+  -H "Authorization: Bearer $ACCESS_TOKEN"
+```
+```javascript title="Fetch"
+const response = await fetch("https://base.sepolia.api.4mica.io/core/cycles/active?asset=0xba50Cd2A20f6DA35D788639E581bca8d0B5d4D5f", {
+  headers: { Authorization: `Bearer ${process.env.ACCESS_TOKEN}` },
+});
+console.log(await response.json());
+```
+```python Python
+import os
+import requests
+url = "https://base.sepolia.api.4mica.io/core/cycles/active?asset=0xba50Cd2A20f6DA35D788639E581bca8d0B5d4D5f"
+print(requests.get(url, headers={"Authorization": f"Bearer {os.environ['ACCESS_TOKEN']}"}).json())
+```
+</RequestExample>
+
+<ResponseExample>
+```json 200 OK
+{
+  "cycle_id": "0x4444444444444444444444444444444444444444444444444444444444444444",
+  "cycle_id_text": "0xba50cd2a20f6da35d788639e581bca8d0b5d4d5f:1796256000",
+  "asset_address": "0xba50Cd2A20f6DA35D788639E581bca8d0B5d4D5f",
+  "period_start": 1796256000,
+  "period_end": 1796342400,
+  "server_time": 1796292000,
+  "max_uncheckpointed": 64
+}
+```
+```json 401 Unauthorized
+{ "error": "missing authorization" }
+```
+</ResponseExample>
+
+## Status codes
+
+| Code | Description |
+| --- | --- |
+| `200` | The active cycle for the asset. |
+| `400` | `asset` is not an address; the body is `{ "error": "<message>" }`. A missing `asset` is also `400`, but the request parser answers it before core does, with a plain-text body that starts `Failed to deserialize query string`, not JSON. |
+| `401` | The bearer token is missing or invalid. |
+| `500` | Core could not load the cycle. |

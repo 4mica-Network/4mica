@@ -16,8 +16,8 @@ repository = "https://github.com/4mica-Network/4mica"
 homepage = "https://4mica.io"
 
 [workspace.dependencies]
-rpc = { version = "=2.0.0-alpha.4", package = "rpc-4mica" }
-crypto = { version = "=2.0.0-alpha.4", package = "crypto-4mica" }
+rpc = { version = "=2.1.0", package = "rpc-4mica" }
+crypto = { version = "=2.1.0", package = "crypto-4mica" }
 alloy = "2.0.4"
 anyhow = "1.0.102"
 async-trait = "0.1.86"

@@ -73,6 +73,33 @@ class AssetPosition:
 
 
 @dataclass
+class WithdrawalRequest:
+    asset: str
+    amount: int
+    timestamp: int
+    grace_period: int
+    recipient: str | None = None
+    """Where finalizing pays out: the requester unless the request named
+    another address. ``None`` only when built without the chain's answer."""
+
+    @property
+    def ready_at(self) -> int:
+        return self.timestamp + self.grace_period
+
+    @classmethod
+    def from_gateway(
+        cls, asset: str, raw: dict[str, Any], recipient: str | None = None
+    ) -> WithdrawalRequest:
+        return cls(
+            asset=normalize_address(asset),
+            amount=parse_u256(raw["amount"]),
+            timestamp=int(raw["timestamp"]),
+            grace_period=int(raw["grace_period"]),
+            recipient=recipient,
+        )
+
+
+@dataclass
 class StablecoinPosition:
     asset: str
     principal: int
@@ -109,6 +136,8 @@ class WithdrawReceipt:
     account: str
     asset: str
     network: str | None = None
+    recipient: str | None = None
+    """Set by a request that named a payout address."""
     raw: dict[str, Any] | None = field(default=None, repr=False)
 
 

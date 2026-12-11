@@ -3,13 +3,14 @@
 from __future__ import annotations
 
 import asyncio
-import json
 import logging
 import os
+import re
 import ssl
 import threading
+import weakref
 from concurrent.futures import Future
-from typing import Any, Dict, Mapping, NamedTuple, Optional
+from typing import Any, Dict, Mapping, NamedTuple, Optional, Tuple
 
 from fourmica_sdk import (
     Client as FourMicaClient,
@@ -17,6 +18,7 @@ from fourmica_sdk import (
 from fourmica_sdk import (
     Config,
     ConfigBuilder,
+    SupportedTokenInfo,
     X402Flow,
     X402PaymentRequired,
     X402ResourceInfo,
@@ -143,10 +145,12 @@ def _patch_web3_ssl_context() -> None:
 
 
 class _Payer(NamedTuple):
-    """A connected core: the flow that signs for it and the client behind it."""
+    """A connected core: the flow that signs for it, the client behind it, and
+    the tokens it accepts guarantees against."""
 
     flow: X402Flow
     payment: RecoveringPayer
+    tokens: Tuple[SupportedTokenInfo, ...] = ()
 
 
 class FourMicaEvmScheme(SchemeNetworkClient, SchemeNetworkClientV1):
@@ -160,9 +164,7 @@ class FourMicaEvmScheme(SchemeNetworkClient, SchemeNetworkClientV1):
         self._private_key = private_key
         self._core_urls = dict(core_urls or {})
         self._payers: Dict[str, _Payer] = {}
-        # Requirements -> the request id of the payment refused for them, for
-        # the retry x402 signs after a recovery.
-        self._retry_req_ids: Dict[str, int] = {}
+        self._retry_req_ids: Dict[int, int] = {}
         self._retry_lock = threading.Lock()
         # When the facilitator refuses a payment for something the payer can
         # fix (a checkpoint core wants, a stale cycle or clock, a checkpoint
@@ -188,7 +190,12 @@ class FourMicaEvmScheme(SchemeNetworkClient, SchemeNetworkClientV1):
         _ensure_ssl_certs()
         _patch_web3_ssl_context()
         client = await FourMicaClient.connect(self._config(rpc_url))
-        return _Payer(flow=X402Flow.from_client(client), payment=client.payment)
+        supported = await client.rpc.get_supported_tokens()
+        return _Payer(
+            flow=X402Flow.from_client(client),
+            payment=client.payment,
+            tokens=tuple(supported.tokens),
+        )
 
     async def _get_payer_async(self, rpc_url: str) -> _Payer:
         if rpc_url in self._payers:
@@ -209,6 +216,9 @@ class FourMicaEvmScheme(SchemeNetworkClient, SchemeNetworkClientV1):
         payer = self._payers.get(self._rpc_url_for(ctx.requirements) or "")
         if payer is None:
             return None
+        req_id = _req_id_of(ctx.payment_payload.payload)
+        if req_id is None:
+            return None
         try:
             recovered = _run_async(
                 recover_refused_payment(
@@ -223,21 +233,19 @@ class FourMicaEvmScheme(SchemeNetworkClient, SchemeNetworkClientV1):
             return None
         if not recovered:
             return None
-        req_id = _req_id_of(ctx.payment_payload.payload)
-        if req_id is None:
-            # Without it the retry could be redeemed alongside the refused one.
-            return None
+        key = id(ctx.requirements)
         with self._retry_lock:
-            self._retry_req_ids[_requirements_key(ctx.requirements)] = req_id
+            self._retry_req_ids[key] = req_id
+        weakref.finalize(ctx.requirements, self._forget_retry_req_id, key)
         return RecoveredResponseResult()
 
-    def _take_retry_req_id(self, requirements: Any) -> Optional[int]:
-        """The refused payment's request id, once. A refused payment can still
-        be redeemed later, once checkpointed or once its timestamp has passed;
-        core issues one guarantee per request id, so the seller gets the
-        refused payment or its retry, never both."""
+    def _retry_req_id(self, requirements: Any) -> Optional[int]:
         with self._retry_lock:
-            return self._retry_req_ids.pop(_requirements_key(requirements), None)
+            return self._retry_req_ids.get(id(requirements))
+
+    def _forget_retry_req_id(self, key: int) -> None:
+        with self._retry_lock:
+            self._retry_req_ids.pop(key, None)
 
     def create_payment_payload(self, requirements: Any) -> dict[str, Any]:
         if hasattr(requirements, "max_amount_required"):
@@ -269,9 +277,10 @@ class FourMicaEvmScheme(SchemeNetworkClient, SchemeNetworkClientV1):
 
         signed = _run_async(
             flow.sign_payment_v2(
-                payment_required, accepted, req_id=self._take_retry_req_id(requirements)
+                payment_required, accepted, req_id=self._retry_req_id(requirements)
             )
         )
+        self._forget_retry_req_id(id(requirements))
         return signed.payload.to_payload()
 
     def _create_payment_payload_v1(self, requirements: PaymentRequirementsV1) -> dict[str, Any]:
@@ -279,8 +288,37 @@ class FourMicaEvmScheme(SchemeNetworkClient, SchemeNetworkClientV1):
         req_v1 = SDKPaymentRequirementsV1.from_raw(
             requirements.model_dump(by_alias=True, exclude_none=True)
         )
-        signed = _run_async(flow.sign_payment(req_v1, req_id=self._take_retry_req_id(requirements)))
+        signed = _run_async(flow.sign_payment(req_v1, req_id=self._retry_req_id(requirements)))
+        self._forget_retry_req_id(id(requirements))
         return signed.payload.to_payload()
+
+    def find_default_asset(self, asset: str, network: str) -> Optional[Dict[str, Any]]:
+        """The token core lists at *asset* on *network*, or ``None``.
+
+        x402's client spend controls are on by default: before signing they keep
+        only the requirements whose asset the scheme recognizes, and cap each
+        payment in USD using that token's decimals. Recognizing what core lists
+        (``GET /core/tokens``) lets a seller's advertised stablecoin through
+        under the default cap. A core that can't be reached recognizes nothing,
+        so a seller offering another scheme too can still be paid that way."""
+        rpc_url = self._core_url(str(network))
+        if not rpc_url:
+            return None
+        try:
+            payer = _run_async(self._get_payer_async(rpc_url))
+        except Exception as error:  # noqa: BLE001 - any connection failure
+            logger.warning(
+                "could not reach 4mica core for %s (%s) to read its tokens: %s",
+                network,
+                rpc_url,
+                error,
+            )
+            return None
+        wanted = str(asset).lower()
+        for token in payer.tokens:
+            if token.address.lower() == wanted:
+                return {"asset": token.address, "decimals": token.decimals, "symbol": token.symbol}
+        return None
 
     def _core_url(self, network: str) -> Optional[str]:
         return self._core_urls.get(network) or DEFAULT_RPC_URLS.get(network)
@@ -300,19 +338,17 @@ class FourMicaEvmScheme(SchemeNetworkClient, SchemeNetworkClientV1):
         return rpc_url
 
 
-def _requirements_key(requirements: Any) -> str:
-    return json.dumps(
-        requirements.model_dump(by_alias=True, exclude_none=True),
-        sort_keys=True,
-        default=str,
-    )
+_REQ_ID = re.compile(r"0x[0-9a-fA-F]{1,64}")
 
 
 def _req_id_of(payload: Any) -> Optional[int]:
     try:
-        return int(str(payload["payload"]["req_id"]), 0)
-    except (KeyError, TypeError, ValueError):
+        req_id = payload["payload"]["req_id"]
+    except (KeyError, TypeError):
         return None
+    if not isinstance(req_id, str) or not _REQ_ID.fullmatch(req_id):
+        return None
+    return int(req_id, 16)
 
 
 def create_default_client_scheme(

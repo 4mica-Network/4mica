@@ -51,6 +51,7 @@ done
 for fn in deposit depositStablecoin depositStablecoinWithAuthorization depositStablecoinWithPermit2 \
   requestWithdrawal cancelWithdrawal finalizeWithdrawal finalizeWithdrawalFor \
   requestWithdrawalWithAuthorization cancelWithdrawalWithAuthorization \
+  requestWithdrawalTo requestWithdrawalToWithAuthorization withdrawalRecipient \
   getUserAllAssets withdrawableBalance principalBalance guaranteeCapacity \
   grossYield protocolYieldShare userNetYield userShares totalUserShares protocolShares \
   poolShares poolAssets strategy; do

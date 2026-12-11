@@ -50,7 +50,7 @@ async def test_another_unknown_caip2_id_is_refused_without_connecting(core):
 
 
 async def test_a_network_still_connecting_when_the_session_closes_is_never_opened(core):
-    client = await FourMica.connect(private_key=KEY)
+    client = await FourMica.connect(private_key=KEY, network="base-sepolia")
     await client._lock.acquire()
     pending = asyncio.create_task(client.low_level("base"))
     await asyncio.sleep(0)
@@ -65,7 +65,7 @@ async def test_a_network_still_connecting_when_the_session_closes_is_never_opene
 
 
 async def test_cancels_a_withdrawal_on_the_named_network(core):
-    client = await FourMica.connect(private_key=KEY)
+    client = await FourMica.connect(private_key=KEY, network="base-sepolia")
     result = await client.cancel_withdrawal("usdc", network="base")
     base = core.clients[1]
     step = base.withdraw.cancel

@@ -4,41 +4,36 @@ import asyncio
 import contextlib
 import ssl
 import time
-from typing import Any, cast
+from collections.abc import Awaitable, Callable, Iterable, Mapping
+from functools import partial
+from typing import Any, TypeVar, cast
 
 import aiohttp
 import certifi
+from eth_abi import decode as abi_decode
+from eth_abi.exceptions import DecodingError
 from eth_utils import keccak
 from web3 import AsyncHTTPProvider, AsyncWeb3
 from web3.contract import AsyncContract
 from web3.contract.async_contract import AsyncContractFunction
 from web3.exceptions import (
+    BadFunctionCallOutput,
     ContractCustomError,
+    ContractLogicError,
     RequestTimedOut,
     Web3Exception,
     Web3RPCError,
 )
-from web3.types import TxParams, Wei
+from web3.types import Nonce, TxParams, Wei
 
+from .. import errors
 from ..errors import (
-    AmountZeroError,
     ContractError,
-    DepositsDisabledError,
-    GracePeriodNotElapsedError,
-    InsufficientAvailableError,
-    InsufficientLiquidityError,
-    NoWithdrawalRequestedError,
-    PausedError,
-    PoolInsolventError,
     RevertedOnChainError,
-    StablecoinDepositsDisabledError,
     TransactionOutcomeUnknownError,
-    TransferFailedError,
-    UnsupportedAssetError,
-    ValueMismatchError,
-    ZeroCollateralCreditError,
+    UnknownRevertError,
 )
-from ..models import TxReceiptWaitOptions
+from ..models import ZERO_ADDRESS, TxReceiptWaitOptions
 from ..utils import load_abi, normalize_address, parse_u256, refused_status
 
 DEFAULT_RECEIPT_TIMEOUT_SECS = 60
@@ -48,7 +43,13 @@ _DEFAULT_WAIT = TxReceiptWaitOptions()
 _JSON_RPC_INTERNAL_ERROR = -32603
 _SELECTOR_HEX_LENGTH = 8
 _GAS_HEADROOM = 1.2
+_BASE_FEE_HEADROOM = 2
 _FALLBACK_GAS_LIMIT = 300_000
+_PINNED_READ_WINDOW_SECS = 30
+_PINNED_READ_ATTEMPTS = 3
+_PINNED_READ_RETRY_SECS = 0.5
+
+_T = TypeVar("_T")
 _NODE_ERRORS = (
     Web3Exception,
     aiohttp.ClientError,
@@ -56,6 +57,32 @@ _NODE_ERRORS = (
     TimeoutError,
     ValueError,
 )
+_REVERT_PREFIX = "execution reverted: "
+_AAVE_REASONS = {
+    "26": "amount must be greater than zero",
+    "27": "reserve is inactive",
+    "28": "reserve is frozen",
+    "29": "reserve is paused",
+    "51": "supply cap exceeded",
+}
+
+
+class _NodeLacksBlockError(Exception):
+    pass
+
+
+def _describe_revert(message: str) -> str:
+    if not message.startswith(_REVERT_PREFIX):
+        return message
+    reason = message.removeprefix(_REVERT_PREFIX)
+    aave = _AAVE_REASONS.get(reason)
+    return f"reverted: {reason} (Aave: {aave})" if aave else f"reverted: {reason}"
+
+
+def _undecoded(exc: Exception) -> ContractError:
+    if isinstance(exc, ContractLogicError) and exc.message:
+        return ContractError(_describe_revert(exc.message))
+    return ContractError(str(exc))
 
 
 def _lost_broadcast(exc: BaseException) -> bool:
@@ -72,21 +99,111 @@ def _lost_broadcast(exc: BaseException) -> bool:
     return False
 
 
+_TYPED_REVERTS = (
+    "AlreadyClaimed",
+    "AlreadyPaid",
+    "AmountZero",
+    "AuthorizationAlreadyUsed",
+    "AuthorizationCycleMismatch",
+    "AuthorizationExpired",
+    "AuthorizationNotYetValid",
+    "ClaimConversionShortfall",
+    "ClaimExceedsFundedLiquidity",
+    "ClaimedCreditExceedsCommitted",
+    "CycleNotFound",
+    "CycleUnderfunded",
+    "DepositsDisabled",
+    "EscrowUnderflow",
+    "EthReconciliationLoss",
+    "ExactPaymentRequired",
+    "GracePeriodNotElapsed",
+    "InsufficientAvailable",
+    "InsufficientLiquidity",
+    "InvalidCycleStatus",
+    "InvalidProof",
+    "InvalidSignature",
+    "NativeAssetUnsupported",
+    "NoWithdrawalRequested",
+    "PaymentFinalityPending",
+    "PaymentWindowElapsed",
+    "PoolInsolvent",
+    "ReconciliationLoss",
+    "ResolvedDebitExceedsCommitted",
+    "StablecoinDepositsDisabled",
+    "TransferFailed",
+    "UnsupportedAsset",
+    "UserShareUnderflow",
+    "ValueMismatch",
+    "WithdrawalAlreadyRequested",
+    "ZeroCollateralCredit",
+)
 _REVERT_EXCEPTIONS: dict[str, type[ContractError]] = {
-    "AmountZero": AmountZeroError,
-    "InsufficientAvailable": InsufficientAvailableError,
-    "NoWithdrawalRequested": NoWithdrawalRequestedError,
-    "GracePeriodNotElapsed": GracePeriodNotElapsedError,
-    "TransferFailed": TransferFailedError,
-    "UnsupportedAsset": UnsupportedAssetError,
-    "InsufficientLiquidity": InsufficientLiquidityError,
-    "PoolInsolvent": PoolInsolventError,
-    "DepositsDisabled": DepositsDisabledError,
-    "StablecoinDepositsDisabled": StablecoinDepositsDisabledError,
-    "EnforcedPause": PausedError,
-    "ValueMismatch": ValueMismatchError,
-    "ZeroCollateralCredit": ZeroCollateralCreditError,
+    **{name: getattr(errors, f"{name}Error") for name in _TYPED_REVERTS},
+    "EnforcedPause": errors.PausedError,
 }
+
+
+# Dropped from the vendored ABIs, still raised by deployments that predate them.
+_LEGACY_ERRORS: list[dict[str, Any]] = [
+    {
+        "type": "error",
+        "name": "ClaimExceedsFundedLiquidity",
+        "inputs": [
+            {"name": "available", "type": "uint256"},
+            {"name": "requested", "type": "uint256"},
+        ],
+    },
+    {
+        "type": "error",
+        "name": "UserShareUnderflow",
+        "inputs": [
+            {"name": "asset", "type": "address"},
+            {"name": "user", "type": "address"},
+            {"name": "deduction", "type": "uint256"},
+            {"name": "balance", "type": "uint256"},
+        ],
+    },
+]
+
+
+def _error_selectors(
+    abis: Iterable[Iterable[Mapping[str, Any]]],
+) -> dict[str, tuple[str, list[dict[str, Any]]]]:
+    selectors: dict[str, tuple[str, list[dict[str, Any]]]] = {}
+    for abi in abis:
+        for entry in abi:
+            if entry.get("type") != "error":
+                continue
+            name = entry.get("name", "")
+            inputs = entry.get("inputs", [])
+            sig = f"{name}({','.join(i['type'] for i in inputs)})"
+            selectors.setdefault(keccak(text=sig).hex()[:8], (name, inputs))
+    return selectors
+
+
+def _arg_value(value: Any, abi_type: str) -> Any:
+    if abi_type == "address":
+        return normalize_address(value)
+    if isinstance(value, bytes):
+        return "0x" + value.hex()
+    return value
+
+
+def _decode_revert(
+    name: str, inputs: list[dict[str, Any]], args_hex: str
+) -> ContractError:
+    exc_cls = _REVERT_EXCEPTIONS.get(name, ContractError)
+    types = [i["type"] for i in inputs]
+    try:
+        values = abi_decode(types, bytes.fromhex(args_hex)) if types else ()
+    except (DecodingError, ValueError):
+        return exc_cls(f"{name}(<undecodable arguments>)", error_name=name)
+    args = {
+        i.get("name") or f"arg{n}": _arg_value(v, i["type"])
+        for n, (i, v) in enumerate(zip(inputs, values, strict=True))
+    }
+    shown = ", ".join(f"{k}={v}" for k, v in args.items())
+    return exc_cls(f"{name}({shown})", error_name=name, error_args=args)
 
 
 class ContractGateway:
@@ -113,11 +230,16 @@ class ContractGateway:
         self._clearing_house_cache: dict[str, AsyncContract] = {}
         # Serialised: concurrent sends would read the same nonce.
         self._send_lock = asyncio.Lock()
-        self._error_abis = [
-            self.contract.abi,
-            self._clearing_house_abi,
-            load_abi("erc20.json"),
-        ]
+        self._next_nonce = 0
+        self._mined: tuple[int, float] | None = None
+        self._error_selectors = _error_selectors(
+            [
+                self.contract.abi,
+                self._clearing_house_abi,
+                load_abi("erc20.json"),
+                _LEGACY_ERRORS,
+            ]
+        )
 
     async def verify_chain_id(self) -> None:
         actual = await self.w3.eth.chain_id
@@ -135,27 +257,16 @@ class ContractGateway:
 
     def _decode_contract_error(self, exc: Exception) -> ContractError:
         if not isinstance(exc, ContractCustomError):
-            return ContractError(str(exc))
+            return _undecoded(exc)
         raw = exc.args[0] if exc.args else ""
-        selector = (raw if isinstance(raw, str) else "").replace("0x", "")[:8]
+        data = (raw if isinstance(raw, str) else "").removeprefix("0x")
+        selector = data[:_SELECTOR_HEX_LENGTH]
         if len(selector) != _SELECTOR_HEX_LENGTH:
             return ContractError(str(exc))
-        for abi in self._error_abis:
-            for entry in abi:
-                if entry.get("type") != "error":
-                    continue
-                name = entry.get("name", "")
-                inputs = entry.get("inputs", [])
-                sig = f"{name}({','.join(i['type'] for i in inputs)})"
-                if keccak(text=sig).hex()[:8] != selector:
-                    continue
-                exc_cls = _REVERT_EXCEPTIONS.get(name)
-                if exc_cls is UnsupportedAssetError:
-                    return UnsupportedAssetError("unknown")
-                if exc_cls is not None:
-                    return exc_cls(f"{name}()")
-                return ContractError(f"{name}()")
-        return ContractError(f"unknown custom error: 0x{selector}")
+        known = self._error_selectors.get(selector.lower())
+        if known is None:
+            return UnknownRevertError(selector, raw)
+        return _decode_revert(*known, data[_SELECTOR_HEX_LENGTH:])
 
     async def aclose(self) -> None:
         provider = getattr(self.w3, "provider", None)
@@ -217,10 +328,40 @@ class ContractGateway:
                 tx_hash=tx_hash_hex,
             ) from exc
         receipt_dict = dict(receipt)
+        self._record_mined(txn, receipt_dict)
         if receipt_dict.get("status") in (0, "0x0", False):
             raise RevertedOnChainError(tx_hash_hex)
         receipt_dict["transactionHash"] = tx_hash_hex
         return receipt_dict
+
+    def _record_mined(self, txn: TxParams, receipt: dict[str, Any]) -> None:
+        nonce = txn.get("nonce")
+        if nonce is not None:
+            self._next_nonce = max(self._next_nonce, int(nonce) + 1)
+        block = receipt.get("blockNumber")
+        if block is not None:
+            self._mined = (int(block), time.monotonic())
+
+    async def _read_after_own_txs(self, read: Callable[..., Awaitable[_T]]) -> _T:
+        if self._mined is not None:
+            block, mined_at = self._mined
+            if time.monotonic() - mined_at <= _PINNED_READ_WINDOW_SECS:
+                # That block predates whatever others changed since, such as collateral
+                # the facilitator credited, so a revert there is checked at latest.
+                with contextlib.suppress(ContractLogicError):
+                    for _ in range(_PINNED_READ_ATTEMPTS):
+                        with contextlib.suppress(_NodeLacksBlockError):
+                            return await self._read_at(read, block)
+                        await asyncio.sleep(_PINNED_READ_RETRY_SECS)
+        return await read()
+
+    async def _read_at(self, read: Callable[..., Awaitable[_T]], block: int) -> _T:
+        try:
+            return await read(block_identifier=block)
+        except ContractLogicError:
+            raise
+        except _NODE_ERRORS as exc:
+            raise _NodeLacksBlockError from exc
 
     async def _prepare_tx(
         self, func: AsyncContractFunction, value: int = 0
@@ -229,24 +370,38 @@ class ContractGateway:
         if value:
             call_params["value"] = Wei(value)
         try:
-            await func.call(call_params)
+            await self._read_after_own_txs(partial(func.call, call_params))
         except Exception as exc:
             raise self._decode_contract_error(exc) from exc
 
-        nonce = await self.w3.eth.get_transaction_count(self.account.address)
+        nonce = max(
+            await self.w3.eth.get_transaction_count(self.account.address, "pending"),
+            self._next_nonce,
+        )
         base: TxParams = {
             "from": self.account.address,
-            "nonce": nonce,
+            "nonce": Nonce(nonce),
             "chainId": self.chain_id,
             "value": Wei(value),
         }
         try:
-            base["gas"] = int(await func.estimate_gas(base) * _GAS_HEADROOM)
+            estimate = await self._read_after_own_txs(partial(func.estimate_gas, base))
+            base["gas"] = int(estimate * _GAS_HEADROOM)
         except _NODE_ERRORS:
             base["gas"] = _FALLBACK_GAS_LIMIT
-        with contextlib.suppress(*_NODE_ERRORS):
-            base["gasPrice"] = await self.w3.eth.gas_price
+        await self._price(base)
         return base
+
+    async def _price(self, tx: TxParams) -> None:
+        with contextlib.suppress(*_NODE_ERRORS):
+            block = await self.w3.eth.get_block("latest")
+            base_fee = block.get("baseFeePerGas")
+            if base_fee is None:
+                tx["gasPrice"] = await self.w3.eth.gas_price
+                return
+            tip = await self.w3.eth.max_priority_fee
+            tx["maxPriorityFeePerGas"] = tip
+            tx["maxFeePerGas"] = Wei(base_fee * _BASE_FEE_HEADROOM + tip)
 
     async def _build_tx(self, func: AsyncContractFunction, tx: TxParams) -> TxParams:
         built: object = func.build_transaction(tx)
@@ -387,6 +542,22 @@ class ContractGateway:
             func = self._fn("requestWithdrawal(uint256)")(parse_u256(amount))
         return await self._send(func, wait_options=wait_options)
 
+    async def request_withdrawal_to(
+        self,
+        amount: int,
+        recipient: str,
+        erc20_token: str | None,
+        wait_options: TxReceiptWaitOptions | None = None,
+    ) -> dict[str, Any]:
+        """The payout of this request goes to *recipient*. ETH is the zero
+        address here: the contract has no ETH-only overload."""
+        func = self.contract.functions.requestWithdrawalTo(
+            normalize_address(erc20_token or ZERO_ADDRESS),
+            parse_u256(amount),
+            normalize_address(recipient),
+        )
+        return await self._send(func, wait_options=wait_options)
+
     async def cancel_withdrawal(
         self,
         erc20_token: str | None,
@@ -454,6 +625,34 @@ class ContractGateway:
     async def withdrawal_grace_period(self) -> int:
         """In seconds."""
         return int(await self._view(self.contract.functions.withdrawalGracePeriod()))
+
+    async def withdrawal_request(self, user: str, asset: str) -> dict[str, int]:
+        timestamp, amount, grace_period = await self._view(
+            self.contract.functions.withdrawalRequests(
+                normalize_address(user), normalize_address(asset)
+            )
+        )
+        return {
+            "timestamp": int(timestamp),
+            "amount": parse_u256(amount),
+            "grace_period": int(grace_period),
+        }
+
+    async def withdrawal_recipient(self, user: str, asset: str) -> str:
+        """Where the pending request pays out: *user* unless it named another
+        address. Also *user* on a Treasury that predates the view."""
+        user = normalize_address(user)
+        try:
+            recipient = normalize_address(
+                await self.contract.functions.withdrawalRecipient(
+                    user, normalize_address(asset)
+                ).call()
+            )
+        except (ContractLogicError, BadFunctionCallOutput):
+            return user
+        except Exception as exc:
+            raise self._decode_contract_error(exc) from exc
+        return user if recipient == ZERO_ADDRESS else recipient
 
     async def principal_balance(self, user: str, asset: str) -> int:
         return parse_u256(

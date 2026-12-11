@@ -21,15 +21,17 @@ pub mod x402;
 pub use alloy::primitives::{Address, U256};
 pub use rpc::{
     ActiveCycleResponse, CheckpointAcceptedResponse, CheckpointBatchResponse,
-    CheckpointMismatchDetails, CheckpointPayload, CheckpointRequiredDetails, CycleMismatchDetails,
-    FutureTimestampDetails, Guarantee, GuaranteeReceipt, PaymentRequest, PaymentRequestPayload,
+    CheckpointMismatchDetails, CheckpointPayload, CheckpointRequiredDetails,
+    ClearingParticipantRole, ClearingPositionInfo, CycleMismatchDetails, FutureTimestampDetails,
+    Guarantee, GuaranteeReceipt, GuaranteeStatus, PayerGuaranteeInfo, PayerGuaranteesResponse,
+    PaymentRequest, PaymentRequestPayload, RecipientGuaranteeInfo, RecipientGuaranteesResponse,
     SignedCheckpoint, StaleTimestampDetails, TimestampNotPastCutoffDetails, ValidationRequirement,
 };
 
 pub use auth::{AuthClient, AuthSession, AuthTokens};
 pub use client::model::{
-    Asset, AssetBalanceInfo, AssetPosition, ClaimReceipt, DepositReceipt, PayReceipt,
-    RecipientPaymentInfo, Route, StablecoinPosition, TokenRoute, WithdrawReceipt,
+    Asset, AssetBalanceInfo, AssetPosition, ClaimReceipt, DepositReceipt, PayReceipt, Route,
+    StablecoinPosition, TokenRoute, WithdrawReceipt,
 };
 pub use client::payment::verify_guarantee_receipt;
 pub use client::route;
@@ -42,7 +44,7 @@ pub use config::{AuthConfig, ClientBuilder, Config, Credentials, CredentialsConf
 // redeems it elsewhere. Surfaced at the crate root since both sides need the type.
 pub use contract::Core4Mica::{
     Permit2Authorization, ReceiveAuthorization, WithdrawalCancelAuthorization,
-    WithdrawalRequestAuthorization,
+    WithdrawalRequestAuthorization, WithdrawalRequestToAuthorization,
 };
 pub use error::Error;
 pub use x402::{FlowSigner, X402Flow, X402SettledPayment, X402SignedPayment};

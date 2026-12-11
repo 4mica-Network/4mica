@@ -378,6 +378,12 @@ export class InsufficientAvailableError extends ContractError {}
 /** No withdrawal request is outstanding to cancel or finalize. */
 export class NoWithdrawalRequestedError extends ContractError {}
 
+/**
+ * A withdrawal of this asset is already pending. Cancel or finalize it before
+ * requesting another: the Treasury keeps one request per asset.
+ */
+export class WithdrawalAlreadyRequestedError extends ContractError {}
+
 /** The withdrawal grace period has not elapsed yet. */
 export class GracePeriodNotElapsedError extends ContractError {}
 
@@ -592,6 +598,105 @@ export class AuthorizationCycleMismatchError extends ContractError {
   }
 }
 
+export class CycleUnderfundedError extends ContractError {
+  readonly available: bigint;
+  readonly required: bigint;
+
+  constructor(available: bigint, required: bigint) {
+    super(
+      `the cycle is funded with ${available} of the ${required} its credits need; claims open once it is fully funded`,
+    );
+    this.available = available;
+    this.required = required;
+  }
+}
+
+export class ClaimedCreditExceedsCommittedError extends ContractError {
+  readonly attempted: bigint;
+  readonly total: bigint;
+
+  constructor(attempted: bigint, total: bigint) {
+    super(
+      `claimed credit would reach ${attempted}, past the ${total} committed for the cycle`,
+    );
+    this.attempted = attempted;
+    this.total = total;
+  }
+}
+
+export class ResolvedDebitExceedsCommittedError extends ContractError {
+  readonly attempted: bigint;
+  readonly total: bigint;
+
+  constructor(attempted: bigint, total: bigint) {
+    super(
+      `resolved debit would reach ${attempted}, past the ${total} committed for the cycle`,
+    );
+    this.attempted = attempted;
+    this.total = total;
+  }
+}
+
+export class ClaimConversionShortfallError extends ContractError {
+  readonly requested: bigint;
+  readonly got: bigint;
+
+  constructor(requested: bigint, got: bigint) {
+    super(`the claim of ${requested} paid out only ${got}`);
+    this.requested = requested;
+    this.got = got;
+  }
+}
+
+export class NativeAssetUnsupportedError extends ContractError {}
+
+export class InvalidSignatureError extends ContractError {}
+
+export class ReconciliationLossError extends ContractError {
+  readonly asset: string;
+  readonly tracked: bigint;
+  readonly observed: bigint;
+
+  constructor(asset: string, tracked: bigint, observed: bigint) {
+    super(
+      `the treasury holds ${observed} of ${asset} and accounts for ${tracked}`,
+    );
+    this.asset = asset;
+    this.tracked = tracked;
+    this.observed = observed;
+  }
+}
+
+export class EthReconciliationLossError extends ContractError {
+  readonly tracked: bigint;
+  readonly observed: bigint;
+
+  constructor(tracked: bigint, observed: bigint) {
+    super(
+      `the treasury holds ${observed} of the native asset and accounts for ${tracked}`,
+    );
+    this.tracked = tracked;
+    this.observed = observed;
+  }
+}
+
+export class UserShareUnderflowError extends ContractError {
+  readonly asset: string;
+  readonly user: string;
+  readonly deduction: bigint;
+  readonly balance: bigint;
+
+  constructor(asset: string, user: string, deduction: bigint, balance: bigint) {
+    super(
+      `${user} holds ${balance} shares of ${asset}; this takes ${deduction}`,
+    );
+    this.asset = asset;
+    this.user = user;
+    this.deduction = deduction;
+    this.balance = balance;
+  }
+}
+
 /**
  * A self-funded token pull needs an ERC-20 allowance that is not in place.
  * Grant it with the matching `approve()` terminal and retry.
@@ -625,12 +730,17 @@ export class Erc20AllowanceRequiredError extends FourMicaError {
 /** A sponsored action the facilitator declined, or could not be asked to perform at all. */
 export class SponsorshipError extends FourMicaError {}
 
-/** No facilitator URL was configured, so there is nobody to pay the gas. */
+/**
+ * No facilitator URL was configured, or the configured one answered
+ * `sponsorship_unavailable`: it is not set up to sponsor gas on this network.
+ */
 export class FacilitatorNotConfiguredError extends SponsorshipError {
-  constructor() {
+  constructor(message?: string) {
     super(
-      "no facilitator configured; set 4MICA_FACILITATOR_URL or " +
-        "ConfigBuilder.facilitatorUrl",
+      message
+        ? `the facilitator sponsors no gas: ${message}`
+        : "no facilitator configured; set FOURMICA_FACILITATOR_URL or " +
+            "ConfigBuilder.facilitatorUrl",
     );
   }
 }

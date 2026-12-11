@@ -149,7 +149,7 @@ export default function Header() {
           <div className="mt-6 grid gap-3">
             <Button asChild intent="soft" block className="h-9">
               <a
-                href={links.mailto.contact}
+                href={links.mailto.sales}
                 onClick={() => setIsMobileMenuOpen(false)}
               >
                 {messages.common.actions.talkToSales}

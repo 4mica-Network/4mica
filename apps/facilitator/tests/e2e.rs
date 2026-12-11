@@ -1,67 +1,12 @@
-//! End-to-end tests for the 4mica-credit facilitator against a running 4mica core.
+//! Runs against the core at `E2E_CORE_API_URL` (default `http://localhost:3000`) and skips, still
+//! reporting ok, when it is unreachable. `E2E_SKIP_HAPPY=1`, `E2E_SKIP_DEPOSIT=1` and
+//! `E2E_SKIP_WITHDRAW=1` skip those cases. `E2E_WITHDRAW_RECIPIENT` names who the withdrawal
+//! request pays (anvil's account 2 by default); the request is cancelled, so nothing is paid.
 //!
-//! These are black-box tests: they spawn the *built* facilitator binary and drive
-//! it over HTTP, so they exercise the real code paths — including the two calls the
-//! facilitator makes to core:
-//!
-//!   * `GET  core/public-params` — at facilitator startup (via `/health` coming up)
-//!   * `POST core/guarantees`    — during `/settle`
-//!
-//! They default to a local core at `http://localhost:3000` and simply run when it
-//! is up; they skip (with a printed notice) if the core is unreachable. Override
-//! the target with `E2E_CORE_API_URL`:
-//!
-//! ```sh
-//! # against the default local core (http://localhost:3000)
-//! cargo test --test e2e -- --nocapture
-//!
-//! # against a different core / network
-//! E2E_CORE_API_URL=http://localhost:3000 E2E_NETWORK=eip155:11155111 \
-//!   cargo test --test e2e -- --nocapture
-//! ```
-//!
-//! Everything runs by default against a reachable core — there is no opt-in flag. That is
-//! deliberate: an end-to-end test that silently skips is indistinguishable from one that passes,
-//! and both of the interesting paths (settlement and gasless deposit) spent time in that state.
-//!
-//! Coverage:
-//!
-//!   * **Always** — `/health`, `/supported`, `/verify`, a *negative* `/settle` (a
-//!     locally-signed, unfunded payload core rejects, proving the `core/guarantees` path
-//!     executes), and a *negative* `/clearing/claim` (an unknown cycle core refuses to serve
-//!     terms for, proving the authenticated clearing-action path executes). The *positive*
-//!     claim path needs a committed, funded cycle only core's DB helpers can arrange — it lives
-//!     in `4mica-core`'s `integration-tests/tests/sponsored_claim.rs`, pointed at a running
-//!     facilitator via `E2E_FACILITATOR_URL`.
-//!   * **Happy path** — a real SDK-signed payment that core issues a guarantee receipt for.
-//!   * **Gasless deposit** — the SDK signs an EIP-3009 authorization, the facilitator pays the gas,
-//!     and collateral lands on the signer. The token is discovered from `/core/tokens`.
-//!
-//! Values default to the anvil accounts the `4mica-core` dev stack uses (facilitator auth wallet
-//! and relayer = acct 11, payer = acct 1, recipient = acct 2), and the network to the chain core
-//! reports, so against a local stack it is just:
-//!
-//! ```sh
-//! cargo test --test e2e -- --nocapture
-//! ```
-//!
-//! # Prerequisites, and what happens without them
-//!
-//! Core unreachable → the whole test skips. No relayer or no depositable token → the deposit case
-//! skips, since there is nothing to exercise. **Anything else fails**, including an unseeded core.
-//!
-//! The happy path needs the facilitator's auth wallet granted `guarantee:issue`, which core's dev
-//! stack seeds for acct 11. On a local anvil the test funds the payer itself: ETH collateral for
-//! the happy path, and the deposit token for the gasless deposit. The deposit needs a token that
-//! genuinely implements EIP-3009 — core advertising a `domain_separator` only proves EIP-712, so a
-//! token can be advertised and still be undepositable.
-//!
-//! Escape hatches: `E2E_SKIP_HAPPY=1`, `E2E_SKIP_DEPOSIT=1`.
-//!
-//! Overrides: `E2E_CORE_API_URL` / `E2E_NETWORK` / `E2E_SCHEME` / `E2E_PAYER_KEY` /
-//! `E2E_ASSET_ADDRESS` / `E2E_PAY_TO` / `E2E_AMOUNT` /
-//! `E2E_AUTH_WALLET_PRIVATE_KEY` / `E2E_AUTH_URL` / `E2E_RELAYER_PRIVATE_KEY` /
-//! `E2E_DEPOSIT_TOKEN` / `E2E_DEPOSIT_AMOUNT`.
+//! On a local anvil the facilitator this spawns relays from a throwaway key it funds itself,
+//! unless `E2E_RELAYER_PRIVATE_KEY` names one. A facilitator caches its relayer's nonce, so two
+//! of them relaying from one key (this one and the dev stack's, both anvil account 11 otherwise)
+//! leave the other refusing its next sends with `nonce too low`.
 
 use std::net::TcpListener;
 use std::process::{Child, Command, Stdio};
@@ -72,17 +17,13 @@ use serde_json::{Value, json};
 const DEFAULT_CORE_API_URL: &str = "http://localhost:3000";
 const DEFAULT_SCHEME: &str = "4mica-credit";
 
-// Self-consistent dummy identities for the always-on (unfunded) path.
 const DUMMY_USER: &str = "0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
 const DUMMY_PAY_TO: &str = "0x1111111111111111111111111111111111111111";
 const DUMMY_ASSET: &str = "0x2222222222222222222222222222222222222222";
 
-// Anvil default accounts used by the 4mica-core dev stack. Core grants account 11 the facilitator
-// role, so it is the facilitator's auth wallet and relayer; accounts 1/2 are payer/recipient.
 const ANVIL_ACCT11_KEY: &str = "0x701b615bbdfb9de65240bc28bd21bbc0d996645a3dd57e7b12bc2bdf6f192c82";
 const ANVIL_ACCT1_KEY: &str = "0x59c6995e998f97a5a0044966f0945389dc9e86dae88c7a8412f4603b6b78690d";
 const ANVIL_ACCT2_ADDR: &str = "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC";
-// Local core uses native ETH as collateral (asset address == zero).
 const ETH_ASSET: &str = "0x0000000000000000000000000000000000000000";
 const DEFAULT_AMOUNT: &str = "1";
 
@@ -92,13 +33,9 @@ struct TestEnv {
     scheme: String,
     auth_key: Option<String>,
     auth_url: Option<String>,
-    /// Enables `/deposit`. Absent leaves the facilitator without gas sponsorship, which is a
-    /// supported deployment — the deposit case then skips rather than fails.
     relayer_key: Option<String>,
 }
 
-/// Kills the spawned facilitator process on drop so a panicking assertion never
-/// leaks a server.
 struct ChildGuard(Child);
 
 impl Drop for ChildGuard {
@@ -127,14 +64,6 @@ fn free_port() -> u16 {
         .port()
 }
 
-fn unique_nonce_hex() -> String {
-    let nanos = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_nanos())
-        .unwrap_or(1);
-    format!("0x{nanos:x}")
-}
-
 async fn core_reachable(core_url: &str) -> bool {
     let url = format!("{}/core/public-params", core_url.trim_end_matches('/'));
     reqwest::Client::new()
@@ -145,16 +74,47 @@ async fn core_reachable(core_url: &str) -> bool {
         .is_ok()
 }
 
+/// A relayer key no other facilitator uses, funded through anvil. `None` when the chain is not
+/// an anvil that will fund it.
+async fn dedicated_relayer_key(client: &reqwest::Client, public_params: &Value) -> Option<String> {
+    let rpc_url = public_params["ethereum_http_rpc_url"]
+        .as_str()
+        .filter(|url| !url.is_empty())?;
+    let signer = alloy::signers::local::PrivateKeySigner::random();
+    let funded: Value = client
+        .post(rpc_url)
+        .json(&json!({
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "anvil_setBalance",
+            // 10 ETH
+            "params": [format!("{:#x}", signer.address()), "0x8ac7230489e80000"],
+        }))
+        .timeout(Duration::from_secs(5))
+        .send()
+        .await
+        .ok()?
+        .json()
+        .await
+        .ok()?;
+    if funded.get("error").is_some() {
+        return None;
+    }
+    eprintln!(
+        "[e2e] relaying from a throwaway key, {:#x}, funded through anvil",
+        signer.address()
+    );
+    Some(format!("{:#x}", signer.to_bytes()))
+}
+
 fn spawn_facilitator(env: &TestEnv, port: u16) -> Child {
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_facilitator-4mica"));
-    // Run from a scratch dir so a repo-local `.env` is never picked up.
     cmd.current_dir(std::env::temp_dir())
         .env("HOST", "127.0.0.1")
         .env("PORT", port.to_string())
         .env("X402_SCHEME", &env.scheme)
         .env("X402_NETWORK", &env.network)
         .env("X402_CORE_API_URL", &env.core_url)
-        // Ensure no inherited multi-network / debit / exact config interferes.
         .env_remove("X402_NETWORKS")
         .env_remove("X402_DEBIT_URL")
         .env_remove("X402_DEBIT_URLS")
@@ -186,8 +146,6 @@ fn spawn_facilitator(env: &TestEnv, port: u16) -> Child {
     cmd.spawn().expect("spawn facilitator binary")
 }
 
-/// Polls `/health` until the facilitator is serving. Returns false if the process
-/// exits first or the deadline passes (e.g. core rejected the startup handshake).
 async fn wait_healthy(client: &reqwest::Client, base: &str, child: &mut Child) -> bool {
     let deadline = std::time::Instant::now() + Duration::from_secs(20);
     while std::time::Instant::now() < deadline {
@@ -235,7 +193,6 @@ async fn fetch_public_params(client: &reqwest::Client, core_url: &str) -> Value 
 
 type SdkFlow = sdk_4mica::X402Flow<sdk_4mica::Client<alloy::signers::local::PrivateKeySigner>>;
 
-/// An SDK client for `signer_key` against core, signed in with SIWE.
 async fn sdk_client(core_url: &str, signer_key: &str) -> sdk_4mica::Client {
     let signer: alloy::signers::local::PrivateKeySigner =
         signer_key.parse().expect("invalid signer key");
@@ -247,14 +204,10 @@ async fn sdk_client(core_url: &str, signer_key: &str) -> sdk_4mica::Client {
         .expect("init SDK client")
 }
 
-/// A real SDK `X402Flow` signing with `signer_key`. Signing reads the active settlement cycle from
-/// core, so the payer signs in.
 async fn build_sdk_flow(core_url: &str, signer_key: &str) -> SdkFlow {
     sdk_4mica::X402Flow::new(sdk_client(core_url, signer_key).await).expect("init X402Flow")
 }
 
-/// A v1 payment payload that is internally consistent with the payment requirements but carries
-/// a bogus signature, so both `/verify` and `/settle` must refuse it.
 fn unfunded_settle_body(scheme: &str, network: &str) -> Value {
     json!({
         "x402Version": 1,
@@ -291,8 +244,6 @@ fn unfunded_settle_body(scheme: &str, network: &str) -> Value {
 async fn e2e_facilitator_endpoints() {
     let core_url = env_opt("E2E_CORE_API_URL").unwrap_or_else(|| DEFAULT_CORE_API_URL.to_string());
 
-    // On by default whenever core is reachable. `E2E_SKIP_HAPPY=1` opts out for a core that has
-    // not been seeded; `E2E_RUN_HAPPY` is still honoured so older invocations keep working.
     let happy = env_opt("E2E_SKIP_HAPPY").is_none();
 
     if !core_reachable(&core_url).await {
@@ -304,15 +255,10 @@ async fn e2e_facilitator_endpoints() {
     let client = reqwest::Client::new();
     let public_params = fetch_public_params(&client, &core_url).await;
 
-    // Always give the facilitator an auth wallet (default: anvil acct 11) so its
-    // SIWE flow (`/auth/nonce` + `/auth/verify`) is exercised on `/settle` even in
-    // the default (non-happy) run.
     let auth_key = Some(
         env_opt("E2E_AUTH_WALLET_PRIVATE_KEY").unwrap_or_else(|| ANVIL_ACCT11_KEY.to_string()),
     );
     let auth_url = Some(env_opt("E2E_AUTH_URL").unwrap_or_else(|| core_url.clone()));
-    // The facilitator refuses a network whose chain is not the one its relayer reaches, so the
-    // default follows the chain core reports.
     let network = env_opt("E2E_NETWORK").unwrap_or_else(|| {
         let chain_id = public_params["chain_id"]
             .as_u64()
@@ -326,10 +272,12 @@ async fn e2e_facilitator_endpoints() {
         scheme: env_opt("E2E_SCHEME").unwrap_or_else(|| DEFAULT_SCHEME.to_string()),
         auth_key,
         auth_url,
-        // Defaults to anvil acct 11, which core's dev stack funds and seeds as the facilitator.
-        relayer_key: Some(
-            env_opt("E2E_RELAYER_PRIVATE_KEY").unwrap_or_else(|| ANVIL_ACCT11_KEY.to_string()),
-        ),
+        relayer_key: Some(match env_opt("E2E_RELAYER_PRIVATE_KEY") {
+            Some(key) => key,
+            None => dedicated_relayer_key(&client, &public_params)
+                .await
+                .unwrap_or_else(|| ANVIL_ACCT11_KEY.to_string()),
+        }),
     };
 
     let port = free_port();
@@ -348,7 +296,6 @@ async fn e2e_facilitator_endpoints() {
     let _guard = ChildGuard(child_raw);
     eprintln!("[e2e] facilitator up at {base}, core={}", env.core_url);
 
-    // --- /health (proves startup + core/public-params succeeded) ---
     let health = client
         .get(format!("{base}/health"))
         .send()
@@ -358,7 +305,6 @@ async fn e2e_facilitator_endpoints() {
     let health_body = health.json::<Value>().await.expect("health json");
     assert_eq!(health_body["status"], "ok");
 
-    // --- GET / (home / discovery) ---
     let home = client.get(&base).send().await.expect("home request");
     assert!(home.status().is_success());
     let home_body = home.json::<Value>().await.expect("home json");
@@ -367,7 +313,6 @@ async fn e2e_facilitator_endpoints() {
         "home response should carry a message and leave discovery to /supported: {home_body}"
     );
 
-    // --- /supported (advertises the configured 4mica-credit scheme + network) ---
     let supported = client
         .get(format!("{base}/supported"))
         .send()
@@ -385,9 +330,6 @@ async fn e2e_facilitator_endpoints() {
         env.network
     );
 
-    // The advertised x402 versions are a property of the facilitator build, NOT of core's
-    // payment payload versions — the two are deliberately decoupled. Assert both halves separately.
-
     for version in [1u64, 2] {
         assert!(
             kinds.iter().any(|k| {
@@ -399,8 +341,6 @@ async fn e2e_facilitator_endpoints() {
         );
     }
 
-    // Separately: core must accept the payment payload version the facilitator decodes, or every
-    // /settle would be rejected downstream.
     let payload_versions: Vec<u64> = public_params["supported_payment_payload_versions"]
         .as_array()
         .map(|a| a.iter().filter_map(Value::as_u64).collect())
@@ -415,9 +355,6 @@ async fn e2e_facilitator_endpoints() {
         "[e2e] /supported advertises x402 v1+v2; core accepts payment payloads {payload_versions:?}"
     );
 
-    // --- /verify + /settle (negative): a payload consistent with its requirements but carrying a
-    // bogus signature. Both must refuse it locally under the ClearingHouse domain core publishes,
-    // so a seller is never told a forged payment is valid (#115). ---
     let body = unfunded_settle_body(&env.scheme, &env.network);
     let (verify_status, verify_body) = post_json(&client, &format!("{base}/verify"), &body).await;
     assert!(verify_status.is_success());
@@ -449,14 +386,16 @@ async fn e2e_facilitator_endpoints() {
     );
     eprintln!("[e2e] /verify and /settle rejected a bogus payer signature");
 
-    // --- /clearing/claim (negative): a well-formed claim for a cycle core has never seen.
-    // The relayer is configured, so the request passes the sponsorship gate and the
-    // facilitator asks core for the cycle's committed terms with its authenticated wallet —
-    // clearing_action_unavailable proves that round trip executed and core answered. The positive
-    // path needs a committed, funded cycle, which only `4mica-core`'s integration tests can
-    // arrange (`integration-tests/tests/sponsored_claim.rs`, run against this facilitator).
+    let missing_cycle = format!(
+        "0x{}:{}",
+        "e2".repeat(20),
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_secs())
+            .unwrap_or(1)
+    );
     let claim_body = json!({
-        "cycleId": format!("e2e-missing:{}", unique_nonce_hex()),
+        "cycleId": missing_cycle,
         "creditor": ANVIL_ACCT2_ADDR,
     });
     for (endpoint, ok_field) in [
@@ -499,7 +438,6 @@ async fn e2e_facilitator_endpoints() {
     );
     eprintln!("[e2e] /clearing/claim without a cycle reached core's positions route");
 
-    // --- /verify rejection cases (the facilitator's own routing/validation) ---
     assert_verify_rejected(
         &client,
         &base,
@@ -514,52 +452,190 @@ async fn e2e_facilitator_endpoints() {
         "unsupported scheme",
     )
     .await;
-    // Top-level x402Version disagreeing with the payload's version.
     let mut mismatched = unfunded_settle_body(&env.scheme, &env.network);
     mismatched["x402Version"] = json!(2);
     assert_verify_rejected(&client, &base, &mismatched, "version mismatch").await;
     eprintln!("[e2e] /verify correctly rejected bad network / scheme / version");
 
-    // --- V2 /verify: exercises the validation-policy branch against core's real
-    // trusted validation registry (verify makes no core call, so this runs
-    // without any seeding). ---
     verify_validation_gated_payment(&client, &base, &env, &public_params).await;
 
-    // Confirm anything already deposited but still unconfirmed. See `advance_chain`.
     let local_anvil = advance_chain(&client, &public_params).await;
 
-    // Seed the payer's collateral if the chain is a local anvil. See `ensure_payer_collateral`.
     if happy {
         ensure_payer_collateral(&client, &env, &public_params, local_anvil).await;
     }
 
-    // --- happy path: a real SDK-signed payment that core issues a receipt for ---
     run_happy_path(&client, &base, &env, happy, &public_params).await;
 
-    // --- gasless deposit: SDK signs, facilitator pays the gas ---
     run_gasless_deposit(&client, &base, &env, &public_params, local_anvil).await;
 
-    // --- sponsored-permit deposit: gasless for a token that has EIP-2612 but not EIP-3009 ---
     run_sponsored_permit_deposit(&client, &base, &env, &public_params, local_anvil).await;
 
-    // Leave the chain past confirmation depth so the deposit just made is indexed, rather than
-    // sitting invisible until the next run happens to mine.
+    run_gasless_withdrawal_to(&client, &base, &env).await;
+
     advance_chain(&client, &public_params).await;
 }
 
-/// End-to-end gasless deposit: the SDK signs an EIP-3009 authorization, the facilitator submits it
-/// and pays the gas, and collateral lands on the *signer* — never the relayer.
-///
-/// Deliberately signs via `sdk-4mica` rather than hand-rolling the digest: this is the only test
-/// that proves the SDK and the facilitator agree on the payload, which is the contract the whole
-/// gasless flow rests on. A hand-built authorization would pass even if the two had drifted.
-///
-/// Runs by default. The token is discovered from core's `/core/tokens` — the first entry
-/// advertising a domain separator — so a correctly configured stack needs no test configuration.
-/// Override with `E2E_DEPOSIT_TOKEN`, or skip with `E2E_SKIP_DEPOSIT=1`.
-///
-/// Skips only when there is genuinely nothing to exercise (no relayer, no depositable token).
-/// Anything else fails, because a silent pass here is indistinguishable from a working deposit.
+/// `POST /withdraw` with `action: "requestTo"`: the facilitator submits a request whose payout
+/// recipient the user signed over, and the Treasury records exactly that recipient.
+async fn run_gasless_withdrawal_to(client: &reqwest::Client, base: &str, env: &TestEnv) {
+    if env_opt("E2E_SKIP_WITHDRAW").is_some() {
+        eprintln!("[e2e] gasless withdrawal skipped: E2E_SKIP_WITHDRAW is set");
+        return;
+    }
+
+    let payer_key = env_opt("E2E_PAYER_KEY").unwrap_or_else(|| ANVIL_ACCT1_KEY.to_string());
+    let sdk = sdk_client(&env.core_url, &payer_key).await;
+    let user = sdk.signer_address();
+    let asset = sdk_4mica::Asset::Native;
+    let recipient: sdk_4mica::Address = env_opt("E2E_WITHDRAW_RECIPIENT")
+        .unwrap_or_else(|| ANVIL_ACCT2_ADDR.to_string())
+        .parse()
+        .expect("invalid withdrawal recipient");
+    let amount = sdk_4mica::U256::from(1_000u64);
+
+    let pending = match sdk.account.withdrawal_recipient(asset).await {
+        Ok(pending) => pending,
+        Err(err) => {
+            eprintln!(
+                "[e2e] gasless withdrawal skipped: the Treasury predates requestWithdrawalTo \
+                 ({err})"
+            );
+            return;
+        }
+    };
+    // A request left by an earlier run would be overwritten, or refuse this one.
+    if pending.is_some() {
+        sdk.withdraw
+            .cancel(asset)
+            .self_funded()
+            .send()
+            .await
+            .expect("cancel the withdrawal request an earlier run left pending");
+    }
+    let withdrawable = sdk
+        .account
+        .withdrawable_balance(asset)
+        .await
+        .expect("read withdrawable balance");
+    if withdrawable < amount {
+        eprintln!("[e2e] gasless withdrawal skipped: the payer holds no ETH collateral");
+        return;
+    }
+
+    let authorization = sdk
+        .withdraw
+        .request_to(asset, amount, recipient)
+        .gasless()
+        .sign()
+        .await
+        .expect("sign a withdrawal request naming a recipient");
+    let body = json!({
+        "network": env.network,
+        "action": "requestTo",
+        "authorization": serde_json::to_value(&authorization).expect("serialize authorization"),
+    });
+
+    let (status, verify) = post_json(client, &format!("{base}/withdraw/verify"), &body).await;
+    assert!(status.is_success(), "/withdraw/verify HTTP status {status}");
+    if verify["invalidReason"] == "sponsorship_unavailable" {
+        eprintln!("[e2e] gasless withdrawal skipped: facilitator has no relayer configured");
+        return;
+    }
+    assert_eq!(
+        verify["isValid"], true,
+        "/withdraw/verify rejected an SDK-signed requestTo: {verify}"
+    );
+
+    // The recipient is signed over: a submitter that swaps it holds a bad signature.
+    let mut redirected = body.clone();
+    redirected["authorization"]["recipient"] = json!(format!("{user:#x}"));
+    let (_, refused) = post_json(client, &format!("{base}/withdraw/verify"), &redirected).await;
+    assert_eq!(
+        refused["isValid"], false,
+        "a requestTo with another recipient must not verify: {refused}"
+    );
+    assert_eq!(refused["invalidReason"], "invalid_signature", "{refused}");
+
+    // Nor can the same signature be redeemed as a request that pays the user.
+    let mut downgraded = body.clone();
+    downgraded["action"] = json!("request");
+    downgraded["authorization"]
+        .as_object_mut()
+        .expect("authorization is an object")
+        .remove("recipient");
+    let (_, refused) = post_json(client, &format!("{base}/withdraw/verify"), &downgraded).await;
+    assert_eq!(
+        refused["isValid"], false,
+        "a requestTo signature must not verify as a plain request: {refused}"
+    );
+    assert_eq!(refused["invalidReason"], "invalid_signature", "{refused}");
+
+    let (status, submitted) = post_json(client, &format!("{base}/withdraw"), &body).await;
+    assert!(status.is_success(), "/withdraw HTTP status {status}");
+    assert_eq!(submitted["success"], true, "/withdraw failed: {submitted}");
+    let tx_hash = submitted["transaction"]
+        .as_str()
+        .expect("transaction in response")
+        .to_string();
+    assert_eq!(submitted["user"], json!(format!("{user:#x}")));
+    assert_eq!(submitted["recipient"], json!(format!("{recipient:#x}")));
+    assert_eq!(submitted["amount"], json!(amount.to_string()));
+
+    assert_eq!(
+        sdk.account
+            .withdrawal_recipient(asset)
+            .await
+            .expect("read the pending request's recipient"),
+        Some(recipient),
+        "the Treasury must record the recipient the user signed over"
+    );
+
+    let (_, replay) = post_json(client, &format!("{base}/withdraw"), &body).await;
+    assert_eq!(
+        replay["success"], false,
+        "replay should be refused: {replay}"
+    );
+    let replay_code = replay["errorReason"].as_str().unwrap_or_default();
+    assert!(
+        matches!(replay_code, "nonce_already_used" | "simulation_reverted"),
+        "replay must be refused before broadcast, got {replay_code}: {replay}"
+    );
+
+    let cancellation = sdk
+        .withdraw
+        .cancel(asset)
+        .gasless()
+        .sign()
+        .await
+        .expect("sign a cancellation");
+    let cancel = json!({
+        "network": env.network,
+        "action": "cancel",
+        "authorization": serde_json::to_value(&cancellation).expect("serialize authorization"),
+    });
+    let (status, cancelled) = post_json(client, &format!("{base}/withdraw"), &cancel).await;
+    assert!(status.is_success(), "/withdraw HTTP status {status}");
+    assert_eq!(cancelled["success"], true, "cancel failed: {cancelled}");
+    assert!(
+        cancelled.get("recipient").is_none(),
+        "only a requestTo echoes a recipient: {cancelled}"
+    );
+    assert_eq!(
+        sdk.account
+            .withdrawal_recipient(asset)
+            .await
+            .expect("read the pending request's recipient"),
+        None,
+        "the cancelled request must be gone"
+    );
+
+    eprintln!(
+        "[e2e] gasless requestTo recorded {recipient} as the payout of {amount} wei via {tx_hash}, \
+         then cancelled ✔"
+    );
+}
+
 async fn run_gasless_deposit(
     client: &reqwest::Client,
     base: &str,
@@ -609,7 +685,6 @@ async fn run_gasless_deposit(
         .await
         .expect("read principal balance");
 
-    // Signing is chain-free: the SDK takes the token's domain separator from core over HTTP.
     let authorization = sdk
         .deposit
         .of(asset, sdk_4mica::U256::from(amount))
@@ -630,17 +705,12 @@ async fn run_gasless_deposit(
         "authorization": serde_json::to_value(&authorization).expect("serialize authorization"),
     });
 
-    // Preflight first: it must agree with the submit path, and it spends no gas.
     let (status, verify) = post_json(client, &format!("{base}/deposit/verify"), &body).await;
     assert!(status.is_success(), "/deposit/verify HTTP status {status}");
     if verify["invalidReason"] == "sponsorship_unavailable" {
         eprintln!("[e2e] gasless deposit skipped: facilitator has no relayer configured");
         return;
     }
-    // A deployment with stablecoin deposits switched off cannot service them at all — an
-    // environment gap like a missing relayer, not a facilitator defect, so it skips rather than
-    // failing forever. The facilitator decodes the revert against the Core4Mica error ABI, so this
-    // matches a name rather than a raw selector.
     if verify["invalidMessage"]
         .as_str()
         .is_some_and(|message| message.contains("DepositsDisabled"))
@@ -671,8 +741,6 @@ async fn run_gasless_deposit(
         "unexpected transaction {tx_hash}"
     );
 
-    // The payload binds `to` and `value`, so a facilitator cannot redirect the funds. Assert the
-    // signer was credited — reading on-chain, which has no indexer lag.
     let after = sdk
         .account
         .principal_balance(asset)
@@ -684,15 +752,11 @@ async fn run_gasless_deposit(
         "collateral must be credited to the signer, not the relayer"
     );
 
-    // Replaying the same authorization must fail: the nonce is consumed on-chain, and the
-    // facilitator should catch it before spending gas a second time.
     let (_, replay) = post_json(client, &format!("{base}/deposit"), &body).await;
     assert_eq!(
         replay["success"], false,
         "replay should be refused: {replay}"
     );
-    // nonce_already_used when the token exposes `authorizationState`, simulation_reverted when it
-    // does not — either way the replay is caught before any gas is spent.
     let replay_code = replay["errorReason"].as_str().unwrap_or_default();
     assert!(
         matches!(replay_code, "nonce_already_used" | "simulation_reverted"),
@@ -702,8 +766,6 @@ async fn run_gasless_deposit(
     eprintln!("[e2e] gasless deposit credited {amount} to the signer via {tx_hash} ✔");
 }
 
-/// Posts to `/verify` and asserts the facilitator rejected it (`isValid: false`
-/// with a non-empty reason). `label` is only used for failure messages.
 async fn assert_verify_rejected(client: &reqwest::Client, base: &str, body: &Value, label: &str) {
     let (status, resp) = post_json(client, &format!("{base}/verify"), body).await;
     assert!(status.is_success(), "{label}: /verify HTTP status {status}");
@@ -720,12 +782,6 @@ async fn assert_verify_rejected(client: &reqwest::Client, base: &str, body: &Val
     );
 }
 
-/// Signs a real validation-gated payment via the SDK and asserts `/verify` accepts it.
-///
-/// This is the only e2e coverage of the facilitator's validation matching against *live* core
-/// metadata: the validator is taken from core's own allowlist, so a facilitator that checked the
-/// wrong field or dropped the allowlist check would fail here. Needs no funded account, since
-/// `/verify` never calls core.
 async fn verify_validation_gated_payment(
     client: &reqwest::Client,
     base: &str,
@@ -746,8 +802,6 @@ async fn verify_validation_gated_payment(
 
     let flow = build_sdk_flow(&env.core_url, ANVIL_ACCT1_KEY).await;
 
-    // Validation travels as a nested `extra.validation` object; the SDK reads it here and attaches
-    // a matching ValidationRequirement to the signed payment.
     let extra = json!({
         "validation": {
             "validator": validator,
@@ -809,15 +863,6 @@ async fn verify_validation_gated_payment(
     eprintln!("[e2e] V2 /verify accepted a payment gated on validator {validator}");
 }
 
-/// Signs a real payment via the 4mica SDK and asserts `/settle` returns a guarantee receipt
-/// (exercising the success path of `core/guarantees`). Values default to the anvil accounts the
-/// dev stack uses; override any of them via `E2E_PAYER_KEY` / `E2E_ASSET_ADDRESS` /
-/// `E2E_PAY_TO` / `E2E_AMOUNT`.
-///
-/// Prerequisites the core dev stack must already have seeded (this test cannot,
-/// as they require core DB / on-chain state):
-///   * the facilitator's auth wallet (anvil acct 11) granted `guarantee:issue`,
-///   * the payer (anvil acct 1) holding ETH collateral in core.
 async fn run_happy_path(
     client: &reqwest::Client,
     base: &str,
@@ -873,9 +918,6 @@ async fn run_happy_path(
         }
     });
 
-    // Collateral seeded moments ago is on-chain but not yet in core's database: the event scanner
-    // confirms at a block depth and then indexes. Retrying absorbs that lag, so a freshly seeded
-    // stack passes on the first run instead of only on the second.
     let mut status;
     let mut settle_body_resp;
     let deadline = std::time::Instant::now() + Duration::from_secs(30);
@@ -907,10 +949,6 @@ async fn run_happy_path(
         return;
     }
 
-    // The full facilitator -> core/guarantees flow ran (SIWE auth + SDK signing).
-    // If it stopped on a known core-side seeding gap, report exactly what to seed
-    // and skip rather than fail — that state is provisioned by the core dev
-    // harness, not this test.
     let err = settle_body_resp["errorMessage"]
         .as_str()
         .unwrap_or("")
@@ -938,14 +976,6 @@ async fn run_happy_path(
     panic!("unexpected /settle failure in happy path: {settle_body_resp}");
 }
 
-/// Deposits native collateral for the payer when it has none, so the happy path is self-seeding.
-///
-/// Guarantee issuance needs a `User` row and spendable collateral, both of which core derives from
-/// a confirmed `CollateralDeposited` event — there is no API to create them. Requiring an operator
-/// to remember a manual `cast send` is what made this path skip silently for so long.
-///
-/// **Only runs against a local anvil**, detected by whether `anvil_mine` is supported. On a real
-/// network this would spend real funds, so it returns and lets the assertion report the gap.
 async fn ensure_payer_collateral(
     client: &reqwest::Client,
     env: &TestEnv,
@@ -973,8 +1003,6 @@ async fn ensure_payer_collateral(
         }
     };
 
-    // `getUserAllAssets` rather than `principalBalance`: the latter is stablecoin-only and rejects
-    // the zero address, while the happy path settles against native ETH collateral.
     let existing = match sdk.account.assets().await {
         Ok(assets) => assets
             .into_iter()
@@ -991,22 +1019,16 @@ async fn ensure_payer_collateral(
         return;
     }
 
-    // Generously more than the 1-wei payments the happy path makes, so one seed covers many runs.
     let seed = sdk_4mica::U256::from(1_000_000_000_000_000_000u64);
     match sdk.deposit.of(sdk_4mica::Asset::Native, seed).send().await {
         Ok(_) => {
             eprintln!("[e2e] seeded {seed} wei of collateral for the payer");
-            // The deposit is mined but not yet at confirmation depth; advance past it.
             advance_chain(client, public_params).await;
         }
         Err(err) => eprintln!("[e2e] could not seed payer collateral: {err}"),
     }
 }
 
-/// Mints the payer `amount` of `token` when it holds less, so a deposit has something to move.
-///
-/// **Only for a local anvil**: the dev stack's mock stablecoins let anyone mint, and a real token
-/// would refuse anyway.
 async fn ensure_payer_tokens(
     public_params: &Value,
     payer_key: &str,
@@ -1064,16 +1086,6 @@ async fn ensure_payer_tokens(
     eprintln!("[e2e] minted {} of {token} for the payer", needed - held);
 }
 
-/// Mines a block on the chain core watches, then gives its indexer a moment to catch up.
-///
-/// Core confirms on-chain events at a block depth (`NUMBER_OF_BLOCKS_TO_CONFIRM`), so a deposit is
-/// mined into block N but only becomes spendable collateral once block N+1 exists. A local anvil
-/// mines on demand, so with no other traffic that next block never arrives and the deposit stays
-/// invisible to core indefinitely — surfacing much later as `user not registered` or
-/// `InsufficientCollateral`, which look like seeding mistakes rather than a stalled chain.
-///
-/// Best-effort: `anvil_mine` is unavailable on a real node, and there the chain advances anyway.
-/// Returns whether mining succeeded, which doubles as "this is a local development chain".
 async fn advance_chain(client: &reqwest::Client, public_params: &Value) -> bool {
     let Some(rpc_url) = public_params["ethereum_http_rpc_url"]
         .as_str()
@@ -1098,20 +1110,11 @@ async fn advance_chain(client: &reqwest::Client, public_params: &Value) -> bool 
         return false;
     }
 
-    // The scanner polls; without a beat the block we just mined may not be indexed yet.
     tokio::time::sleep(Duration::from_secs(2)).await;
     eprintln!("[e2e] mined a block so pending deposits reach confirmation depth");
     true
 }
 
-/// Deposits a token that supports EIP-2612 but *not* EIP-3009, with the payer paying no gas at all.
-///
-/// Permit2 alone is not gasless: it needs a one-time on-chain `approve(PERMIT2, …)`. This exercises
-/// x402's `eip2612GasSponsoring` answer to that — the payer signs a permit, the facilitator submits
-/// it, and only then pulls the deposit. Two relayer transactions, zero payer transactions.
-///
-/// Opt in with `E2E_PERMIT2_TOKEN`; there is no sensible default, since the token must be the
-/// awkward 2612-without-3009 shape for this path to be the one under test.
 async fn run_sponsored_permit_deposit(
     client: &reqwest::Client,
     base: &str,
@@ -1150,7 +1153,6 @@ async fn run_sponsored_permit_deposit(
         .await
         .unwrap_or_default();
 
-    // The Permit2 half comes from the SDK, exactly as a real client would produce it.
     let permit2 = match sdk
         .deposit
         .of(asset, sdk_4mica::U256::from(amount))
@@ -1165,8 +1167,6 @@ async fn run_sponsored_permit_deposit(
         }
     };
 
-    // The EIP-2612 half is signed here: it authorises Permit2 rather than 4mica, so it is not
-    // something the 4mica SDK produces.
     let Some(permit) = sign_eip2612_permit(&signer, &token, payer).await else {
         eprintln!(
             "[e2e] sponsored-permit deposit skipped: {token} does not expose EIP-2612 permit/nonces"
@@ -1211,8 +1211,6 @@ async fn run_sponsored_permit_deposit(
     eprintln!("[e2e] sponsored-permit deposit credited {amount} of {token} with no payer gas ✔");
 }
 
-/// Signs an EIP-2612 permit authorising Permit2 to spend `amount` of `token` on the payer's behalf.
-/// Returns `None` when the token has no `nonces`/`DOMAIN_SEPARATOR`, i.e. is not EIP-2612.
 async fn sign_eip2612_permit(
     signer: &alloy::signers::local::PrivateKeySigner,
     token: &str,
@@ -1243,7 +1241,6 @@ async fn sign_eip2612_permit(
     let nonce = contract.nonces(owner).call().await.ok()?;
     let domain_separator = contract.DOMAIN_SEPARATOR().call().await.ok()?;
 
-    // Canonical Permit2, the spender the deposit contract will pull through.
     let permit2: Address = "0x000000000022D473030F116dDEE9F6B43aC78BA3".parse().ok()?;
     let deadline = U256::from(4_000_000_000u64);
     let value = U256::MAX;
@@ -1282,12 +1279,6 @@ async fn sign_eip2612_permit(
     }))
 }
 
-/// First token core advertises with a domain separator, i.e. one it considers gasless-depositable.
-///
-/// Note the field only proves the token implements EIP-712, not EIP-3009 — a token can advertise a
-/// separator and still lack `receiveWithAuthorization`. That mismatch surfaces as a failing
-/// `/deposit/verify` rather than a skip, which is deliberate: it is a real gap in core's token
-/// registration, not a reason to pass quietly.
 async fn discover_depositable_token(client: &reqwest::Client, core_url: &str) -> Option<String> {
     let url = format!("{}/core/tokens", core_url.trim_end_matches('/'));
     let body = client

@@ -5,7 +5,6 @@ import JsonLd from "@components/JsonLd";
 import ShinyHoverBorder from "@components/ShinyHoverBorder";
 import { pageSchema } from "@seo/structuredData";
 import { messages } from "@/i18n";
-import LifeAt4Mica from "./LifeAt4Mica";
 
 const GET_INVOLVED = messages.careers.getInvolved;
 
@@ -122,8 +121,6 @@ export default function CareersPage() {
               ))}
             </div>
           </div>
-
-          <LifeAt4Mica />
 
           <div className="mt-40 text-center">
             <h2 className="mx-auto max-w-2xl font-normal text-3xl text-ink-strong tracking-tight md:text-4xl">

@@ -9,18 +9,19 @@ The story is simple: give your AI agent money, but not unlimited trust.
 
 ## Core limits
 
-Start with hard limits. Your policy should define the largest amount an agent can spend in one request, across one task, and over a time window. It should also constrain where that money can go: which sellers, categories, networks, and assets are allowed.
+Start with hard limits. The SDK enforces three of them before anything is signed; the rest are rules your application applies before it calls `client.fetch`.
 
-| Limit | What it prevents |
-| --- | --- |
-| Per-request limit | One expensive call draining the budget. |
-| Per-task limit | A task becoming more expensive than expected. |
-| Time-window limit | Slow leaks over hours or days. |
-| Seller limit | One seller receiving too much spend. |
-| Category limit | Spending on blocked or risky service types. |
-| Network or asset limit | Payments moving through unsupported routes. |
+| Limit | What it prevents | Where it lives |
+| --- | --- | --- |
+| Per-request limit | One expensive call draining the budget. | `spend.perPayment` (default `1 USDC`) |
+| Session total | A run spending more than you planned. | `spend.total`, counted in memory by the process |
+| Seller allowlist | Paying an address you did not choose. | `spend.payTo` |
+| Asset limit | A seller asking for a token you did not allow. | Only assets with a `perPayment` entry are paid |
+| Per-task limit | A task becoming more expensive than expected. | Your policy |
+| Time-window limit | Slow leaks over hours or days. | Your policy |
+| Category limit | Spending on blocked or risky service types. | Your policy |
 
-Set the first budget caps from [dashboard](https://app.4mica.io), then raise them only after the agent behaves predictably.
+Set `perPayment` and `total` in `FourMica.connect({ spend })` first, then raise them only after the agent behaves predictably. [Make paid requests automatically](/buyer/make-paid-requests-automatically#spend-limits) describes how each limit applies. Across every process that shares a wallet, the hard ceiling is the collateral the wallet has deposited.
 
 ## Fixed and usage-based prices
 
@@ -34,7 +35,7 @@ Approval gates decide when your agent can keep going by itself and when it must 
 
 Approve before signing the payment, not after the agent has already spent.
 
-If your approval flow needs custom thresholds or multiple reviewers, contact [4Mica support](mailto:support@4mica.io) before production.
+4Mica does not run approvals for you. When a payment breaks a limit, `client.fetch` throws `SpendLimitError` before anything is signed, and your application decides whether to ask a person, choose another seller, or stop.
 
 ## Stopping mid-task
 
@@ -48,7 +49,7 @@ Your agent may pay other services while completing one task. The visible seller 
 
 Show estimated cost before the task starts and actual cost after it ends. If the task changes, update the estimate before spending more.
 
-Use your dashboard history to compare estimated spend with actual downstream payments.
+The Payments page of the [4Mica dashboard](https://app.4mica.io) shows what a linked wallet actually paid. Compare it with your estimates.
 
 ## Refunds
 

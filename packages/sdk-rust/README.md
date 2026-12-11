@@ -130,8 +130,8 @@ validators it whitelists, listed in `/core/public-params` as `validators`.
 The SDK requires a signer and can use sensible defaults for the rest:
 
 - `signer` (**required**): Any `alloy::signers::Signer` (typically `PrivateKeySigner` from a hex private key). On-chain methods require a signer that also implements `TxSigner<Signature>`.
-- `rpc_url` (optional): URL of the 4Mica RPC server. Defaults to `https://ethereum.sepolia.api.4mica.io/`; override for local development.
-- `network` (optional): select a hosted network with the `Network` enum.
+- `rpc_url` (optional): URL of the 4Mica RPC server. Defaults to Base mainnet, `https://base.api.4mica.io/`; override for local development.
+- `network` (optional): select a hosted network with the `Network` enum (`Base`, `Ethereum`, `BaseSepolia`, `EthereumSepolia`); it also sets that network's hosted facilitator.
 - `credentials` (optional): how API calls authenticate — `Credentials::Siwe` (the default: sign in with the configured signer), `Credentials::Bearer(token)`, or `Credentials::None`.
 
 Hosted networks:
@@ -143,7 +143,7 @@ Hosted networks:
 | `EthereumSepolia`  | `eip155:11155111` | `https://ethereum.sepolia.api.4mica.io/` |
 
 `Network` also parses from the shorthand (`"base"`) or CAIP-2 id, which is how the
-`4MICA_NETWORK` environment variable is read.
+`FOURMICA_NETWORK` environment variable is read.
 
 The following parameters are **optional** and will be automatically fetched from the server if not provided.
 
@@ -183,25 +183,32 @@ itself; pass it to `Client::connect(config)` later.
 
 `ClientBuilder::from_env()` reads these keys:
 
-- `4MICA_WALLET_PRIVATE_KEY` (required)
-- `4MICA_NETWORK` (optional; shorthand or CAIP-2 id; takes precedence over `4MICA_RPC_URL`)
-- `4MICA_RPC_URL` (optional; defaults to `https://ethereum.sepolia.api.4mica.io/`)
-- `4MICA_ETHEREUM_HTTP_RPC_URL` (optional)
-- `4MICA_CONTRACT_ADDRESS` (optional)
-- `4MICA_FACILITATOR_URL` (optional)
-- `4MICA_BEARER_TOKEN` (optional; selects bearer credentials in place of SIWE)
-- `4MICA_AUTH_URL` (optional)
-- `4MICA_AUTH_REFRESH_MARGIN_SECS` (optional)
+- `FOURMICA_WALLET_PRIVATE_KEY` (required)
+- `FOURMICA_NETWORK` (optional; shorthand or CAIP-2 id; takes precedence over `FOURMICA_RPC_URL`)
+- `FOURMICA_RPC_URL` (optional; defaults to `https://base.api.4mica.io/`)
+- `FOURMICA_ETHEREUM_HTTP_RPC_URL` (optional)
+- `FOURMICA_CONTRACT_ADDRESS` (optional)
+- `FOURMICA_FACILITATOR_URL` (optional)
+- `FOURMICA_BEARER_TOKEN` (optional; selects bearer credentials in place of SIWE)
+- `FOURMICA_AUTH_URL` (optional)
+- `FOURMICA_AUTH_REFRESH_MARGIN_SECS` (optional)
 
-Because these variable names start with a digit, use a `.env` file (or set process env programmatically) instead of `export` in a shell.
+Each is also read under its older `4MICA_` name (`4MICA_WALLET_PRIVATE_KEY`, …), as the
+TypeScript and Python SDKs do. `FOURMICA_` wins when only it is set; setting both names to
+different values is a `ConfigError` rather than one of them silently winning. An empty value
+counts as unset.
+
+A shell cannot `export` a `4MICA_` name, since it starts with a digit; the `FOURMICA_` names
+can be exported or put in a `.env` file.
 
 Example `.env`:
 
 ```ini
-4MICA_WALLET_PRIVATE_KEY=0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80
-4MICA_NETWORK=base
-4MICA_ETHEREUM_HTTP_RPC_URL=http://localhost:8545
-4MICA_CONTRACT_ADDRESS=0x9fe46736679d2d9a65f0992f2272de9f3c7fa6e0
+FOURMICA_WALLET_PRIVATE_KEY=0x...
+FOURMICA_NETWORK=base-sepolia    # base for mainnet, where funds are real
+# Optional, normally from core: an Ethereum RPC and the Core4Mica address.
+# FOURMICA_ETHEREUM_HTTP_RPC_URL=http://localhost:8545
+# FOURMICA_CONTRACT_ADDRESS=0x...
 ```
 
 Then in your code:
@@ -423,12 +430,14 @@ All deposit terminals return `Result<DepositReceipt, DepositError>`; `receipt.ro
 
 #### `client.withdraw`
 
-Entries: `request(asset, amount)`, `cancel(asset)`, `finalize(asset)`.
+Entries: `request(asset, amount)`, `request_to(asset, amount, recipient)`, `cancel(asset)`,
+`finalize(asset)`.
 
 - `request(…).send()` / `cancel(…).send()` / `finalize(…).send()`: Gasless where possible, falling back to the user's own transaction
 - `….gasless().send()`: The gasless route only, failing rather than falling back. Works for ETH too — the contract verifies the signature itself
 - `….self_funded().send()`: The user's own transaction only
-- `request(…).gasless().sign()` / `cancel(…).gasless().sign()`: Sign an authorization for someone else to submit. Finalize has no `sign()` — `finalizeWithdrawalFor` is permissionless because it pays the user
+- `request(…).gasless().sign()` / `cancel(…).gasless().sign()`: Sign an authorization for someone else to submit. Finalize has no `sign()` — `finalizeWithdrawalFor` is permissionless because the payout destination was fixed by the request
+- `request_to(asset, amount, recipient)`: A request whose payout goes to `recipient` instead of the signer, with the same routes and terminals as `request`. Its `sign()` returns a `WithdrawalRequestToAuthorization`, and the receipt carries `recipient`. A zero recipient is refused; use `request` to be paid at your own address
 - `request(…).gasless().authorization(auth)` / `cancel(…).gasless().authorization(auth)`: Attach an authorization signed elsewhere; the authorized builder offers `send()` and a non-consuming `verify()` preflight
 - `finalize(…).verify()`: Preflight a finalization without spending gas — the one step that can be refused purely by the clock
 - `is_gasless_available() -> bool`: Whether a facilitator is configured at all
@@ -442,7 +451,8 @@ All withdraw terminals return `Result<WithdrawReceipt, WithdrawError>`; `receipt
 - `sign_request(payload: PaymentRequestPayload) -> Result<PaymentRequest, PaymentError>`: Sign a payment as the payer
 - `issue_guarantee(request: PaymentRequest) -> Result<GuaranteeReceipt, PaymentError>`: Redeem a payer's signed payment for a guarantee, as the recipient
 - `verify_guarantee(receipt: &GuaranteeReceipt) -> Result<Guarantee, PaymentError>`: Check a receipt came from the operator and read the guarantee it attests
-- `list_received() -> Result<Vec<RecipientPaymentInfo>, PaymentError>`: Payments guaranteed to the signer as a recipient
+- `list_issued(cycle_id: B256, limit: Option<u64>, after: Option<String>) -> Result<PayerGuaranteesResponse, PaymentError>`: One page of the guarantees the signer issued as a payer in a cycle, with each one's status; pass `next_cursor` back as `after` for the next page
+- `list_received(cycle_id: B256, limit: Option<u64>, after: Option<String>) -> Result<RecipientGuaranteesResponse, PaymentError>`: The same, for guarantees issued to the signer as a recipient
 - `active_cycle(asset: Asset) -> Result<ActiveCycleResponse, PaymentError>`: The cycle payments must be signed for right now
 - `checkpoint_active_cycle(asset: Asset) -> Result<Option<CheckpointAcceptedResponse>, PaymentError>`: Sign and submit the checkpoint covering everything outstanding in the asset's active cycle
 - `checkpoint_cycle(asset: Asset, cycle_id: B256) -> Result<Option<CheckpointAcceptedResponse>, PaymentError>`: Sign and submit the checkpoint covering everything outstanding in `cycle_id`
@@ -453,6 +463,8 @@ All withdraw terminals return `Result<WithdrawReceipt, WithdrawError>`; `receipt
 #### `client.settlement`
 
 Entries: `pay(cycle_id)`, `claim(cycle_id)`.
+
+- `positions() -> Result<Vec<ClearingPositionInfo>, SettlementError>`: What the signer still owes and is still owed, one entry per asset and cycle, soonest payment deadline first. Pass a position's `cycle_id_text` to `pay` or `claim`; its `cycle_id` is the on-chain id `list_issued` and `list_received` take
 
 - `pay(…).send()`: Pay the caller's committed net debit, gaslessly via the facilitator where possible, falling back to the caller's own transaction
 - `pay(…).gasless().send()`: Any gasless scheme, no fallback
@@ -603,6 +615,31 @@ if !receipt.route.is_gasless() {
     println!("no facilitator sponsored this one");
 }
 ```
+
+A user has one pending request per asset. On current Treasury deployments a second request
+fails with `WithdrawError::AlreadyRequested` until the first is finalized or cancelled; older
+deployments overwrite the pending request and restart its grace period.
+
+#### Request Withdrawal To Another Address
+
+```rust
+// Pay the 500 USDC to a different wallet when the request is finalized.
+let recipient: Address = "0x00000000000000000000000000000000000000b2".parse()?;
+let receipt = client
+    .withdraw
+    .request_to(Asset::Erc20(token_address), amount_usdc, recipient)
+    .send()
+    .await?;
+assert_eq!(receipt.recipient, Some(recipient));
+
+// Where the pending request will pay, read back from the Treasury.
+let pays = client.account.withdrawal_recipient(Asset::Erc20(token_address)).await?;
+```
+
+The recipient is fixed once the request lands: finalization pays it, whoever submits it. To
+change it, cancel and request again. On the gasless route the recipient is part of what you
+sign, so the facilitator cannot alter it. `request_to` needs a Treasury that has
+`requestWithdrawalTo`; an older deployment rejects it, and `withdrawal_recipient` reverts there.
 
 #### Cancel Withdrawal
 

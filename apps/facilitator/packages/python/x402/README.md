@@ -36,6 +36,7 @@ routes = {
 
 middleware = fastapi_payment_middleware_from_config(routes)
 
+
 @app.middleware("http")
 async def x402_mw(request, call_next):
     return await middleware(request, call_next)
@@ -56,19 +57,20 @@ middleware = fastapi_payment_middleware_from_config(
 
 ## Networks
 
-| Network      | CAIP-2         | Hosted facilitator                 |
-| ------------ | -------------- | ---------------------------------- |
-| Base mainnet | `eip155:8453`  | `https://payment.4mica.io`         |
-| Base Sepolia | `eip155:84532` | `https://testnet.payment.4mica.io` |
+| Network          | CAIP-2            | Hosted facilitator                 |
+| ---------------- | ----------------- | ---------------------------------- |
+| Base mainnet     | `eip155:8453`     | `https://payment.4mica.io`         |
+| Base Sepolia     | `eip155:84532`    | `https://testnet.payment.4mica.io` |
+| Ethereum Sepolia | `eip155:11155111` | `https://testnet.payment.4mica.io` |
 
-The middleware registers the 4mica scheme for both and routes each network to its
+The middleware registers the 4mica scheme for each of them and routes each network to its
 own hosted facilitator (`FACILITATOR_URLS`). An app whose routes are all on one
-network doesn't depend on the other network's facilitator: an unreachable hosted
+network doesn't depend on the other networks' facilitators: an unreachable hosted
 facilitator logs a warning, and x402 only fails startup when a route's own network
 has no facilitator. Passing your own `FourMicaFacilitatorClient` replaces both; give
 it `networks` to limit which networks it serves.
 
-`create_default_client_scheme` connects to both cores up front. A default network
+`create_default_client_scheme` connects to each supported network's core up front. A default network
 whose core can't be reached is skipped with a warning and connects on first use; a
 network you pass in `core_urls` must connect.
 
@@ -86,6 +88,14 @@ session = x402_requests(client)
 resp = session.get("https://api.example.com/premium")
 print(resp.status_code, resp.text)
 ```
+
+x402's client spend controls are on by default: it pays only in assets the scheme
+recognizes, at most `$1` a payment. `FourMicaEvmScheme` recognizes the tokens 4mica
+core lists for the network (`GET /core/tokens`), so a seller's advertised USDC passes
+and the `$1` cap applies to it. Raise the cap with
+`client.set_spend_controls({"max_amount_per_payment": "$5"})`. The token list comes
+from the core in `core_urls`, or the hosted one, not from the `extra.rpcUrl` a seller
+advertises, so name a self-hosted core in `core_urls` to pay in its tokens.
 
 To pay on a self-hosted core, name it per network:
 `FourMicaEvmScheme("0xYourPrivateKey", core_urls={"eip155:84532": "http://localhost:3000"})`.

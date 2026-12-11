@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from ..models import AssetBalanceInfo
 from .ctx import ClientCtx
-from .model import Asset, AssetPosition, StablecoinPosition
+from .model import Asset, AssetPosition, StablecoinPosition, WithdrawalRequest
 
 
 class AccountClient:
@@ -13,6 +13,18 @@ class AccountClient:
         gateway = await self._ctx.gateway()
         raw = await gateway.get_user_assets(self._ctx.signer_address)
         return [AssetPosition.from_gateway(item) for item in raw]
+
+    async def withdrawal_request(
+        self, asset: Asset | str | None = None
+    ) -> WithdrawalRequest | None:
+        gateway = await self._ctx.gateway()
+        address = Asset.coerce(asset).address
+        user = self._ctx.signer_address
+        raw = await gateway.withdrawal_request(user, address)
+        if not int(raw["timestamp"]):
+            return None
+        recipient = await gateway.withdrawal_recipient(user, address)
+        return WithdrawalRequest.from_gateway(address, raw, recipient)
 
     async def principal_balance(self, asset: Asset | str | None = None) -> int:
         """Collateral deposited in *asset*, before any yield."""

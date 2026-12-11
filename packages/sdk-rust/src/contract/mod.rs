@@ -10,7 +10,9 @@ sol! {
         error TransferFailed();
         error GracePeriodNotElapsed();
         error NoWithdrawalRequested();
-        error DirectTransferNotAllowed();
+        /// The user already has a pending request for this asset; cancel or finalize it first.
+        /// Deployments that predate this error overwrite the pending request instead.
+        error WithdrawalAlreadyRequested();
         error InvalidSignature();
         error InvalidRecipient();
         error UnsupportedAsset(address asset);
@@ -22,11 +24,9 @@ sol! {
         error InsufficientLiquidity(address asset, uint256 requested, uint256 available);
         /// The pool has shares outstanding but nothing backing them.
         error PoolInsolvent(address asset);
-        error UserShareUnderflow(address asset, address user, uint256 deduction, uint256 balance);
         error DepositsDisabled();
         error StablecoinDepositsDisabled(address asset);
         error EnforcedPause();
-        error ZeroAddress();
         error ReconciliationLoss(address asset, uint256 tracked, uint256 observed);
         /// The deposited asset delivered less than `expected` (fee-on-transfer tokens), or a
         /// native-value deposit did not match `msg.value`.
@@ -36,13 +36,60 @@ sol! {
         error AuthorizationExpired(uint256 validBefore);
         error AuthorizationNotYetValid(uint256 validAfter);
         error AuthorizationAlreadyUsed(address user, bytes32 nonce);
+        error AccessManagedInvalidAuthority(address authority);
+        error AccessManagedRequiredDelay(address caller, uint32 delay);
+        error AccessManagedUnauthorized(address caller);
+        error ControllerMustCallDirectly();
+        error ControllerStillAuthorized(address controller);
+        error EscrowUnderflow(address controller, address asset, uint256 requested, uint256 available);
+        error EthReconciliationLoss(uint256 tracked, uint256 observed);
+        error ExpectedPause();
+        error GracePeriodBelowMinimum(uint256 provided, uint256 minimum);
+        error GracePeriodAboveMaximum(uint256 provided, uint256 maximum);
+        error InvalidLogic(address logic);
+        error InvalidMaxLoss(uint256 maxLossBps);
+        error StrategyNotHalted(address asset);
+        error InvalidShortString();
+        error InvalidStrategy(address asset, address strategy);
+        error MinGracePeriodExceedsGrace(uint256 minimum, uint256 gracePeriod);
+        error NoSurplus(address asset);
+        error PoolEmpty(address asset);
+        error ReentrancyGuardReentrantCall();
+        error SafeERC20FailedOperation(address token);
+        error StablecoinAssetInUse(address asset);
+        error StrategyMigrationLoss(address asset, uint256 assetsBefore, uint256 assetsAfter);
+        error StringTooLong(string str);
+        error AddressEmptyCode(address target);
+        error ERC1967InvalidImplementation(address implementation);
+        error ERC1967NonPayable();
+        error FailedCall();
+        error InvalidInitialization();
+        error NotInitializing();
+        error UUPSUnauthorizedCallContext();
+        error UUPSUnsupportedProxiableUUID(bytes32 slot);
 
         function withdrawalGracePeriod() external view returns (uint256);
+        function withdrawalRequests(address user, address asset) external view returns (
+            uint256 timestamp,
+            uint256 amount,
+            uint256 gracePeriod
+        );
+        /// When `user`'s pending request for `asset` can be finalized, counting time spent paused.
+        /// Zero when nothing is pending.
+        function withdrawalUnlockTime(address user, address asset) external view returns (uint256);
+        /// Where `user`'s pending request for `asset` pays out: the recipient it named, or `user`.
+        /// Zero when nothing is pending.
+        function withdrawalRecipient(address user, address asset) external view returns (address);
+        /// True while a pending stablecoin request also takes the yield accrued by finalization.
+        function withdrawalIncludesYield(address user, address asset) external view returns (bool);
         function yieldFeeBps() external view returns (uint256);
 
         event CollateralDeposited(address indexed user, address indexed asset, uint256 amount);
         event CollateralWithdrawn(address indexed user, address indexed asset, uint256 amount);
         event WithdrawalRequested(address indexed user, address indexed asset, uint256 when, uint256 amount);
+        /// Follows `WithdrawalRequested` when the request names a recipient other than the user.
+        event WithdrawalRecipientSet(address indexed user, address indexed asset, address indexed recipient);
+        event WithdrawalYieldIncluded(address indexed user, address indexed asset);
         event WithdrawalCanceled(address indexed user, address indexed asset);
         event AuthorizationUsed(address indexed user, bytes32 indexed nonce);
         event WithdrawalGracePeriodUpdated(uint256 newGracePeriod);
@@ -53,6 +100,7 @@ sol! {
         struct WithdrawalRequest {
             uint256 timestamp;
             uint256 amount;
+            uint256 gracePeriod;
         }
 
         struct UserAssetInfo {
@@ -107,6 +155,21 @@ sol! {
             bytes signature;
         }
 
+        /// A user's EIP-712 authorization to open a withdrawal request that pays `recipient`
+        /// rather than the user. A zero `recipient` pays the user. Signed under its own type hash,
+        /// so it can never be redeemed as a [`WithdrawalRequestAuthorization`] or the reverse.
+        #[derive(Debug, serde::Serialize, serde::Deserialize)]
+        struct WithdrawalRequestToAuthorization {
+            address user;
+            address asset;
+            uint256 amount;
+            address recipient;
+            uint256 validAfter;
+            uint256 validBefore;
+            bytes32 nonce;
+            bytes signature;
+        }
+
         /// A user's EIP-712 authorization to cancel their pending withdrawal request for `asset`.
         /// Shares its nonce namespace with [`WithdrawalRequestAuthorization`].
         #[derive(Debug, serde::Serialize, serde::Deserialize)]
@@ -119,9 +182,11 @@ sol! {
             bytes signature;
         }
 
+        /// The Treasury runs behind a UUPS proxy; `logic_` is the library contract it delegates to.
+        constructor(address logic_);
         /// @param manager Address of AccessManager
         /// @param minGracePeriod_ Floor the withdrawal grace period can never be lowered past
-        constructor(address manager, address[] memory stablecoins_, uint256 minGracePeriod_);
+        function initialize(address manager, address[] calldata stablecoins_, uint256 minGracePeriod_) external;
 
         function deposit() external payable;
         function depositStablecoin(address asset, uint256 amount) external;
@@ -133,6 +198,9 @@ sol! {
         function depositStablecoinWithPermit2(address asset, uint256 amount, Permit2Authorization calldata p) external;
         function requestWithdrawal(uint256 amount) external;
         function requestWithdrawal(address asset, uint256 amount) external;
+        /// Opens a request whose payout goes to `recipient`, fixed until the request is finalized
+        /// or cancelled. A zero `recipient` pays the caller. `asset` is `address(0)` for ETH.
+        function requestWithdrawalTo(address asset, uint256 amount, address recipient) external;
         function cancelWithdrawal() external;
         function cancelWithdrawal(address asset) external;
         function finalizeWithdrawal() external;
@@ -141,10 +209,13 @@ sol! {
         /// Gasless withdrawal request: a third party submits the user's EIP-712 signature and the
         /// request is recorded against `auth.user`.
         function requestWithdrawalWithAuthorization(WithdrawalRequestAuthorization calldata auth) external;
+        /// Gasless withdrawal request that pays `auth.recipient`.
+        function requestWithdrawalToWithAuthorization(WithdrawalRequestToAuthorization calldata auth) external;
         /// Gasless cancellation of `auth.user`'s pending request.
         function cancelWithdrawalWithAuthorization(WithdrawalCancelAuthorization calldata auth) external;
-        /// Permissionless finalization. Pays `user`, so no signature is needed — and requiring one
-        /// would mean the user must be around a grace period after requesting.
+        /// Permissionless finalization. Pays `user`, or the recipient the request named, so no
+        /// signature is needed — and requiring one would mean the user must be around a grace
+        /// period after requesting.
         function finalizeWithdrawalFor(address user, address asset) external;
 
         /// Core4Mica's own EIP-712 domain separator, for building withdrawal-authorization digests.
@@ -152,10 +223,11 @@ sol! {
         /// True once `nonce` has been spent by one of `user`'s authorizations.
         function authorizationState(address user, bytes32 nonce) external view returns (bool);
         function REQUEST_WITHDRAWAL_TYPEHASH() external view returns (bytes32);
+        function REQUEST_WITHDRAWAL_TO_TYPEHASH() external view returns (bytes32);
         function CANCEL_WITHDRAWAL_TYPEHASH() external view returns (bytes32);
 
         function setWithdrawalGracePeriod(uint256 _gracePeriod) external;
-        function addStablecoinAsset(address asset, address strategy_) external;
+        function addStablecoinAsset(address asset) external;
         function setYieldFeeBps(uint256 feeBps) external;
         function claimProtocolYield(address asset, address to, uint256 amount) external;
         function getUserAllAssets(address userAddr)
@@ -165,7 +237,6 @@ sol! {
 
         function getERC20Tokens() external view returns (address[] memory);
 
-        function collateral(address userAddr) external view returns (uint256);
         function collateral(address userAddr, address asset) external view returns (uint256);
         function principalBalance(address user, address asset) external view returns (uint256);
         function guaranteeCapacity(address user, address asset) external view returns (uint256);
@@ -182,17 +253,6 @@ sol! {
         function userShares(address user, address asset) external view returns (uint256);
         function totalUserShares(address asset) external view returns (uint256);
         function protocolShares(address asset) external view returns (uint256);
-
-        function getUser(address userAddr) external view returns (
-            uint256 assetCollateral,
-            uint256 withdrawalRequestTimestamp,
-            uint256 withdrawalRequestAmount
-        );
-        function getUser(address userAddr, address asset) external view returns (
-            uint256 assetCollateral,
-            uint256 withdrawalRequestTimestamp,
-            uint256 withdrawalRequestAmount
-        );
     }
 }
 
@@ -259,6 +319,52 @@ sol! {
 sol! {
     #[sol(rpc)]
     contract ClearingHouse {
+        error AccessManagedInvalidAuthority(address authority);
+        error AccessManagedRequiredDelay(address caller, uint32 delay);
+        error AccessManagedUnauthorized(address caller);
+        error AddressEmptyCode(address target);
+        error AlreadyClaimed(bytes32 cycleId, address creditor);
+        error AlreadyPaid(bytes32 cycleId, address debtor);
+        error AmountZero();
+        error AuthorizationCycleMismatch(bytes32 nonce, bytes32 cycleId);
+        error ClaimConversionShortfall(uint256 requested, uint256 got);
+        error ClaimedCreditExceedsCommitted(uint256 attempted, uint256 total);
+        error CycleAlreadyCommitted(bytes32 cycleId);
+        error CycleClaimsUnresolved(uint256 claimed, uint256 required);
+        error CycleDebtUnresolved(uint256 resolved, uint256 required);
+        error CycleFullyFunded(uint256 funded, uint256 required);
+        error CycleNotFound(bytes32 cycleId);
+        error CycleNotZeroSum(uint256 totalNetDebit, uint256 totalNetCredit);
+        error CycleUnderfunded(uint256 available, uint256 required);
+        error ERC1967InvalidImplementation(address implementation);
+        error ERC1967NonPayable();
+        error ExactPaymentRequired(uint256 expected, uint256 actual);
+        error FailedCall();
+        error FinalityBeyondWithdrawalGrace(uint64 paymentFinalityDeadline, uint256 withdrawalGracePeriod);
+        error InsufficientGasForCall();
+        error InvalidCycleStatus(bytes32 cycleId, uint8 status);
+        error InvalidDeadline();
+        error InvalidInitialization();
+        error InvalidProof();
+        error InvalidShortString();
+        error NativeAssetUnsupported();
+        error NoExcessEscrow(address asset);
+        error NotInitializing();
+        error OnlySelf();
+        error PaymentFinalityPending(uint64 deadline);
+        error PaymentWindowElapsed(uint64 deadline);
+        error ReentrancyGuardReentrantCall();
+        /// `abandonUnresolvedDebits` was called before the resolution timeout opened.
+        error ResolutionPending(uint64 opensAt);
+        error ResolvedDebitExceedsCommitted(uint256 attempted, uint256 total);
+        error SafeCastOverflowedUintDowncast(uint8 bits, uint256 value);
+        error SafeERC20FailedOperation(address token);
+        error StringTooLong(string str);
+        error UUPSUnauthorizedCallContext();
+        error UUPSUnsupportedProxiableUUID(bytes32 slot);
+        error UnsupportedAsset(address asset);
+        error ZeroAddress();
+
         /// Same shape as [`Core4Mica::ReceiveAuthorization`]; redeclared because `sol!` blocks
         /// cannot share types.
         #[derive(Debug, serde::Serialize, serde::Deserialize)]

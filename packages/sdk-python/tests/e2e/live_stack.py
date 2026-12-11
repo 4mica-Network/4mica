@@ -15,6 +15,7 @@ if str(ROOT) not in sys.path:
 from fourmica_sdk import (  # noqa: E402
     Client,
     ConfigBuilder,
+    FacilitatorRejectedError,
     PaymentRequest,
     RpcError,
 )
@@ -25,6 +26,11 @@ requires_live_stack = pytest.mark.skipif(
 )
 
 ZERO_ADDRESS = "0x0000000000000000000000000000000000000000"
+
+requires_withdrawal_recipient = pytest.mark.skipif(
+    os.environ.get("E2E_SKIP_WITHDRAW_TO") == "1",
+    reason="E2E_SKIP_WITHDRAW_TO=1: the Treasury predates requestWithdrawalTo",
+)
 
 _MINT_ABI = [
     {
@@ -82,6 +88,53 @@ async def mine_blocks(blocks: int = 1) -> None:
             )
     except httpx.HTTPError:
         return
+
+
+def fresh_address() -> str:
+    """An address nobody holds the key to: whatever it receives, a test sent."""
+    return "0x" + os.urandom(20).hex()
+
+
+async def clear_pending_withdrawal(client: Client, asset: str | None) -> None:
+    """A request left by an earlier run would be overwritten by the next one,
+    or, on a Treasury that allows one request per asset, refuse it. Paid for
+    by the wallet, so that it costs none of the facilitator's rate limit."""
+    if await client.account.withdrawal_request(asset) is not None:
+        await client.withdraw.cancel(asset).self_funded().send()
+
+
+async def sponsored(send):
+    """Runs a call the facilitator pays for, waiting out its per-address rate
+    limit once: a run straight after another finds the window still full."""
+    try:
+        return await send()
+    except FacilitatorRejectedError as refused:
+        if refused.code != "rate_limited":
+            raise
+    await asyncio.sleep(int(os.environ.get("E2E_RATE_LIMIT_WINDOW_SECS", "60")) + 1)
+    return await send()
+
+
+async def native_balance(client: Client, address: str) -> int:
+    gateway = await client._ctx.gateway()
+    return await gateway.w3.eth.get_balance(gateway.w3.to_checksum_address(address))
+
+
+async def wait_until_unlocked(client: Client, asset: str | None) -> None:
+    """Waits out the grace period on the chain's own clock, mining so that a
+    chain which only mines on demand keeps one."""
+    request = await client.account.withdrawal_request(asset)
+    assert request is not None, "nothing is pending to wait for"
+    gateway = await client._ctx.gateway()
+
+    async def unlocked():
+        await mine_blocks(1)
+        block = await gateway.w3.eth.get_block("latest")
+        return True if block["timestamp"] > request.ready_at else None
+
+    assert await poll(unlocked, timeout=request.grace_period + 60, interval=5), (
+        "the grace period never elapsed on-chain"
+    )
 
 
 async def credited_balance(client: Client, asset: str | None, minimum: int = 1):

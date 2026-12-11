@@ -7,17 +7,19 @@ After you complete this guide, you will have deposited collateral into 4Mica and
 
 ## Before you begin
 
-4Mica's approach is to deposit collateral once, sign payment guarantees as requests happen, and settle net positions through clearing cycles instead of sending an on-chain transaction for every paid request. To start, you need:
+4Mica's approach is to deposit collateral once, sign payment guarantees as requests happen, and settle net positions once per settlement cycle instead of sending an on-chain transaction for every paid request. To start, you need:
 
 - A wallet private key or supported signer for your agent or service.
 - Collateral in a token core accepts on the network: on Base Sepolia, Aave's test USDC or USDT.
-- [Node.js](https://nodejs.org/) and TypeScript 5.2 or later if you want to follow the example below.
+- [Node.js](https://nodejs.org/) 18 or later and TypeScript 5.2 or later if you want to follow the example below.
 
-On Base Sepolia the deposit is gasless through the hosted facilitator, so the wallet needs no ETH for it.
+This guide runs on Base Sepolia (`eip155:84532`), a testnet. The deposit there is gasless through the hosted facilitator, so the wallet needs no ETH for it. The same code runs on Base mainnet (`eip155:8453`) with real funds when you change the network; see [supported networks](/getting-started/supported-networks).
 
-Use Base Sepolia (`eip155:84532`) for development. Base (`eip155:8453`) still runs the previous protocol version; see [supported networks](/getting-started/supported-networks).
+<Warning>
+The SDK uses Base mainnet when you name no network. Keep `network: "base-sepolia"` in the examples below until you mean to move real funds.
+</Warning>
 
-If you do not have a wallet yet, start with a test wallet. Create a new wallet in [MetaMask](https://metamask.io/), [Coinbase Wallet](https://www.coinbase.com/wallet/downloads), [Rabby](https://rabby.io/), or another EVM wallet, then export the private key for that wallet only. Use this key for development and keep your main wallet separate.
+If you do not have a wallet yet, start with a test wallet. Create a new wallet in [MetaMask](https://metamask.io/), [Coinbase Wallet](https://www.coinbase.com/wallet/downloads), [Rabby](https://rabby.io/), or another EVM wallet, then export the private key for that wallet only. Use this key for development and keep your main wallet separate. `4mica wallets create` from the [CLI](/sdks/cli) also makes one.
 
 Get test collateral from Aave's faucet contract on Base Sepolia. The USDC core accepts there is Aave's
 test token, `0xba50Cd2A20f6DA35D788639E581bca8d0B5d4D5f`, not Circle's, and anyone can mint it:
@@ -28,14 +30,15 @@ cast send 0xD9145b5F45Ad4519c7ACcD6E0A4A82e83bB8A6Dc "mint(address,address,uint2
   --rpc-url https://sepolia.base.org --private-key <your key>
 ```
 
-That is 10 USDC (six decimals). The same mint is available on the Aave app's testnet faucet page.
-`GET /core/tokens` on the network's core API lists every accepted token.
+That is 10 USDC (six decimals). The sender pays gas for the mint, and the recipient can be a different address, so a funded wallet can mint to a new one. [Get test tokens](/getting-started/test-tokens) explains the faucet and has the Ethereum Sepolia addresses.
 
 Put the key in an environment variable:
 
 ```bash
 export PRIVATE_KEY=0xYourPrivateKey
 ```
+
+The examples below pass `PRIVATE_KEY` to the SDK explicitly. When you pass no key, the SDK reads `FOURMICA_WALLET_PRIVATE_KEY` instead; see [Configuration](/sdks/typescript/configuration).
 
 <Warning>Keep private keys in environment variables instead of committing them to your code.</Warning>
 
@@ -44,7 +47,7 @@ export PRIVATE_KEY=0xYourPrivateKey
 ## Install the SDK
 
 ```bash
-pnpm install @4mica/sdk@alpha
+pnpm install @4mica/sdk
 ```
 
 ## Deposit and make your first paid request
@@ -75,7 +78,50 @@ console.log(client.paymentFor(response)); // { protocol: "x402", amount: "0.1", 
 `await using` needs TypeScript 5.2 or later. Plain JavaScript needs a runtime with native `await using` (Node 24 or later); otherwise call `await client.close()` in a `finally` block.
 </Note>
 
-If the request succeeds, your client received the protected response and the seller received a settled payment guarantee. For the full setup, see the [Buyer Quick Start](/buyer/quick-start).
+### In Python
+
+`sdk-4mica` has the same session. See the [Python SDK](/sdks/python/overview).
+
+```bash
+pip install sdk-4mica
+```
+
+```python
+import asyncio
+import os
+
+from fourmica_sdk import FourMica
+
+
+async def main() -> None:
+    async with await FourMica.connect(
+        private_key=os.environ["PRIVATE_KEY"],
+        network="base-sepolia",
+    ) as client:
+        await client.deposit("5 USDC")
+        response = await client.fetch("https://api.example.com/data")
+        print(response.status_code, client.payment_for(response))
+
+
+asyncio.run(main())
+```
+
+If the request succeeds, your client received the protected response and the seller holds a guarantee receipt for the payment. Money moves later, when the settlement cycle is netted and paid. For the full setup, see the [Buyer Quick Start](/buyer/quick-start).
+
+## Do the same from a terminal
+
+The [CLI](/sdks/cli) covers the same steps without any code. It needs Node.js 22 or later, and it uses Base Sepolia unless you name another network.
+
+```bash
+npm install --global @4mica/cli
+
+4mica wallets create                        # a new wallet; prints its address
+4mica deposit 5 --asset USDC                # collateral; the hosted facilitator pays the gas
+4mica fetch https://api.example.com/data    # pays if the URL asks for payment
+4mica balance
+```
+
+Mint test USDC to the new wallet's address between the first two commands, as described above.
 
 ## Already using `@x402/fetch`?
 
@@ -123,7 +169,7 @@ app.use(paymentMiddlewareFromConfig({
 }));
 ```
 
-The middleware returns HTTP 402 responses, verifies payment payloads, settles guarantees, and serves the protected route after payment succeeds. For the full setup, see the [Seller Quick Start](/seller/quick-start).
+The middleware returns HTTP 402 to unpaid requests, verifies the payment on the retry, runs your route, and releases the response once the facilitator's `/settle` has recorded the payment. For the full setup, see the [Seller Quick Start](/seller/quick-start).
 
 ## Confirm it worked
 
@@ -131,18 +177,18 @@ A successful first run should end with:
 
 - The buyer receiving a normal HTTP response from the protected route.
 - `client.paymentFor(response)` reporting what was paid.
-- The seller receiving a settled guarantee for the request amount.
-- A payable guarantee that can enter a clearing cycle.
+- The seller's settle result carrying a guarantee receipt signed by core.
+- A payable guarantee in the current settlement cycle.
 
 ## See it in action
 
-Use a demo app or the REPL to see the full payment loop before wiring 4Mica into your own product. Start with testnet collateral, a small protected route, and a buyer client that can handle HTTP 402 retries.
+Run a complete buyer and seller before wiring 4Mica into your own product. Start with testnet collateral and a small price.
 
 <Columns cols={2}>
-  <Card title="Demo apps" icon="play" href="/recipes/demo-apps">
-    Explore example product flows that show buyers, sellers, guarantees, clearing, and settlement together.
+  <Card title="Scaffold a project" icon="terminal" href="/sdks/cli">
+    `npx @4mica/cli init` creates a working seller or buyer that runs in demo mode with no credentials.
   </Card>
-  <Card title="REPL" icon="terminal" href="/recipes/repl">
-    Run the full 4Mica payment flow in an interactive environment.
+  <Card title="Example apps" icon="play" href="https://github.com/4Mica-Network/4mica/tree/main/examples">
+    Sellers and buyers, with and without a UI, that pay each other over x402.
   </Card>
 </Columns>

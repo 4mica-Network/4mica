@@ -1,140 +1,133 @@
 ---
 title: "Payment Flow"
-description: "Reference the end-to-end 4Mica payment flow."
+description: "The end-to-end 4Mica payment flow, from deposit to cycle settlement."
 ---
 
-The 4Mica payment flow keeps HTTP simple while moving settlement complexity into signed guarantees, facilitator calls, clearing cycles, and protocol enforcement.
+A 4Mica payment has two halves. At request time the payer signs a payment, and 4Mica core issues a guarantee for it and returns a signed receipt. No transaction is broadcast. Money moves later, once per settlement cycle, when core nets every participant's guarantees and the net amounts are paid on-chain.
 
 ## Sequence
 
-1. A payer deposits ETH or a supported <Tooltip headline="ERC-20" tip="Ethereum's standard interface for fungible tokens. It defines common functions for balances, transfers, approvals, and allowances so wallets and applications can interact with tokens consistently.">ERC-20</Tooltip> into the Core4Mica vault.
-2. A seller protects an HTTP route with x402 payment requirements.
-3. The buyer receives HTTP 402, signs a guarantee with a unique request ID, and retries the request.
-4. The seller verifies and settles the payment through the facilitator, then serves the protected response.
-5. Payable guarantees enter a clearing cycle. Net debtors pay their positions, while defaults are covered from locked collateral according to protocol rules.
+1. A payer deposits ETH or a supported <Tooltip headline="ERC-20" tip="Ethereum's standard interface for fungible tokens. It defines common functions for balances, transfers, approvals, and allowances so wallets and applications can interact with tokens consistently.">ERC-20</Tooltip> token into the `Treasury` contract as collateral.
+2. A seller protects an HTTP route with x402 payment requirements that use the `4mica-credit` scheme.
+3. The buyer receives HTTP `402`, signs a payment request with a random request ID for the active cycle, and retries the request with the payment header.
+4. The seller's middleware calls the facilitator's [`/verify`](/api-reference/facilitator/verify), runs the route handler with its response held back, then calls [`/settle`](/api-reference/facilitator/settle). `/settle` records the payment: core issues the guarantee and returns a guarantee receipt. The middleware releases the response only if `/settle` succeeds.
+5. After the cycle ends, core nets the payable guarantees into one net position per participant and asset, and commits the result on the `ClearingHouse` contract. Net debtors pay, net creditors claim, and a debtor that does not pay in time is settled from its collateral.
 
 ## Protocol flow
 
 ```mermaid
 sequenceDiagram
     autonumber
-    participant Client as Payer SDK
-    participant Resource as Recipient Resource
-    participant Facilitator as 4Mica Facilitator
-    participant Core as 4Mica Core
+    participant Buyer as Buyer (payer)
+    participant Seller as Seller (recipient)
+    participant Facilitator as Facilitator
+    participant Core as 4Mica core
+    participant Treasury as Treasury
     participant Clearing as ClearingHouse
-    participant Contract as Core4Mica Contract
-    participant Validation as ERC-8004 Validation Registry
 
-    Client->>Contract: Deposit collateral
-    Contract-->>Core: Collateral event
-    Core->>Core: Sync collateral state
+    Buyer->>Treasury: Deposit collateral
+    Treasury-->>Core: Deposit event
+    Core->>Core: Record collateral
 
-    Client->>Resource: Request protected content
-    Resource-->>Client: 402 Payment Required
-    Client->>Client: Check policy and create unique req_id
-    Client->>Client: Sign V1 or V2 guarantee
-    Client->>Resource: Retry with payment header
+    Buyer->>Seller: Request protected resource
+    Seller-->>Buyer: 402 with payment requirements
+    Buyer->>Core: GET /core/cycles/active
+    Buyer->>Buyer: Check spend limits, pick req_id, sign payment request
+    Buyer->>Seller: Retry with payment header
 
-    Resource->>Facilitator: POST /verify
-    Facilitator-->>Resource: Valid or invalid decision
+    Seller->>Facilitator: POST /verify
+    Facilitator-->>Seller: isValid
 
     alt Payment is invalid
-        Resource-->>Client: 402 with invalidReason
+        Seller-->>Buyer: 402 with the reason
     else Payment is valid
-        Resource->>Facilitator: POST /settle
+        Seller->>Seller: Run the handler, hold the response
+        Seller->>Facilitator: POST /settle
         Facilitator->>Core: POST /core/guarantees
-        Core->>Core: Verify signature, policy, version, and collateral
-        Core-->>Facilitator: BLS certificate
-        Facilitator-->>Resource: Success and certificate
-        Resource-->>Client: Serve protected response
-    end
-
-    alt V1 guarantee
-        Core->>Core: Mark FINALIZED_PAYABLE
-    else V2 guarantee
-        Core->>Core: Mark PENDING_VALIDATION
-        alt Payer finalizes payment
-            Core->>Core: Mark FINALIZED_PAYABLE
-        else Recipient uses validation path
-            Resource->>Validation: Request validation status
-            Validation-->>Resource: Validator, score, tag, and result
-            Resource->>Contract: remunerate(certificate)
-            Contract->>Validation: Verify signed validation policy
-            alt Validation passes
-                Contract-->>Resource: Transfer locked collateral
-                Contract-->>Core: Default remuneration event
-            else Validation fails
-                Contract-->>Resource: Revert without payment
-            end
-        else Validation fails or times out
-            Core->>Core: Mark DISPUTED or CANCELLED
+        Core->>Core: Check signature, cycle, req_id, and backing
+        alt Core issues the guarantee
+            Core-->>Facilitator: Guarantee receipt
+            Facilitator-->>Seller: success and receipt
+            Seller-->>Buyer: Release the response
+        else Core refuses
+            Core-->>Facilitator: Error with code
+            Facilitator-->>Seller: success false with errorReason
+            Seller-->>Buyer: 402
         end
     end
 
-    Core->>Core: Add FINALIZED_PAYABLE guarantees to cycle
-    Core->>Clearing: Commit cycle and Merkle root
-    Clearing->>Clearing: Compute net debtor and creditor positions
-
-    alt Net debtor pays
-        Client->>Clearing: Pay net debit
-        Clearing-->>Core: Position settled
-        Clearing-->>Resource: Net credit claimable
-    else Net debtor misses finality
-        Clearing->>Contract: Cover default from locked collateral
-        Contract-->>Core: Default covered
-        Contract-->>Resource: Net credit paid
+    alt No validation requirement
+        Core->>Core: Store FINALIZED_PAYABLE
+    else Validated guarantee
+        Core->>Core: Store PENDING_VALIDATION
+        Core->>Core: Poll the validator until the deadline
+        alt Approved before the deadline
+            Core->>Core: Mark FINALIZED_PAYABLE
+        else Rejected
+            Core->>Core: Mark DISPUTED, release backing
+        else Still pending at the deadline
+            Core->>Core: Mark CANCELLED, release backing
+        end
     end
 
-    Client->>Contract: Request withdrawal
-    Contract-->>Core: Withdrawal requested event
-    Core->>Core: Check open guarantees and obligations
-    Client->>Contract: Finalize withdrawal after grace period
-    Contract-->>Core: Withdrawal finalized event
+    Core->>Core: Cycle ends, net FINALIZED_PAYABLE guarantees
+    Core->>Clearing: commitCycle with the Merkle root
+
+    alt Net debtor pays before the payment deadline
+        Buyer->>Clearing: payNetDebit with proof
+    else Net debtor does not pay
+        Core->>Clearing: settleDefaultsFromCollateralBatch
+        Clearing->>Treasury: Take the net debit from collateral
+    end
+
+    Seller->>Clearing: claimNetCreditFor with proof
+    Core->>Clearing: finalizeCycle
+
+    Buyer->>Treasury: Request withdrawal
+    Buyer->>Treasury: Finalize withdrawal after the grace period
 ```
 
-The synchronous HTTP flow ends when the resource returns the protected response.
-Validation, clearing, net settlement, default coverage, and withdrawal handling
-continue asynchronously.
+The synchronous HTTP flow ends when the seller releases the response. Validation, netting, cycle settlement, and withdrawals happen afterwards.
 
 ## Headers
 
-- V1 payment payloads commonly travel as X-PAYMENT.
-- V2 payment payloads commonly travel as PAYMENT-SIGNATURE.
-- Both bind claims such as request ID, amount, recipient, asset, timestamp, and version.
-- The server should verify and settle before serving protected content.
+- An x402 version 1 payment travels in the `X-PAYMENT` request header. The seller answers with `X-PAYMENT-RESPONSE`.
+- An x402 version 2 payment travels in the `PAYMENT-SIGNATURE` request header. The requirements arrive in `PAYMENT-REQUIRED` and the seller answers with `PAYMENT-RESPONSE`.
+- Both carry the same signed payment request: payer, recipient, cycle, request ID, amount, asset, timestamp, and salt.
+- A payment counts only once `/settle` succeeds. Do not release a paid response before it does.
 
 ## Actors
 
 | Actor | Responsibility |
 | --- | --- |
-| Payer SDK | Applies spending policy, creates `req_id`, signs guarantees, and pays net debit positions. |
-| Recipient resource | Publishes payment requirements, verifies and settles payment, and delivers protected work. |
-| Facilitator | Validates x402 payloads and submits accepted guarantees to Core. |
-| 4Mica Core | Verifies guarantees, locks collateral, tracks lifecycle state, and builds clearing cycles. |
-| ClearingHouse | Commits cycles, computes net positions, accepts debtor payments, and handles defaults. |
-| Core4Mica contract | Holds collateral and enforces deposits, withdrawals, and default coverage. |
-| Validation registry | Publishes the outcome evidence required by a V2 validation policy. |
+| Buyer (payer) | Deposits collateral, applies its spend limits, signs payment requests, and pays its net debit each cycle. |
+| Seller (recipient) | Publishes payment requirements, calls `/verify` and `/settle`, delivers the work, and claims its net credit. |
+| Facilitator | Checks x402 payments against their requirements and asks core to issue the guarantee. It can also pay the gas for deposits, withdrawals, and cycle payments and claims. |
+| 4Mica core | Checks each payment, reserves backing, signs guarantee receipts, resolves validations, nets each cycle, and commits it on-chain. |
+| `ClearingHouse` | Holds each cycle's committed Merkle root, accepts net debit payments, pays net credit claims, and settles defaults from collateral. |
+| `Treasury` | Holds collateral and enforces deposits and withdrawals. |
+| `GuaranteeRegistry` | The contract whose EIP-712 domain guarantee receipts are signed under. |
+| Validator | Decides whether the work behind a validated guarantee is accepted. Core allowlists validators per deployment and lists them in [public parameters](/api-reference/operator/public-params). |
 
 ## Guards and guarantees
 
-- `/verify` performs preflight validation without issuing a guarantee.
-- `/settle` submits the signed request to Core and returns a BLS certificate.
-- Every guarantee uses a unique `req_id`; Core rejects a duplicate identity.
-- V1 guarantees become `FINALIZED_PAYABLE` after issuance.
-- V2 guarantees remain `PENDING_VALIDATION` until finalized, disputed,
-  cancelled, or resolved through the validation path.
-- Only `FINALIZED_PAYABLE` guarantees enter clearing-cycle netting.
-- Settlement and finality timing are deployment configuration values.
-- Withdrawals remain subject to open guarantees, clearing obligations, and the
-  configured grace period.
+- `/verify` is a local check of the payment against its requirements and of the payer's signature. It does not contact core and issues nothing.
+- `/settle` sends the signed request to core and returns the guarantee receipt, `{ receipt, signature }`, signed by core's guarantee signer.
+- Every guarantee is backed in full when it is issued, by the payer's deposited collateral and by payable guarantees the payer has already received in the same cycle and asset.
+- Every payment carries a random `req_id`. Core returns the same receipt when the identical request is sent again and refuses a different request that reuses the ID.
+- A refused payment can become redeemable later, once the payer checkpoints or once its timestamp passes. So when the x402 clients fix what a refusal names and sign again, they sign the retry under the refused payment's `req_id`, and the seller can redeem one of the two, never both.
+- A payment names its cycle. Core refuses one signed for any cycle but the active one, and a guarantee never moves to a later cycle.
+- A guarantee with no validation requirement is `FINALIZED_PAYABLE` at issuance.
+- A validated guarantee stays `PENDING_VALIDATION` until its validator approves it, rejects it, or the deadline passes. Core moves these states. Neither party finalizes a guarantee by hand.
+- Only `FINALIZED_PAYABLE` guarantees are netted.
+- The payment deadline and payment finality both run from the cycle's commit. Their lengths are deployment parameters. Read each cycle's deadlines from [positions](/api-reference/operator/positions).
+- A withdrawal is requested, waits the grace period, and is then finalized.
 
 ## Settlement Outcomes
 
-- Settled: the guarantee is included in a clearing cycle and its net position is paid.
-- Default remunerated: locked collateral covers an unpaid net position.
-- Cancelled or disputed: the guarantee stays out of netting and collateral follows the applicable resolution path.
-- Invalid: verification or validation failed and the resource should not be served as paid.
+- `SETTLED`: the guarantee was netted, and the payer paid its net debit for the cycle or had none.
+- `DEFAULT_REMUNERATED`: the payer did not pay in time, and core took its net debit from its collateral. The recipient does nothing to trigger this.
+- `DISPUTED` or `CANCELLED`: a validated guarantee was rejected or timed out. It stays out of netting and its backing is released.
+- Refused: `/verify` or `/settle` failed. No guarantee exists, and the request must not be served as paid.
 
-See [transaction lifecycle](/core-concepts/transaction-lifecycle) for the full
-V1 and V2 state model.
+See [transaction lifecycle](/core-concepts/transaction-lifecycle) for the full state model and [how the cycle settles](/core-concepts/transaction-lifecycle#how-the-cycle-settles) for the on-chain steps.

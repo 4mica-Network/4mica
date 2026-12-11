@@ -24,7 +24,9 @@ export function onInterrupt(json: boolean): void {
   const sent = inFlightSummary();
   const message = sent
     ? `interrupted: ${sent}; it may still go through`
-    : "cancelled; nothing was sent";
+    : runtime.serving
+      ? "stopped"
+      : "cancelled; nothing was sent";
   // Even with --quiet: this is the outcome, not progress.
   process.stderr.write(`\n${message}\n`);
   if (sent) {

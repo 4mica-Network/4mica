@@ -5,7 +5,7 @@ export const TERMS_SEO: PageSeo = {
   path: links.terms,
   title: "Terms of Service | 4Mica",
   description:
-    "Review the 4Mica Terms of Service for using the site, wallet-connected interfaces, and blockchain payment software.",
+    "Review the 4Mica Terms of Service for using the 4Mica website, APIs, SDKs, and related services.",
   keywords: [
     "4Mica terms",
     "terms of service",

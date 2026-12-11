@@ -5,7 +5,7 @@ description: "Protect FastAPI routes with 4Mica x402 payment middleware."
 
 # FastAPI
 
-Use FastAPI when you want async Python route handlers with 4Mica payment protection. The `4mica-x402` FastAPI middleware returns HTTP 402 responses, verifies retried payment headers, settles guarantees, and serves the protected response after payment succeeds.
+Use FastAPI when you want async Python route handlers with 4Mica payment protection. The `4mica-x402` FastAPI middleware returns HTTP 402 to unpaid requests, verifies the payment on the retry, runs your handler, and releases the response once the facilitator's `/settle` has recorded the payment.
 
 ## Prerequisites
 
@@ -43,6 +43,8 @@ To learn more about collateral setup, see [Deposits and Withdrawals](/core-conce
 ## Protect a route
 
 ```python
+import os
+
 from fastapi import FastAPI
 from fourmica_x402.http import fastapi_payment_middleware_from_config
 
@@ -54,7 +56,7 @@ routes = {
             "scheme": "4mica-credit",
             "price": "$0.10",
             "network": "eip155:84532",
-            "payTo": "0xYourAddress",
+            "payTo": os.environ["PAY_TO"],
         },
         "description": "Access to premium FastAPI content",
     },
@@ -78,24 +80,34 @@ async def premium_content():
 Use the async `httpx` wrapper in FastAPI clients, background tasks, or other `asyncio` code.
 
 ```python
+import asyncio
+import os
+
 import httpx
 from x402 import x402Client
 from x402.http.clients import x402_httpx_transport
 from fourmica_x402.client_scheme import FourMicaEvmScheme
 
 client = x402Client()
-client.register("eip155:84532", FourMicaEvmScheme("0xYourPrivateKey"))
+client.register("eip155:84532", FourMicaEvmScheme(os.environ["PRIVATE_KEY"]))
 
-async with httpx.AsyncClient(
-    transport=x402_httpx_transport(client)
-) as session:
-    response = await session.get("http://localhost:8000/premium-content")
-    print(response.status_code, response.json())
+
+async def main():
+    async with httpx.AsyncClient(
+        transport=x402_httpx_transport(client)
+    ) as session:
+        response = await session.get("http://localhost:8000/premium-content")
+        print(response.status_code, response.json())
+
+
+asyncio.run(main())
 ```
+
+x402 pays at most `$1` a payment by default, in the tokens 4Mica core lists for the network. To pay more, raise the cap with `client.set_spend_controls({"max_amount_per_payment": "$5"})`.
 
 ## What happens
 
 1. The buyer requests `/premium-content` without payment.
 2. FastAPI returns HTTP 402 with payment requirements.
 3. The `httpx` wrapper creates a unique request ID, signs a guarantee, and retries with a payment header.
-4. The middleware verifies and settles the payment before your handler serves the response.
+4. The middleware verifies the payment, runs your handler, then settles through the facilitator and releases the response.

@@ -3,6 +3,19 @@ title: "FAQs"
 description: "Answers to common developer questions about 4Mica webhooks."
 ---
 
+<Warning>
+  Webhooks are under construction. You can register an endpoint in the 4Mica
+  dashboard today, but 4Mica does not send deliveries yet and has not published
+  the signature scheme. Do not rely on webhooks in production. We will announce
+  when webhook support is ready.
+</Warning>
+
+## Can I receive webhooks today?
+
+No. You can register an endpoint and choose events in the 4Mica dashboard, under
+**Settings → Developer → Webhooks**, but no deliveries are sent yet. The answers
+below describe planned behavior. See [what exists today](/webhooks/overview#what-exists-today).
+
 ## When should I use a webhook instead of calling an API?
 
 Use webhooks for asynchronous updates after an event occurs, such as refreshing
@@ -37,8 +50,8 @@ Read [best practices](/webhooks/best-practices#make-processing-idempotent).
 Yes. Network delays and retries can cause a finalized event to arrive before an
 earlier event.
 
-Use domain identifiers such as `guarantee_id` and `withdrawal_id`, model
-forward-only state transitions, and fetch authoritative state when the local
+Key a guarantee by `guarantee_id` or `req_id` and a withdrawal by wallet
+address, asset, and network, model forward-only state transitions, and fetch authoritative state when the local
 record lacks context.
 
 ## How quickly are events delivered?
@@ -68,22 +81,20 @@ worker. This keeps delivery endpoints fast and reduces unnecessary retries.
 
 ## How do I verify a webhook?
 
-Preserve the exact raw request body and verify it using the configured webhook
-secret plus the signature and timestamp metadata supplied with the delivery.
+You cannot yet. Each endpoint has a signing secret, shown once in the
+dashboard, but the header names and the signing algorithm are not published.
 
-Verify before parsing JSON or trusting any field. The exact header names and
-verification helper should come from your active 4Mica webhook configuration.
+Prepare for it: preserve the exact raw request body, and verify before parsing
+JSON or trusting any field.
 
 Follow [webhook security](/webhooks/security).
 
-## Why does signature verification fail locally?
+## What breaks signature verification most often?
 
-The most common cause is a framework parsing or modifying the body before
-verification.
-
-Make sure the webhook route receives raw bytes. Also check that you are using
-the correct endpoint secret, the request timestamp is within tolerance, and a
-proxy is not changing the payload.
+A framework parsing or modifying the body before verification. Make sure the
+webhook route receives raw bytes and that a proxy is not changing the payload.
+Remember that rotating a secret in the dashboard invalidates the old one at
+once.
 
 ## What data should I store?
 
@@ -92,7 +103,7 @@ At minimum, store:
 - event ID and type;
 - event creation and receipt times;
 - processing status and attempt count;
-- the relevant wallet, guarantee, withdrawal, or transaction identifier;
+- the relevant wallet, guarantee, or transaction identifier;
 - a payload hash or redacted payload;
 - the final handler result.
 
@@ -127,15 +138,13 @@ record in one database transaction.
 
 ## How do I test webhooks on localhost?
 
-Expose your local endpoint through an HTTPS tunnel, configure that public URL as
-the development webhook endpoint, and send the example payloads from the event
-pages.
+4Mica sends no deliveries yet, so post the example payloads from the event
+pages to your local endpoint yourself.
 
-Test valid signatures, invalid signatures, duplicate IDs, out-of-order events,
-timeouts, worker failures, and replay. Never use production secrets or wallets
-in local tests.
+Test duplicate IDs, out-of-order events, timeouts, worker failures, and replay.
+Never use production secrets or wallets in local tests.
 
-See [quick start](/webhooks/quick-start#test-before-production).
+See [quick start](/webhooks/quick-start#test-your-handler).
 
 ## Why am I receiving duplicate events?
 
@@ -147,12 +156,12 @@ timestamp, wallet, or transaction hash alone.
 
 ## What if my endpoint is temporarily down?
 
-Restore the endpoint, inspect failed deliveries or your dead-letter queue, and
-replay events safely.
+Restore the endpoint, then replay anything in your own dead-letter queue
+safely.
 
 After recovery, reconcile important wallet, guarantee, and withdrawal state
-against authoritative APIs. This catches any event that was unavailable beyond
-the delivery retention window.
+against core. No retry schedule or retention period has been published, so
+assume an event missed during the outage will not arrive again.
 
 ## Can one endpoint receive every event type?
 

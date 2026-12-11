@@ -5,22 +5,30 @@ description: "Verify a signed SIWE message and issue access and refresh tokens."
 
 `POST /auth/verify`
 
+No authentication. This is the second step of signing in to core. The access token is what the authenticated `/core/*` endpoints expect in `Authorization: Bearer <access_token>`.
+
+The token carries the wallet's role and scopes. A wallet with no assigned role gets the scope `payment:read`, which is enough to read its own balance, positions, and guarantees. Issuing guarantees needs the scope `guarantee:issue`, which core assigns to facilitators and recipients per deployment.
+
 ## Request body
 
-<ParamField path="address" type="string" required />
+<ParamField path="address" type="string" required>
+  The wallet address. It must match the address in the message.
+</ParamField>
 <ParamField path="message" type="string" required>
-  Complete SIWE message created from the nonce response.
+  The complete SIWE message, built from the [nonce response](/api-reference/operator/create-nonce).
 </ParamField>
 <ParamField path="signature" type="string" required>
-  Hex-encoded wallet signature.
+  The wallet's signature over the message, as hex. Smart contract wallets are verified through ERC-1271.
 </ParamField>
 
 ## Responses
 
 <ResponseField name="access_token" type="string" required />
-<ResponseField name="refresh_token" type="string" required />
+<ResponseField name="refresh_token" type="string" required>
+  Exchange it for a new pair with [`POST /auth/refresh`](/api-reference/operator/refresh-token).
+</ResponseField>
 <ResponseField name="expires_in" type="number" required>
-  Access token lifetime in seconds.
+  Access token lifetime in seconds. 900 by default.
 </ResponseField>
 
 <RequestExample>
@@ -29,7 +37,7 @@ curl -X POST "https://base.sepolia.api.4mica.io/auth/verify" \
   -H "Content-Type: application/json" \
   -d '{
     "address":"0x1111111111111111111111111111111111111111",
-    "message":"4mica.io wants you to sign in...",
+    "message":"base.sepolia.api.4mica.io wants you to sign in with your Ethereum account:...",
     "signature":"0xWalletSignature"
   }'
 ```
@@ -74,12 +82,15 @@ func main() {
 ```json 200 OK
 {
   "access_token": "eyJhbGciOi...",
-  "refresh_token": "rfr_...",
-  "expires_in": 3600
+  "refresh_token": "refresh_3f9a...",
+  "expires_in": 900
 }
 ```
+```json 400 Bad Request
+{ "error": "invalid siwe message: invalid signature" }
+```
 ```json 401 Unauthorized
-{ "error": "Invalid or expired SIWE signature" }
+{ "error": "nonce not found or expired" }
 ```
 </ResponseExample>
 
@@ -88,6 +99,6 @@ func main() {
 | Code | Description |
 | --- | --- |
 | `200` | Signature verified and tokens issued. |
-| `400` | The request is malformed. |
-| `401` | The nonce, message, or signature is invalid or expired. |
-| `500` | Authentication could not be completed. |
+| `400` | The address or message is malformed, or the signature does not verify. |
+| `401` | The message does not match what core expects (address, domain, URI, chain ID, statement), its timestamps are out of range, or the nonce is unknown, expired, or already used. |
+| `500` | Core could not complete authentication. |

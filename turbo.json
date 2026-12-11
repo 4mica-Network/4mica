@@ -48,6 +48,14 @@
       "outputs": ["src/generated/**"],
       "passThroughEnv": ["DATABASE_URL"]
     },
+    "@4mica/x402#test": {
+      "dependsOn": ["^build", "^test"],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/apps/web/app/*/developers/snippets/*.ts"
+      ],
+      "outputs": []
+    },
     "@4mica/db#typecheck": {
       "dependsOn": ["@4mica/db#build"]
     },

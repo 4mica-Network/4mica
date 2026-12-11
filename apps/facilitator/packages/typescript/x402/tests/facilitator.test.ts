@@ -125,14 +125,21 @@ describe('hostedFacilitatorClients', () => {
     vi.unstubAllGlobals()
   })
 
-  it('routes Base Sepolia to the testnet facilitator and Base mainnet to the mainnet one', () => {
+  it('routes the Sepolias to the testnet facilitator and Base mainnet to the mainnet one', () => {
     expect(FACILITATOR_URLS).toEqual({
       'eip155:84532': 'https://testnet.payment.4mica.io',
+      'eip155:11155111': 'https://testnet.payment.4mica.io',
       'eip155:8453': 'https://payment.4mica.io',
     })
-    const clients = hostedFacilitatorClients(['eip155:84532', 'eip155:8453', 'eip155:1'])
+    const clients = hostedFacilitatorClients([
+      'eip155:84532',
+      'eip155:11155111',
+      'eip155:8453',
+      'eip155:1',
+    ])
 
     expect(clients.map((client) => client.url)).toEqual([
+      'https://testnet.payment.4mica.io',
       'https://testnet.payment.4mica.io',
       'https://payment.4mica.io',
     ])

@@ -44,12 +44,19 @@ def core(monkeypatch):
     return state
 
 
-async def test_connects_the_default_network_with_its_hosted_facilitator(core):
+async def test_connects_base_mainnet_when_no_network_is_named(core):
     client = await FourMica.connect(private_key=KEY)
     assert client.address == ADDRESS
-    assert client.network == "base-sepolia"
+    assert client.network == "base"
+    assert core.configs[0].rpc_url == NETWORKS["base"].rpc_url
+    await client.aclose()
+
+
+async def test_connects_a_named_network_with_its_hosted_facilitator(core):
+    client = await FourMica.connect(private_key=KEY, network="ethereum-sepolia")
+    assert client.network == "ethereum-sepolia"
     cfg = core.configs[0]
-    assert cfg.rpc_url == NETWORKS["base-sepolia"].rpc_url
+    assert cfg.rpc_url == NETWORKS["ethereum-sepolia"].rpc_url
     assert cfg.facilitator_url == "https://testnet.payment.4mica.io/"
     await client.aclose()
 
@@ -88,9 +95,9 @@ async def test_reads_the_environment_when_no_signer_is_passed(core, monkeypatch)
 
 
 async def test_an_explicit_key_means_the_environment_is_not_read(core, monkeypatch):
-    monkeypatch.setenv("FOURMICA_NETWORK", "base")
+    monkeypatch.setenv("FOURMICA_NETWORK", "ethereum-sepolia")
     monkeypatch.setenv("FOURMICA_FACILITATOR_URL", "https://env.example/")
-    client = await FourMica.connect(private_key=KEY)
+    client = await FourMica.connect(private_key=KEY, network="base-sepolia")
     assert client.network == "base-sepolia"
     assert core.configs[0].facilitator_url == "https://testnet.payment.4mica.io/"
     await client.aclose()
@@ -123,7 +130,7 @@ async def test_takes_one_protocol_as_a_plain_string(core):
 
 async def test_a_remote_signer_is_used_on_every_network(core):
     signer = LocalAccountSigner(KEY)
-    client = await FourMica.connect(signer=signer)
+    client = await FourMica.connect(signer=signer, network="base-sepolia")
     await client.low_level("base")
     assert [cfg.evm_signer for cfg in core.configs] == [signer, signer]
     assert [cfg.wallet_private_key for cfg in core.configs] == [None, None]
@@ -131,7 +138,7 @@ async def test_a_remote_signer_is_used_on_every_network(core):
 
 
 async def test_connects_another_network_once_on_first_use(core):
-    client = await FourMica.connect(private_key=KEY)
+    client = await FourMica.connect(private_key=KEY, network="base-sepolia")
     a, b = await asyncio.gather(
         client.low_level("base"), client.low_level("eip155:8453")
     )
@@ -149,7 +156,7 @@ async def test_connects_another_network_once_on_first_use(core):
 
 
 async def test_retries_a_network_whose_connect_failed(core):
-    client = await FourMica.connect(private_key=KEY)
+    client = await FourMica.connect(private_key=KEY, network="base-sepolia")
     core.fail_next = RuntimeError("core down")
     with pytest.raises(RuntimeError, match="core down"):
         await client.low_level("base")
@@ -158,7 +165,7 @@ async def test_retries_a_network_whose_connect_failed(core):
 
 
 async def test_aclose_closes_every_network_once_then_refuses_work(core):
-    client = await FourMica.connect(private_key=KEY)
+    client = await FourMica.connect(private_key=KEY, network="base-sepolia")
     await client.low_level("base")
     await client.aclose()
     await client.aclose()
@@ -170,7 +177,7 @@ async def test_aclose_closes_every_network_once_then_refuses_work(core):
 
 
 async def test_concurrent_aclose_calls_wait_on_the_same_cleanup(core):
-    client = await FourMica.connect(private_key=KEY)
+    client = await FourMica.connect(private_key=KEY, network="base-sepolia")
     release = asyncio.Event()
     finished = []
 
@@ -194,7 +201,7 @@ async def test_concurrent_aclose_calls_wait_on_the_same_cleanup(core):
 
 
 async def test_every_aclose_caller_sees_a_failed_cleanup(core):
-    client = await FourMica.connect(private_key=KEY)
+    client = await FourMica.connect(private_key=KEY, network="base-sepolia")
     await client.low_level("base")
     core.clients[0].aclose = AsyncMock(side_effect=RuntimeError("socket stuck"))
     for _ in range(2):
@@ -206,7 +213,7 @@ async def test_every_aclose_caller_sees_a_failed_cleanup(core):
 
 
 async def test_a_cancelled_aclose_caller_does_not_stop_the_cleanup(core):
-    client = await FourMica.connect(private_key=KEY)
+    client = await FourMica.connect(private_key=KEY, network="base-sepolia")
     release = asyncio.Event()
 
     async def slow_close():
@@ -224,7 +231,9 @@ async def test_a_cancelled_aclose_caller_does_not_stop_the_cleanup(core):
 
 async def test_closes_on_leaving_the_block_even_when_it_raises(core):
     with pytest.raises(RuntimeError, match="boom"):
-        async with await FourMica.connect(private_key=KEY) as client:
+        async with await FourMica.connect(
+            private_key=KEY, network="base-sepolia"
+        ) as client:
             raise RuntimeError("boom")
     core.clients[0].aclose.assert_awaited_once()
     with pytest.raises(ClientError, match="closed"):
@@ -232,23 +241,29 @@ async def test_closes_on_leaving_the_block_even_when_it_raises(core):
 
 
 async def test_its_own_http_client_waits_longer_than_httpx_does_by_default(core):
-    async with await FourMica.connect(private_key=KEY) as client:
+    async with await FourMica.connect(
+        private_key=KEY, network="base-sepolia"
+    ) as client:
         assert client._http.timeout.read == 300
 
 
 async def test_closes_its_own_http_client_but_not_one_it_was_given(core):
-    own = await FourMica.connect(private_key=KEY)
+    own = await FourMica.connect(private_key=KEY, network="base-sepolia")
     await own.aclose()
     assert own._http.is_closed
 
     async with httpx.AsyncClient() as http:
-        given = await FourMica.connect(private_key=KEY, http_client=http)
+        given = await FourMica.connect(
+            private_key=KEY, network="base-sepolia", http_client=http
+        )
         await given.aclose()
         assert not http.is_closed
 
 
 async def test_deposits_on_another_network_through_that_networks_client(core):
-    async with await FourMica.connect(private_key=KEY) as client:
+    async with await FourMica.connect(
+        private_key=KEY, network="base-sepolia"
+    ) as client:
         result = await client.deposit("1 USDC", network="base", wait="mined")
     assert result.network == "eip155:8453"
     assert result.explorer_url.startswith("https://basescan.org/tx/")
@@ -257,7 +272,9 @@ async def test_deposits_on_another_network_through_that_networks_client(core):
 
 
 async def test_lists_and_settles_positions_on_the_network_asked_for(core):
-    async with await FourMica.connect(private_key=KEY) as client:
+    async with await FourMica.connect(
+        private_key=KEY, network="base-sepolia"
+    ) as client:
         assert await client.positions() == []
         assert await client.settle(only="pay") == []
         assert await client.positions(network="base") == []
@@ -266,13 +283,17 @@ async def test_lists_and_settles_positions_on_the_network_asked_for(core):
 
 
 async def test_settle_refuses_a_side_that_is_not_pay_or_claim(core):
-    async with await FourMica.connect(private_key=KEY) as client:
+    async with await FourMica.connect(
+        private_key=KEY, network="base-sepolia"
+    ) as client:
         with pytest.raises(InvalidParamsError, match="only must be"):
             await client.settle(only="both")
 
 
 async def test_reports_held_assets_in_their_own_units(core):
-    async with await FourMica.connect(private_key=KEY) as client:
+    async with await FourMica.connect(
+        private_key=KEY, network="base-sepolia"
+    ) as client:
 
         async def held(asset):
             if asset != USDC:
@@ -295,7 +316,9 @@ async def test_reports_held_assets_in_their_own_units(core):
 
 async def test_keys_a_repeated_symbol_by_address(core):
     twin = "0x" + "22" * 20
-    async with await FourMica.connect(private_key=KEY) as client:
+    async with await FourMica.connect(
+        private_key=KEY, network="base-sepolia"
+    ) as client:
         core.clients[0].tokens.supported.return_value = SimpleNamespace(
             tokens=[Token("USDC", USDC, 6), Token("USDC", twin, 18)]
         )
@@ -338,7 +361,9 @@ def seller(amount: str):
 
 async def test_pays_a_402_on_the_sessions_network_and_reports_it(core):
     calls, http = seller("10000")
-    async with await FourMica.connect(private_key=KEY, http_client=http) as client:
+    async with await FourMica.connect(
+        private_key=KEY, network="base-sepolia", http_client=http
+    ) as client:
         response = await client.fetch(URL, method="POST", json={"q": 1})
         assert response.text == "data"
         assert [c.method for c in calls] == ["POST", "POST"]
@@ -355,7 +380,9 @@ async def test_pays_a_402_on_the_sessions_network_and_reports_it(core):
 
 async def test_refuses_over_the_spend_limit_without_signing(core):
     calls, http = seller("2000000")
-    async with await FourMica.connect(private_key=KEY, http_client=http) as client:
+    async with await FourMica.connect(
+        private_key=KEY, network="base-sepolia", http_client=http
+    ) as client:
         with pytest.raises(SpendLimitError):
             await client.fetch(URL)
         assert len(calls) == 1
@@ -363,7 +390,7 @@ async def test_refuses_over_the_spend_limit_without_signing(core):
 
     raised = SpendLimits(per_payment="5 USDC")
     async with await FourMica.connect(
-        private_key=KEY, http_client=http, spend=raised
+        private_key=KEY, network="base-sepolia", http_client=http, spend=raised
     ) as client:
         assert (await client.fetch(URL)).status_code == 200
     await http.aclose()

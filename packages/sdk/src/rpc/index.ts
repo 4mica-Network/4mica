@@ -22,6 +22,7 @@ import {
   CorePublicParameters,
   PayerGuaranteesPage,
   PaymentRequest,
+  RecipientGuaranteesPage,
   RecipientPaymentInfo,
   type SignedCheckpoint,
   SupportedTokensResponse,
@@ -349,6 +350,22 @@ export class RpcProxy {
       `/core/payers/${payer}/guarantees?${query}`,
     );
     return PayerGuaranteesPage.fromRpc(raw);
+  }
+
+  async listRecipientGuarantees(
+    recipient: string,
+    cycleId: string,
+    page: { limit?: number; after?: string } = {},
+  ): Promise<RecipientGuaranteesPage> {
+    const query = new URLSearchParams({
+      cycle_id: normalizeBytes32Hex(cycleId),
+    });
+    if (page.limit !== undefined) query.set("limit", String(page.limit));
+    if (page.after !== undefined) query.set("after", page.after);
+    const raw = await this.get<Record<string, unknown>>(
+      `/core/recipients/${recipient}/guarantees?${query}`,
+    );
+    return RecipientGuaranteesPage.fromRpc(raw);
   }
 
   async listRecipientPayments(

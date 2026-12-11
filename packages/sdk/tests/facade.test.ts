@@ -32,12 +32,21 @@ afterEach(() => {
 });
 
 describe("FourMica.connect", () => {
-  it("connects the default network with its hosted facilitator", async () => {
+  it("connects Base mainnet when no network is named", async () => {
     const client = await FourMica.connect({ privateKey: KEY });
     expect(client.address).toBe(ADDRESS);
-    expect(client.network).toBe("base-sepolia");
+    expect(client.network).toBe("base");
+    expect(configs[0].rpcUrl).toBe(NETWORKS.base.rpcUrl);
+  });
+
+  it("connects a named network with its hosted facilitator", async () => {
+    const client = await FourMica.connect({
+      privateKey: KEY,
+      network: "ethereum-sepolia",
+    });
+    expect(client.network).toBe("ethereum-sepolia");
     expect(configs[0]).toMatchObject({
-      rpcUrl: NETWORKS["base-sepolia"].rpcUrl,
+      rpcUrl: NETWORKS["ethereum-sepolia"].rpcUrl,
       facilitatorUrl: "https://testnet.payment.4mica.io/",
     });
   });
@@ -107,7 +116,10 @@ describe("FourMica.connect", () => {
 
 describe("FourMica sessions", () => {
   it("connects another network once, on first use", async () => {
-    const client = await FourMica.connect({ privateKey: KEY });
+    const client = await FourMica.connect({
+      privateKey: KEY,
+      network: "base-sepolia",
+    });
     const [a, b] = await Promise.all([
       client.lowLevel("base"),
       client.lowLevel("eip155:8453"),
@@ -123,14 +135,20 @@ describe("FourMica sessions", () => {
   });
 
   it("retries a network whose connect failed", async () => {
-    const client = await FourMica.connect({ privateKey: KEY });
+    const client = await FourMica.connect({
+      privateKey: KEY,
+      network: "base-sepolia",
+    });
     vi.mocked(Client.connect).mockRejectedValueOnce(new Error("core down"));
     await expect(client.lowLevel("base")).rejects.toThrow("core down");
     await expect(client.lowLevel("base")).resolves.toBeDefined();
   });
 
   it("close() closes every network once, then refuses work", async () => {
-    const client = await FourMica.connect({ privateKey: KEY });
+    const client = await FourMica.connect({
+      privateKey: KEY,
+      network: "base-sepolia",
+    });
     await client.lowLevel("base");
     await client.close();
     await client.close();
@@ -141,7 +159,10 @@ describe("FourMica sessions", () => {
   });
 
   it("concurrent close() calls wait on the same cleanup", async () => {
-    const client = await FourMica.connect({ privateKey: KEY });
+    const client = await FourMica.connect({
+      privateKey: KEY,
+      network: "base-sepolia",
+    });
     let finish = () => {};
     clients[0].client.aclose.mockImplementation(
       () =>
@@ -162,7 +183,10 @@ describe("FourMica sessions", () => {
   });
 
   it("every close() caller sees a failed cleanup", async () => {
-    const client = await FourMica.connect({ privateKey: KEY });
+    const client = await FourMica.connect({
+      privateKey: KEY,
+      network: "base-sepolia",
+    });
     clients[0].client.aclose.mockRejectedValue(new Error("socket stuck"));
     await expect(client.close()).rejects.toThrow("socket stuck");
     await expect(client.close()).rejects.toThrow("socket stuck");
@@ -171,7 +195,10 @@ describe("FourMica sessions", () => {
   it("closes on scope exit with await using, even when the block throws", async () => {
     await expect(
       (async () => {
-        await using client = await FourMica.connect({ privateKey: KEY });
+        await using client = await FourMica.connect({
+          privateKey: KEY,
+          network: "base-sepolia",
+        });
         expect(client.address).toBe(ADDRESS);
         throw new Error("boom");
       })(),
@@ -180,7 +207,10 @@ describe("FourMica sessions", () => {
   });
 
   it("deposits on another network through that network's client", async () => {
-    const client = await FourMica.connect({ privateKey: KEY });
+    const client = await FourMica.connect({
+      privateKey: KEY,
+      network: "base-sepolia",
+    });
     const result = await client.deposit("1 USDC", {
       network: "base",
       wait: "mined",
@@ -194,7 +224,10 @@ describe("FourMica sessions", () => {
 
 describe("FourMica.balance", () => {
   it("reports held assets in their own units", async () => {
-    const client = await FourMica.connect({ privateKey: KEY });
+    const client = await FourMica.connect({
+      privateKey: KEY,
+      network: "base-sepolia",
+    });
     vi.mocked(clients[0].client.rpc.getUserAssetBalance).mockImplementation(
       async (_user: string, asset: string) =>
         (asset === USDC
@@ -245,6 +278,7 @@ describe("FourMica.fetch", () => {
     );
     const client = await FourMica.connect({
       privateKey: KEY,
+      network: "base-sepolia",
       fetch: fetchFn as unknown as typeof fetch,
     });
     const res = await client.fetch("https://api.example.com/data");
@@ -261,6 +295,7 @@ describe("FourMica.fetch", () => {
     const fetchFn = vi.fn(async () => challenge("2000000"));
     const client = await FourMica.connect({
       privateKey: KEY,
+      network: "base-sepolia",
       fetch: fetchFn as unknown as typeof fetch,
     });
     await expect(client.fetch("https://api.example.com/data")).rejects.toThrow(

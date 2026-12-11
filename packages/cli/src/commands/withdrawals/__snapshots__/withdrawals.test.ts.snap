@@ -41,6 +41,7 @@ exports[`withdrawals > lists what is pending > json shape: withdrawals 1`] = `
     "network": "string",
     "ready": "boolean",
     "readyAt": "string",
+    "recipient": "string",
     "requestedAt": "string",
   },
 ]

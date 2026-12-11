@@ -12,12 +12,13 @@ use rpc::{
     CheckpointPayload, CycleMismatchDetails, ERROR_CODE_CHECKPOINT_MISMATCH,
     ERROR_CODE_CHECKPOINT_REQUIRED, ERROR_CODE_CYCLE_MISMATCH, ERROR_CODE_FUTURE_TIMESTAMP,
     ERROR_CODE_STALE_TIMESTAMP, ERROR_CODE_TIMESTAMP_NOT_PAST_CUTOFF, FutureTimestampDetails,
-    Guarantee, GuaranteeReceipt, PaymentRequest, PaymentRequestPayload, SignedCheckpoint,
-    StaleTimestampDetails, TimestampNotPastCutoffDetails,
+    Guarantee, GuaranteeReceipt, PayerGuaranteesResponse, PaymentRequest, PaymentRequestPayload,
+    RecipientGuaranteesResponse, SignedCheckpoint, StaleTimestampDetails,
+    TimestampNotPastCutoffDetails,
 };
 
 use crate::{
-    client::{ClientCtx, model::Asset, model::RecipientPaymentInfo},
+    client::{ClientCtx, model::Asset},
     error::PaymentError,
     sig::PayerSigner,
 };
@@ -295,17 +296,34 @@ where
         Ok(accepted)
     }
 
-    /// Payments guaranteed to the signer as a recipient.
-    pub async fn list_received(&self) -> Result<Vec<RecipientPaymentInfo>, PaymentError> {
+    pub async fn list_received(
+        &self,
+        cycle_id: B256,
+        limit: Option<u64>,
+        after: Option<String>,
+    ) -> Result<RecipientGuaranteesResponse, PaymentError> {
         let address = self.ctx.signer_address().to_string();
-        self.ctx
+        Ok(self
+            .ctx
             .rpc_proxy()
             .await?
-            .list_recipient_payments(address)
+            .list_recipient_guarantees(address, cycle_id, limit, after)
+            .await?)
+    }
+
+    pub async fn list_issued(
+        &self,
+        cycle_id: B256,
+        limit: Option<u64>,
+        after: Option<String>,
+    ) -> Result<PayerGuaranteesResponse, PaymentError> {
+        let address = self.ctx.signer_address().to_string();
+        Ok(self
+            .ctx
+            .rpc_proxy()
             .await?
-            .into_iter()
-            .map(|payment| RecipientPaymentInfo::try_from(payment).map_err(PaymentError::Decode))
-            .collect()
+            .list_payer_guarantees(address, cycle_id, limit, after)
+            .await?)
     }
 
     /// Turns core's coded refusals into typed errors, and refreshes what they prove stale.

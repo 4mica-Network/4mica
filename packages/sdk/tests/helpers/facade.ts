@@ -23,7 +23,12 @@ export function fakeGateway(overrides: Record<string, unknown> = {}) {
     erc20Balance: vi.fn(async () => 100_000_000n),
     nativeBalance: vi.fn(async () => 10n ** 18n),
     getUserAssets: vi.fn(async () => [] as unknown[]),
-    withdrawalGracePeriod: vi.fn(async () => 3600n),
+    withdrawalRequest: vi.fn(async () => ({
+      timestamp: 0n,
+      amount: 0n,
+      gracePeriod: 0n,
+    })),
+    withdrawalRecipient: vi.fn(async () => USER),
     ...overrides,
   };
 }
@@ -70,6 +75,9 @@ export function fakeClient(
     deposit: { of: vi.fn(() => builder) },
     withdraw: {
       request: vi.fn(() => ({ send: vi.fn(async () => withdrawReceipt) })),
+      requestTo: vi.fn((_asset: Asset, _amount: bigint, recipient: string) => ({
+        send: vi.fn(async () => ({ ...withdrawReceipt, recipient })),
+      })),
       cancel: vi.fn(() => ({ send: vi.fn(async () => withdrawReceipt) })),
       finalize: vi.fn(() => ({ send: vi.fn(async () => withdrawReceipt) })),
     },
@@ -88,6 +96,11 @@ export function fakeClient(
       async (payload: PaymentRequestPayload) =>
         new PaymentRequest(payload, `0x${"11".repeat(65)}`),
     ),
+    payment: {
+      activeCycle: vi.fn(async () => ({})),
+      checkpointActiveCycle: vi.fn(async () => undefined),
+      checkpointCycle: vi.fn(async () => undefined),
+    },
     aclose: vi.fn(async () => undefined),
   };
   return { client, gateway, builder, asClient: client as unknown as Client };

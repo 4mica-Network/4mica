@@ -38,21 +38,26 @@ def _result(
         asset=asset_ref(token),
         network=session.caip2,
         explorer_url=session.explorer_tx(receipt.tx_hash),
+        recipient=receipt.recipient,
     )
 
 
 async def request_withdrawal(
-    session: NetworkSession, value: AmountInput
+    session: NetworkSession, value: AmountInput, to: str | None = None
 ) -> WithdrawResult:
     spec = parse_amount(value)
     token = await session.token(spec.asset)
     amount = to_base_units(spec.amount, token.decimals)
     if amount == 0:
         raise AmountZeroError("withdrawal amount must be positive")
-    receipt = await session.client.withdraw.request(
-        Asset.coerce(token.address), amount
-    ).send()
-    return _result(session, token, receipt)
+    withdraw = session.client.withdraw
+    asset = Asset.coerce(token.address)
+    builder = (
+        withdraw.request(asset, amount)
+        if to is None
+        else withdraw.request_to(asset, amount, to)
+    )
+    return _result(session, token, await builder.send())
 
 
 async def cancel_withdrawal(session: NetworkSession, asset: str) -> WithdrawResult:
@@ -87,28 +92,29 @@ async def finalize_withdrawal(session: NetworkSession, asset: str) -> WithdrawRe
 
 
 async def pending_withdrawals(session: NetworkSession) -> list[PendingWithdrawal]:
-    gateway = await session.client.ctx.gateway()
-    positions, grace = await asyncio.gather(
-        session.client.account.assets(), gateway.withdrawal_grace_period()
+    account = session.client.account
+    positions = [p for p in await account.assets() if p.withdrawal_request_amount != 0]
+    requests = await asyncio.gather(
+        *(account.withdrawal_request(p.asset) for p in positions)
     )
     now = datetime.now(timezone.utc)
     pending: list[PendingWithdrawal] = []
-    for position in positions:
-        if position.withdrawal_request_amount == 0:
+    for request in requests:
+        if request is None:
             continue
-        listed = await session.try_token(position.asset)
-        asset = asset_ref(listed) if listed else _unlisted(position.asset)
-        requested = position.withdrawal_request_timestamp
-        ready_at = datetime.fromtimestamp(requested + grace, timezone.utc)
+        listed = await session.try_token(request.asset)
+        asset = asset_ref(listed) if listed else _unlisted(request.asset)
+        ready_at = datetime.fromtimestamp(request.ready_at, timezone.utc)
         pending.append(
             PendingWithdrawal(
                 asset=asset,
-                amount=format_units(position.withdrawal_request_amount, asset.decimals),
-                amount_raw=position.withdrawal_request_amount,
-                requested_at=datetime.fromtimestamp(requested, timezone.utc),
+                amount=format_units(request.amount, asset.decimals),
+                amount_raw=request.amount,
+                requested_at=datetime.fromtimestamp(request.timestamp, timezone.utc),
                 ready_at=ready_at,
                 ready=ready_at <= now,
                 network=session.caip2,
+                recipient=request.recipient or session.client.signer_address,
             )
         )
     return pending

@@ -36,6 +36,7 @@ import {
 
 export { parsePaymentHeader } from "@/x402/envelope";
 export * from "@/x402/models";
+export * from "@/x402/recovery";
 
 /**
  * What {@link X402Flow} needs of a payer: a payload scoped to the live
@@ -49,6 +50,10 @@ export interface FlowSigner {
     asset: Asset,
   ): Promise<PaymentRequestPayload>;
   signPayment(payload: PaymentRequestPayload): Promise<PaymentRequest>;
+}
+
+export interface X402SignOptions {
+  reqId?: bigint;
 }
 
 /**
@@ -89,6 +94,7 @@ export class X402Flow {
    */
   async signPayment(
     paymentRequirements: PaymentRequirementsV1 | Record<string, unknown>,
+    options: X402SignOptions = {},
   ): Promise<X402SignedPayment> {
     const requirements =
       paymentRequirements instanceof PaymentRequirementsV1
@@ -96,7 +102,9 @@ export class X402Flow {
         : PaymentRequirementsV1.fromRaw(paymentRequirements);
     X402Flow.validateScheme(requirements.scheme);
 
-    const request = await this.sign(await this.buildPayment(requirements));
+    const request = await this.sign(
+      await this.buildPayment(requirements, options.reqId),
+    );
     const envelope: X402PaymentEnvelopeV1 = {
       x402Version: 1,
       scheme: requirements.scheme,
@@ -113,6 +121,7 @@ export class X402Flow {
   async signPaymentV2(
     paymentRequired: X402PaymentRequired,
     accepted: PaymentRequirementsV2 | Record<string, unknown>,
+    options: X402SignOptions = {},
   ): Promise<X402SignedPayment> {
     const requirements =
       accepted instanceof PaymentRequirementsV2
@@ -123,7 +132,9 @@ export class X402Flow {
       throw new X402Error("expected x402 version 2");
     }
 
-    const request = await this.sign(await this.buildPayment(requirements));
+    const request = await this.sign(
+      await this.buildPayment(requirements, options.reqId),
+    );
     const envelope: X402PaymentEnvelopeV2 = {
       x402Version: 2,
       accepted: requirements.toPayload(),
@@ -216,6 +227,7 @@ export class X402Flow {
   /** The payment these requirements ask for, scoped to the live settlement cycle. */
   protected async buildPayment(
     requirements: PaymentRequirements,
+    reqId?: bigint,
   ): Promise<PaymentRequestPayload> {
     let recipient: string;
     let amount: bigint;
@@ -244,7 +256,10 @@ export class X402Flow {
     // one, so a resource server that compares it as a string still matches.
     // What the payer commits to is the address either way.
     try {
-      payload = payload.with({ recipientAddress: requirements.payTo.trim() });
+      payload = payload.with({
+        recipientAddress: requirements.payTo.trim(),
+        ...(reqId === undefined ? {} : { reqId }),
+      });
       return validation === undefined
         ? payload
         : payload.withValidation(validation);

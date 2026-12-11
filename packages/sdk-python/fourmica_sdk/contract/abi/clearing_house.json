@@ -4,11 +4,6 @@
       "type": "constructor",
       "inputs": [
         {
-          "name": "manager",
-          "type": "address",
-          "internalType": "address"
-        },
-        {
           "name": "treasury_",
           "type": "address",
           "internalType": "address"
@@ -54,6 +49,45 @@
         }
       ],
       "stateMutability": "view"
+    },
+    {
+      "type": "function",
+      "name": "RESOLUTION_TIMEOUT",
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "",
+          "type": "uint256",
+          "internalType": "uint256"
+        }
+      ],
+      "stateMutability": "view"
+    },
+    {
+      "type": "function",
+      "name": "UPGRADE_INTERFACE_VERSION",
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "",
+          "type": "string",
+          "internalType": "string"
+        }
+      ],
+      "stateMutability": "view"
+    },
+    {
+      "type": "function",
+      "name": "abandonUnresolvedDebits",
+      "inputs": [
+        {
+          "name": "cycleId",
+          "type": "bytes32",
+          "internalType": "bytes32"
+        }
+      ],
+      "outputs": [],
+      "stateMutability": "nonpayable"
     },
     {
       "type": "function",
@@ -271,6 +305,25 @@
     },
     {
       "type": "function",
+      "name": "creditToCollateral",
+      "inputs": [
+        {
+          "name": "creditor",
+          "type": "address",
+          "internalType": "address"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "",
+          "type": "bool",
+          "internalType": "bool"
+        }
+      ],
+      "stateMutability": "view"
+    },
+    {
+      "type": "function",
       "name": "cycleCreditResolved",
       "inputs": [
         {
@@ -284,6 +337,49 @@
           "name": "",
           "type": "uint256",
           "internalType": "uint256"
+        }
+      ],
+      "stateMutability": "view"
+    },
+    {
+      "type": "function",
+      "name": "cycleTopUp",
+      "inputs": [
+        {
+          "name": "cycleId",
+          "type": "bytes32",
+          "internalType": "bytes32"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "",
+          "type": "uint256",
+          "internalType": "uint256"
+        }
+      ],
+      "stateMutability": "view"
+    },
+    {
+      "type": "function",
+      "name": "effectiveDeadlines",
+      "inputs": [
+        {
+          "name": "cycleId",
+          "type": "bytes32",
+          "internalType": "bytes32"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "submission",
+          "type": "uint64",
+          "internalType": "uint64"
+        },
+        {
+          "name": "finality",
+          "type": "uint64",
+          "internalType": "uint64"
         }
       ],
       "stateMutability": "view"
@@ -448,7 +544,7 @@
             {
               "name": "status",
               "type": "uint8",
-              "internalType": "enum ClearingHouse.CycleStatus"
+              "internalType": "enum IClearingHouseErrors.CycleStatus"
             },
             {
               "name": "exists",
@@ -483,13 +579,13 @@
           "components": [
             {
               "name": "netDebit",
-              "type": "uint256",
-              "internalType": "uint256"
+              "type": "uint128",
+              "internalType": "uint128"
             },
             {
               "name": "netCredit",
-              "type": "uint256",
-              "internalType": "uint256"
+              "type": "uint128",
+              "internalType": "uint128"
             },
             {
               "name": "paid",
@@ -505,6 +601,11 @@
               "name": "defaulted",
               "type": "bool",
               "internalType": "bool"
+            },
+            {
+              "name": "seized",
+              "type": "uint128",
+              "internalType": "uint128"
             }
           ]
         }
@@ -612,6 +713,19 @@
         }
       ],
       "stateMutability": "view"
+    },
+    {
+      "type": "function",
+      "name": "initialize",
+      "inputs": [
+        {
+          "name": "manager",
+          "type": "address",
+          "internalType": "address"
+        }
+      ],
+      "outputs": [],
+      "stateMutability": "nonpayable"
     },
     {
       "type": "function",
@@ -837,12 +951,38 @@
     },
     {
       "type": "function",
+      "name": "proxiableUUID",
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "",
+          "type": "bytes32",
+          "internalType": "bytes32"
+        }
+      ],
+      "stateMutability": "view"
+    },
+    {
+      "type": "function",
       "name": "setAuthority",
       "inputs": [
         {
           "name": "newAuthority",
           "type": "address",
           "internalType": "address"
+        }
+      ],
+      "outputs": [],
+      "stateMutability": "nonpayable"
+    },
+    {
+      "type": "function",
+      "name": "setCreditToCollateral",
+      "inputs": [
+        {
+          "name": "enabled",
+          "type": "bool",
+          "internalType": "bool"
         }
       ],
       "outputs": [],
@@ -993,6 +1133,30 @@
     },
     {
       "type": "function",
+      "name": "topUpCycle",
+      "inputs": [
+        {
+          "name": "cycleId",
+          "type": "bytes32",
+          "internalType": "bytes32"
+        },
+        {
+          "name": "amount",
+          "type": "uint256",
+          "internalType": "uint256"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "toppedUp",
+          "type": "uint256",
+          "internalType": "uint256"
+        }
+      ],
+      "stateMutability": "nonpayable"
+    },
+    {
+      "type": "function",
       "name": "treasury",
       "inputs": [],
       "outputs": [
@@ -1005,6 +1169,47 @@
       "stateMutability": "view"
     },
     {
+      "type": "function",
+      "name": "upgradeToAndCall",
+      "inputs": [
+        {
+          "name": "newImplementation",
+          "type": "address",
+          "internalType": "address"
+        },
+        {
+          "name": "data",
+          "type": "bytes",
+          "internalType": "bytes"
+        }
+      ],
+      "outputs": [],
+      "stateMutability": "payable"
+    },
+    {
+      "type": "function",
+      "name": "withdrawEscrowExact",
+      "inputs": [
+        {
+          "name": "asset",
+          "type": "address",
+          "internalType": "address"
+        },
+        {
+          "name": "amount",
+          "type": "uint256",
+          "internalType": "uint256"
+        },
+        {
+          "name": "recipient",
+          "type": "address",
+          "internalType": "address"
+        }
+      ],
+      "outputs": [],
+      "stateMutability": "nonpayable"
+    },
+    {
       "type": "event",
       "name": "AuthorityUpdated",
       "inputs": [
@@ -1013,6 +1218,25 @@
           "type": "address",
           "indexed": false,
           "internalType": "address"
+        }
+      ],
+      "anonymous": false
+    },
+    {
+      "type": "event",
+      "name": "CreditToCollateralSet",
+      "inputs": [
+        {
+          "name": "creditor",
+          "type": "address",
+          "indexed": true,
+          "internalType": "address"
+        },
+        {
+          "name": "enabled",
+          "type": "bool",
+          "indexed": false,
+          "internalType": "bool"
         }
       ],
       "anonymous": false
@@ -1137,6 +1361,31 @@
     },
     {
       "type": "event",
+      "name": "CycleToppedUp",
+      "inputs": [
+        {
+          "name": "cycleId",
+          "type": "bytes32",
+          "indexed": true,
+          "internalType": "bytes32"
+        },
+        {
+          "name": "funder",
+          "type": "address",
+          "indexed": true,
+          "internalType": "address"
+        },
+        {
+          "name": "amount",
+          "type": "uint256",
+          "indexed": false,
+          "internalType": "uint256"
+        }
+      ],
+      "anonymous": false
+    },
+    {
+      "type": "event",
       "name": "DebtorDefaulted",
       "inputs": [
         {
@@ -1224,6 +1473,19 @@
     },
     {
       "type": "event",
+      "name": "Initialized",
+      "inputs": [
+        {
+          "name": "version",
+          "type": "uint64",
+          "indexed": false,
+          "internalType": "uint64"
+        }
+      ],
+      "anonymous": false
+    },
+    {
+      "type": "event",
       "name": "SettlementSkipped",
       "inputs": [
         {
@@ -1243,6 +1505,19 @@
           "type": "string",
           "indexed": false,
           "internalType": "string"
+        }
+      ],
+      "anonymous": false
+    },
+    {
+      "type": "event",
+      "name": "Upgraded",
+      "inputs": [
+        {
+          "name": "implementation",
+          "type": "address",
+          "indexed": true,
+          "internalType": "address"
         }
       ],
       "anonymous": false
@@ -1280,6 +1555,17 @@
       "inputs": [
         {
           "name": "caller",
+          "type": "address",
+          "internalType": "address"
+        }
+      ]
+    },
+    {
+      "type": "error",
+      "name": "AddressEmptyCode",
+      "inputs": [
+        {
+          "name": "target",
           "type": "address",
           "internalType": "address"
         }
@@ -1349,22 +1635,6 @@
         },
         {
           "name": "got",
-          "type": "uint256",
-          "internalType": "uint256"
-        }
-      ]
-    },
-    {
-      "type": "error",
-      "name": "ClaimExceedsFundedLiquidity",
-      "inputs": [
-        {
-          "name": "available",
-          "type": "uint256",
-          "internalType": "uint256"
-        },
-        {
-          "name": "requested",
           "type": "uint256",
           "internalType": "uint256"
         }
@@ -1490,6 +1760,22 @@
     },
     {
       "type": "error",
+      "name": "ERC1967InvalidImplementation",
+      "inputs": [
+        {
+          "name": "implementation",
+          "type": "address",
+          "internalType": "address"
+        }
+      ]
+    },
+    {
+      "type": "error",
+      "name": "ERC1967NonPayable",
+      "inputs": []
+    },
+    {
+      "type": "error",
       "name": "ExactPaymentRequired",
       "inputs": [
         {
@@ -1506,6 +1792,32 @@
     },
     {
       "type": "error",
+      "name": "FailedCall",
+      "inputs": []
+    },
+    {
+      "type": "error",
+      "name": "FinalityBeyondWithdrawalGrace",
+      "inputs": [
+        {
+          "name": "paymentFinalityDeadline",
+          "type": "uint64",
+          "internalType": "uint64"
+        },
+        {
+          "name": "withdrawalGracePeriod",
+          "type": "uint256",
+          "internalType": "uint256"
+        }
+      ]
+    },
+    {
+      "type": "error",
+      "name": "InsufficientGasForCall",
+      "inputs": []
+    },
+    {
+      "type": "error",
       "name": "InvalidCycleStatus",
       "inputs": [
         {
@@ -1516,13 +1828,18 @@
         {
           "name": "status",
           "type": "uint8",
-          "internalType": "enum ClearingHouse.CycleStatus"
+          "internalType": "enum IClearingHouseErrors.CycleStatus"
         }
       ]
     },
     {
       "type": "error",
       "name": "InvalidDeadline",
+      "inputs": []
+    },
+    {
+      "type": "error",
+      "name": "InvalidInitialization",
       "inputs": []
     },
     {
@@ -1553,6 +1870,16 @@
     },
     {
       "type": "error",
+      "name": "NotInitializing",
+      "inputs": []
+    },
+    {
+      "type": "error",
+      "name": "OnlySelf",
+      "inputs": []
+    },
+    {
+      "type": "error",
       "name": "PaymentFinalityPending",
       "inputs": [
         {
@@ -1580,6 +1907,17 @@
     },
     {
       "type": "error",
+      "name": "ResolutionPending",
+      "inputs": [
+        {
+          "name": "opensAt",
+          "type": "uint64",
+          "internalType": "uint64"
+        }
+      ]
+    },
+    {
+      "type": "error",
       "name": "ResolvedDebitExceedsCommitted",
       "inputs": [
         {
@@ -1589,6 +1927,22 @@
         },
         {
           "name": "total",
+          "type": "uint256",
+          "internalType": "uint256"
+        }
+      ]
+    },
+    {
+      "type": "error",
+      "name": "SafeCastOverflowedUintDowncast",
+      "inputs": [
+        {
+          "name": "bits",
+          "type": "uint8",
+          "internalType": "uint8"
+        },
+        {
+          "name": "value",
           "type": "uint256",
           "internalType": "uint256"
         }
@@ -1613,6 +1967,33 @@
           "name": "str",
           "type": "string",
           "internalType": "string"
+        }
+      ]
+    },
+    {
+      "type": "error",
+      "name": "UUPSUnauthorizedCallContext",
+      "inputs": []
+    },
+    {
+      "type": "error",
+      "name": "UUPSUnsupportedProxiableUUID",
+      "inputs": [
+        {
+          "name": "slot",
+          "type": "bytes32",
+          "internalType": "bytes32"
+        }
+      ]
+    },
+    {
+      "type": "error",
+      "name": "UnsupportedAsset",
+      "inputs": [
+        {
+          "name": "asset",
+          "type": "address",
+          "internalType": "address"
         }
       ]
     },

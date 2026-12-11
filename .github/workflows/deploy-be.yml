@@ -73,8 +73,12 @@ jobs:
 
             CLERK_PUBLISHABLE_KEY=${{ vars.CLERK_PUBLISHABLE_KEY }}
             CLERK_SECRET_KEY=${{ secrets.CLERK_SECRET_KEY }}
-            CLERK_JWT_KEY=${{ secrets.CLERK_JWT_KEY }}
+            CLERK_JWT_KEY="${{ secrets.CLERK_JWT_KEY }}"
             CLERK_AUTHORIZED_PARTIES=${{ vars.CLERK_AUTHORIZED_PARTIES }}
+
+            CORE_URL=${{ vars.CORE_URL }}
+            CORE_SIGNER_KEY=${{ secrets.CORE_SIGNER_KEY }}
+            UNSUBSCRIBE_SECRET=${{ secrets.UNSUBSCRIBE_SECRET }}
 
             SHUTDOWN_DRAIN_MS=${{ vars.SHUTDOWN_DRAIN_MS || '5000' }}
             SHUTDOWN_TIMEOUT_MS=${{ vars.SHUTDOWN_TIMEOUT_MS || '20000' }}

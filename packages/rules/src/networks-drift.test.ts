@@ -22,12 +22,18 @@ const networks: Record<string, NetworkEntry> = JSON.parse(
   ),
 );
 
+const NOT_ON_THE_PLATFORM_YET = ["ethereum"];
+
 describe(`PAYMENT_NETWORKS agrees with ${SOURCE}`, () => {
   it("lists the same networks", () => {
     expect(
       PAYMENT_NETWORK_IDS.map((id) => PAYMENT_NETWORKS[id].sdkName).sort(),
       `PAYMENT_NETWORKS sdkNames drifted from the keys of ${SOURCE}`,
-    ).toEqual(Object.keys(networks).sort());
+    ).toEqual(
+      Object.keys(networks)
+        .filter((name) => !NOT_ON_THE_PLATFORM_YET.includes(name))
+        .sort(),
+    );
   });
 
   it.each(PAYMENT_NETWORK_IDS)("%s matches its JSON entry", (id) => {

@@ -21,12 +21,14 @@ use crate::issuer::{GuaranteeIssuer, IssueError};
 use crate::limits::{SponsorGuard, SponsorLimits};
 use crate::verifier::ReceiptValidator;
 
-use super::handlers::build_router;
+use super::handlers::{build_live_router, build_router, first_accepted};
 use super::model::{
     PayResponse, PaymentRequirements, SettleRequest, SettleResponse, SupportedKind, VerifyRequest,
     VerifyResponse, X402PaymentPayload,
 };
-use super::state::{AppState, FourMicaHandler, SharedState, SponsorGuards, ValidationError};
+use super::state::{
+    AppState, FourMicaHandler, LiveState, SharedState, SponsorGuards, ValidationError,
+};
 
 #[tokio::test]
 async fn verify_endpoint_accepts_valid_payload() {
@@ -93,7 +95,6 @@ async fn verify_accepts_duplicate_payloads() {
         payment_requirements: sample_requirements(),
     };
 
-    // First verification performs only preflight validation.
     let response = router
         .clone()
         .oneshot(post_json("/verify", &request_body))
@@ -104,7 +105,6 @@ async fn verify_accepts_duplicate_payloads() {
     let payload: VerifyResponse = serde_json::from_slice(&body).unwrap();
     assert!(payload.is_valid);
 
-    // Second verification with the same payload succeeds without calling downstream services.
     let response = router
         .oneshot(post_json("/verify", &request_body))
         .await
@@ -142,8 +142,6 @@ async fn verify_endpoint_accepts_v2_payload() {
     assert_eq!(issuer.issue_calls(), 0);
 }
 
-/// Payloads that name the fixture payer but are not signed by it: junk, another key, and the
-/// payer's own signature over different terms. Each is paired with both x402 envelopes.
 fn forged_payments() -> Vec<(&'static str, X402PaymentPayload, PaymentRequirements)> {
     let recipient = format!("{:#x}", recipient_address());
     let asset = format!("{:#x}", asset_address());
@@ -178,8 +176,6 @@ fn forged_payments() -> Vec<(&'static str, X402PaymentPayload, PaymentRequiremen
     cases
 }
 
-/// Regression for #115: `/verify` used to answer `isValid: true` for any payer named in the
-/// payload, so a seller would serve the resource on a forged payment.
 #[tokio::test]
 async fn verify_rejects_a_payment_not_signed_by_its_payer() {
     for (label, payment_payload, payment_requirements) in forged_payments() {
@@ -207,7 +203,6 @@ async fn verify_rejects_a_payment_not_signed_by_its_payer() {
     }
 }
 
-/// `/settle` refuses the same forgeries itself rather than leaving it to core.
 #[tokio::test]
 async fn settle_rejects_a_payment_not_signed_by_its_payer_before_asking_core() {
     for (label, payment_payload, payment_requirements) in forged_payments() {
@@ -598,9 +593,6 @@ async fn verify_rejects_v2_mismatched_amount() {
     assert_eq!(verifier.verify_calls(), 0);
     assert_eq!(issuer.issue_calls(), 0);
 }
-/// A payer must not be able to hand a resource server a validation-gated guarantee when the
-/// server asked for an ungated one — the server would be holding credit that is not payable until
-/// some validator it never named approves it.
 #[tokio::test]
 async fn verify_rejects_validation_the_requirements_did_not_ask_for() {
     let issuer = Arc::new(MockIssuer::success());
@@ -624,7 +616,6 @@ async fn verify_rejects_validation_the_requirements_did_not_ask_for() {
     assert_eq!(issuer.issue_calls(), 0);
 }
 
-/// The mirror case: the server gated the payment, the payer signed an ungated claim.
 #[tokio::test]
 async fn verify_rejects_missing_validation_the_requirements_asked_for() {
     let issuer = Arc::new(MockIssuer::success());
@@ -667,8 +658,6 @@ async fn verify_rejects_mismatched_validator() {
     assert_eq!(issuer.issue_calls(), 0);
 }
 
-/// Core rejects guarantees naming a validator outside its allowlist, so the facilitator declines
-/// before spending a round trip on it. Requirement and claim agree here — only core disagrees.
 #[tokio::test]
 async fn verify_rejects_a_validator_core_has_not_whitelisted() {
     let issuer = Arc::new(MockIssuer::success());
@@ -717,11 +706,6 @@ async fn verify_accepts_validation_matching_the_requirements() {
     assert!(response.is_valid, "reason: {:?}", response.invalid_reason);
 }
 
-/// A malformed `extra.validation` must be an error, never a fall-through to "ungated".
-///
-/// Every case here is paired with an *ungated* payload, so a parser that swallowed the error
-/// would answer `isValid: true` — the silent downgrade this guards against. A server typo would
-/// then hand out immediately-payable credit it meant to gate.
 #[tokio::test]
 async fn verify_rejects_malformed_validation_requirements() {
     let cases = [
@@ -771,8 +755,6 @@ async fn verify_rejects_malformed_validation_requirements() {
     }
 }
 
-/// An explicit `null` is the one non-object `validation` that means "ungated" rather than
-/// "malformed", so a server may null the field out without tripping the check above.
 #[tokio::test]
 async fn verify_treats_a_null_validation_requirement_as_ungated() {
     let state = test_state(
@@ -793,14 +775,12 @@ async fn verify_treats_a_null_validation_requirement_as_ungated() {
     assert!(response.is_valid, "reason: {:?}", response.invalid_reason);
 }
 
-/// `deadline` and `params` are as much a part of the gate as the validator is: a payer who signs
-/// a later deadline, or acceptance params the server never set, has agreed to different terms.
 #[tokio::test]
 async fn verify_rejects_a_validation_differing_only_in_deadline_or_params() {
     let cases = [
         (
-            json!({ "validator": TEST_VALIDATOR, "subject": TEST_SUBJECT, "deadline": 1_800_000_000u64 }),
-            json!({ "validator": TEST_VALIDATOR, "subject": TEST_SUBJECT, "deadline": 1_900_000_000u64 }),
+            json!({ "validator": TEST_VALIDATOR, "subject": TEST_SUBJECT, "deadline": 4_000_000_000u64 }),
+            json!({ "validator": TEST_VALIDATOR, "subject": TEST_SUBJECT, "deadline": 4_100_000_000u64 }),
             "deadline",
         ),
         (
@@ -808,9 +788,8 @@ async fn verify_rejects_a_validation_differing_only_in_deadline_or_params() {
             json!({ "validator": TEST_VALIDATOR, "subject": TEST_SUBJECT, "params": "0xbeef" }),
             "params do not match",
         ),
-        // A signed requirement that simply omits what the server asked for must fail too.
         (
-            json!({ "validator": TEST_VALIDATOR, "subject": TEST_SUBJECT, "deadline": 1_800_000_000u64 }),
+            json!({ "validator": TEST_VALIDATOR, "subject": TEST_SUBJECT, "deadline": 4_000_000_000u64 }),
             json!({ "validator": TEST_VALIDATOR, "subject": TEST_SUBJECT }),
             "deadline",
         ),
@@ -839,9 +818,6 @@ async fn verify_rejects_a_validation_differing_only_in_deadline_or_params() {
     }
 }
 
-/// The positive counterpart to the two tests above: with every optional field populated and
-/// matching, verification passes — so those rejections are the comparison working, not the
-/// fixture failing to parse.
 #[tokio::test]
 async fn verify_accepts_a_validation_matching_on_every_optional_field() {
     let state = test_state(
@@ -851,7 +827,7 @@ async fn verify_accepts_a_validation_matching_on_every_optional_field() {
     let validation = json!({
         "validator": TEST_VALIDATOR,
         "subject": TEST_SUBJECT,
-        "deadline": 1_800_000_000u64,
+        "deadline": 4_000_000_000u64,
         "params": "0xabcd"
     });
 
@@ -866,6 +842,44 @@ async fn verify_accepts_a_validation_matching_on_every_optional_field() {
     .await;
 
     assert!(response.is_valid, "reason: {:?}", response.invalid_reason);
+}
+
+#[tokio::test]
+async fn a_validation_deadline_that_has_passed_is_refused_before_core() {
+    let validation =
+        json!({ "validator": TEST_VALIDATOR, "subject": TEST_SUBJECT, "deadline": 1u64 });
+    let issuer = Arc::new(MockIssuer::success());
+    let state = test_state(Arc::new(MockVerifier::success()), issuer.clone());
+
+    let response = post_verify(
+        state.clone(),
+        &VerifyRequest {
+            x402_version: Some(2),
+            payment_payload: payment_payload_v2_inner("10", Some(validation.clone())),
+            payment_requirements: requirements_gated_on(validation.clone()),
+        },
+    )
+    .await;
+    assert_rejected_because(&response, "has passed");
+    assert_eq!(
+        response.invalid_reason.as_deref(),
+        Some("invalid_payment_requirements")
+    );
+
+    let settle = SettleRequest {
+        x402_version: Some(2),
+        payment_payload: payment_payload_v2_inner("10", Some(validation.clone())),
+        payment_requirements: requirements_gated_on(validation),
+    };
+    let response = build_router(state)
+        .oneshot(post_json("/settle", &settle))
+        .await
+        .unwrap();
+    let payload: Value =
+        serde_json::from_slice(&to_bytes(response.into_body(), usize::MAX).await.unwrap()).unwrap();
+    assert_eq!(payload["success"], false);
+    assert_eq!(payload["errorReason"], "invalid_payment_requirements");
+    assert_eq!(issuer.issue_calls(), 0);
 }
 
 #[tokio::test]
@@ -900,8 +914,38 @@ async fn settle_propagates_issue_errors() {
     assert_eq!(issuer.issue_calls(), 1);
 }
 
-/// Core's refusal reaches the seller with its code and details intact, so the payer can act on
-/// it: checkpoint, re-sign for another cycle, or deposit.
+#[tokio::test]
+async fn a_failed_settle_reports_the_network_of_the_request() {
+    const BASE_SEPOLIA: &str = "eip155:84532";
+    const NOT_SERVED: &str = "eip155:1";
+    let state = Arc::new(state_serving(&["eip155:11155111", BASE_SEPOLIA]));
+
+    for (network, reason) in [
+        (BASE_SEPOLIA, "invalid_4mica_credit_amount_mismatch"),
+        (NOT_SERVED, "invalid_network"),
+    ] {
+        let mut requirements = sample_requirements();
+        requirements.network = network.into();
+        requirements.max_amount_required = "11".into();
+        let request_body = SettleRequest {
+            x402_version: Some(1),
+            payment_payload: payment_payload_v1_with_scheme("4mica-credit", network, "10"),
+            payment_requirements: requirements,
+        };
+
+        let response = build_router(state.clone())
+            .oneshot(post_json("/settle", &request_body))
+            .await
+            .unwrap();
+        let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        let payload: Value = serde_json::from_slice(&body).unwrap();
+
+        assert_eq!(payload["success"], false);
+        assert_eq!(payload["errorReason"], reason);
+        assert_eq!(payload["network"], network);
+    }
+}
+
 #[tokio::test]
 async fn settle_passes_on_cores_error_code() {
     let verifier = Arc::new(MockVerifier::success());
@@ -936,7 +980,6 @@ async fn settle_passes_on_cores_error_code() {
     assert_eq!(verifier.verify_calls(), 0);
 }
 
-/// A genuine receipt for some other payment must not be passed to the seller as this one's.
 #[tokio::test]
 async fn settle_rejects_a_receipt_for_another_payment() {
     let mut other = sample_payload();
@@ -1031,8 +1074,6 @@ async fn settle_rejects_mismatched_versions() {
     assert_eq!(issuer.issue_calls(), 0);
 }
 
-/// x402Version lives in the payload's type (`X402Version<N>`), so a version outside {1, 2} cannot
-/// even be deserialized — it is rejected before any handler sees it.
 #[tokio::test]
 async fn settle_rejects_an_out_of_range_x402_version() {
     let verifier = Arc::new(MockVerifier::success());
@@ -1086,12 +1127,6 @@ fn test_state(verifier: Arc<MockVerifier>, issuer: Arc<MockIssuer>) -> SharedSta
     ))
 }
 
-// ── gasless deposit ─────────────────────────────────────────────────────────
-//
-// These cover the paths that resolve before any chain access. Everything past that point —
-// signature recovery, balance, simulation — needs a live node and belongs in the anvil-backed
-// e2e suite; `deposit.rs`'s own unit tests cover the digest and recovery arithmetic.
-
 fn deposit_body(asset_transfer_method: Option<&str>) -> Value {
     let mut body = json!({
         "asset": "0x2222222222222222222222222222222222222222",
@@ -1112,12 +1147,6 @@ fn deposit_body(asset_transfer_method: Option<&str>) -> Value {
     body
 }
 
-// ── gasless withdrawal ──────────────────────────────────────────────────────
-//
-// Same scope as the deposit handler tests: everything up to the first chain access. Signature
-// recovery, the nonce check and the simulation need a live node and belong in the e2e suite;
-// `withdraw.rs`'s own unit tests cover the window arithmetic and the dedup key.
-
 fn withdraw_request_body() -> Value {
     json!({
         "action": "request",
@@ -1133,6 +1162,22 @@ fn withdraw_request_body() -> Value {
     })
 }
 
+fn withdraw_request_to_body() -> Value {
+    json!({
+        "action": "requestTo",
+        "authorization": {
+            "user": "0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "asset": "0x2222222222222222222222222222222222222222",
+            "amount": "1000000",
+            "recipient": "0xcccccccccccccccccccccccccccccccccccccccc",
+            "validAfter": "0x0",
+            "validBefore": "0x77359400",
+            "nonce": "0x4444444444444444444444444444444444444444444444444444444444444444",
+            "signature": "0x111111111111111111111111111111111111111111111111111111111111111122222222222222222222222222222222222222222222222222222222222222221b"
+        }
+    })
+}
+
 fn withdraw_finalize_body() -> Value {
     json!({
         "action": "finalize",
@@ -1141,12 +1186,11 @@ fn withdraw_finalize_body() -> Value {
     })
 }
 
-/// Every action must resolve to the same clear code on a facilitator that sponsors nothing, rather
-/// than 404 or a panic.
 #[tokio::test]
 async fn every_withdraw_action_reports_a_missing_relayer() {
     for body in [
         withdraw_request_body(),
+        withdraw_request_to_body(),
         json!({
             "action": "cancel",
             "authorization": {
@@ -1198,7 +1242,52 @@ async fn withdraw_verify_reports_a_missing_relayer() {
     assert_eq!(payload["invalidReason"], "sponsorship_unavailable");
 }
 
-/// An unrecognised `action` must be refused outright rather than silently defaulting to one.
+/// Both endpoints accept the action: a body that failed to parse would be a 422, not a refusal
+/// that names the missing relayer.
+#[tokio::test]
+async fn a_request_naming_a_recipient_is_accepted_by_both_withdraw_endpoints() {
+    for (path, flag, reason) in [
+        ("/withdraw", "success", "errorReason"),
+        ("/withdraw/verify", "isValid", "invalidReason"),
+    ] {
+        let router = build_router(test_state(
+            Arc::new(MockVerifier::success()),
+            Arc::new(MockIssuer::success()),
+        ));
+
+        let response = router
+            .oneshot(post_json(path, &withdraw_request_to_body()))
+            .await
+            .unwrap();
+
+        assert_eq!(response.status(), StatusCode::OK, "for {path}");
+        let payload: Value =
+            serde_json::from_slice(&to_bytes(response.into_body(), usize::MAX).await.unwrap())
+                .unwrap();
+        assert_eq!(payload[flag], false, "for {path}");
+        assert_eq!(payload[reason], "sponsorship_unavailable", "for {path}");
+    }
+}
+
+/// Without the recipient the body is not a `requestTo`: the user signed over one, so a request
+/// that omits it must not be read as "pay the user".
+#[tokio::test]
+async fn a_request_to_without_a_recipient_is_rejected() {
+    let mut body = withdraw_request_to_body();
+    body["authorization"]
+        .as_object_mut()
+        .unwrap()
+        .remove("recipient");
+    let router = build_router(test_state(
+        Arc::new(MockVerifier::success()),
+        Arc::new(MockIssuer::success()),
+    ));
+
+    let response = router.oneshot(post_json("/withdraw", &body)).await.unwrap();
+
+    assert_ne!(response.status(), StatusCode::OK);
+}
+
 #[tokio::test]
 async fn withdraw_rejects_an_unknown_action() {
     let router = build_router(test_state(
@@ -1217,8 +1306,6 @@ async fn withdraw_rejects_an_unknown_action() {
     assert_ne!(response.status(), StatusCode::OK);
 }
 
-/// The withdrawal budget is separate from the deposit one, so exhausting deposits must leave
-/// withdrawals usable — a burst of one action cannot strand the other.
 #[tokio::test]
 async fn withdrawals_have_their_own_rate_limit_budget() {
     let handler = FourMicaHandler::new(
@@ -1244,7 +1331,6 @@ async fn withdrawals_have_their_own_rate_limit_budget() {
         },
     ));
 
-    // Exhaust the deposit budget.
     for _ in 0..2 {
         build_router(Arc::clone(&state))
             .oneshot(post_json("/deposit", &deposit_body(None)))
@@ -1264,9 +1350,6 @@ async fn withdrawals_have_their_own_rate_limit_budget() {
     );
 }
 
-/// The counters are reported per action, so an operator can tell which one is being abused.
-/// `/health` is unauthenticated, so it says whether the service is usable and nothing about how
-/// busy it is or what the relayer holds.
 #[tokio::test]
 async fn health_reports_status_only_without_relayers() {
     let relayerless = build_router(test_state(
@@ -1289,7 +1372,73 @@ async fn health_reports_status_only_without_relayers() {
     assert_eq!(payload, json!({ "status": "ok" }));
 }
 
-/// The relayer's entry carries the alerting flag and nothing that identifies or sizes the wallet.
+fn state_serving(networks: &[&str]) -> AppState {
+    let handlers = networks
+        .iter()
+        .map(|network| {
+            FourMicaHandler::new(
+                "4mica-credit".into(),
+                (*network).into(),
+                Arc::new(MockVerifier::success()) as Arc<dyn ReceiptValidator>,
+                Arc::new(MockIssuer::success()) as Arc<dyn GuaranteeIssuer>,
+                payment_domain(),
+                Vec::new(),
+            )
+        })
+        .collect();
+    AppState::new(handlers, None, Vec::new(), Vec::new(), default_guards())
+}
+
+async fn get_json(router: axum::Router, uri: &str) -> Value {
+    let response = router
+        .oneshot(
+            Request::builder()
+                .method("GET")
+                .uri(uri)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    serde_json::from_slice(&to_bytes(response.into_body(), usize::MAX).await.unwrap()).unwrap()
+}
+
+fn listed_networks(supported: &Value) -> Vec<&str> {
+    let mut networks: Vec<&str> = supported["kinds"]
+        .as_array()
+        .expect("kinds array")
+        .iter()
+        .filter_map(|kind| kind["network"].as_str())
+        .collect();
+    networks.dedup();
+    networks
+}
+
+#[tokio::test]
+async fn a_replaced_state_is_what_the_next_request_sees() {
+    let live = LiveState::new(
+        state_serving(&["eip155:84532"]).with_unavailable_networks(vec!["eip155:11155111".into()]),
+    );
+    let router = build_live_router(live.clone());
+
+    let before = get_json(router.clone(), "/supported").await;
+    assert_eq!(listed_networks(&before), vec!["eip155:84532"]);
+    assert_eq!(
+        get_json(router.clone(), "/health").await,
+        json!({ "status": "degraded", "unavailableNetworks": ["eip155:11155111"] })
+    );
+
+    live.replace(state_serving(&["eip155:11155111", "eip155:84532"]));
+
+    let after = get_json(router.clone(), "/supported").await;
+    assert_eq!(
+        listed_networks(&after),
+        vec!["eip155:11155111", "eip155:84532"]
+    );
+    assert_eq!(get_json(router, "/health").await, json!({ "status": "ok" }));
+}
+
 #[test]
 fn relayer_health_exposes_neither_address_nor_balance() {
     let body = serde_json::to_value(super::model::RelayerHealth {
@@ -1304,7 +1453,6 @@ fn relayer_health_exposes_neither_address_nor_balance() {
     );
 }
 
-/// The home route points at the others; it does not repeat `/supported`.
 #[tokio::test]
 async fn home_does_not_list_supported_kinds() {
     let router = build_router(test_state(
@@ -1328,8 +1476,6 @@ async fn home_does_not_list_supported_kinds() {
     assert!(payload.get("supported").is_none());
 }
 
-/// A facilitator with no relayer is a supported deployment, so `/deposit` must answer with a clear
-/// code rather than 404 or a panic.
 #[tokio::test]
 async fn deposit_reports_a_missing_relayer() {
     let state = test_state(
@@ -1370,8 +1516,6 @@ async fn deposit_verify_reports_a_missing_relayer() {
     assert_eq!(payload["invalidReason"], "sponsorship_unavailable");
 }
 
-/// The global limit must engage before any relayer or chain work, so it protects a facilitator
-/// that has no relayer at all — and, more importantly, protects the RPC quota of one that does.
 #[tokio::test]
 async fn deposit_is_rate_limited_globally() {
     let handler = FourMicaHandler::new(
@@ -1415,13 +1559,11 @@ async fn deposit_is_rate_limited_globally() {
         );
     }
 
-    // First two get as far as the relayer lookup; the third is turned away by the limiter.
     assert_eq!(codes[0], "sponsorship_unavailable");
     assert_eq!(codes[1], "sponsorship_unavailable");
     assert_eq!(codes[2], "rate_limited");
 }
 
-/// Throttling is transient and a client should retry; a malformed request never becomes valid.
 #[tokio::test]
 async fn deposit_marks_throttling_as_retryable() {
     let handler = FourMicaHandler::new(
@@ -1464,8 +1606,6 @@ async fn deposit_marks_throttling_as_retryable() {
     assert_eq!(payload["extra"]["retryable"], true);
 }
 
-/// Existing monitoring checks `status == "ok"`, so the enriched payload must stay a superset of
-/// the old one. With no relayer there is nothing to report and the extra fields are omitted.
 #[tokio::test]
 async fn health_stays_backward_compatible_without_a_relayer() {
     let state = test_state(
@@ -1492,8 +1632,6 @@ async fn health_stays_backward_compatible_without_a_relayer() {
     assert!(payload.get("relayers").is_none());
 }
 
-/// The global limit applies before anything else, so the request over it is refused as throttled
-/// while the ones under it fail on their own merits.
 #[tokio::test]
 async fn deposits_over_the_global_limit_are_rate_limited() {
     let handler = FourMicaHandler::new(
@@ -1520,7 +1658,6 @@ async fn deposits_over_the_global_limit_are_rate_limited() {
     ));
     let router = build_router(state);
 
-    // Two get through the global limit and fail on the missing relayer; the third is throttled.
     let mut reasons = Vec::new();
     for _ in 0..3 {
         let response = router
@@ -1544,9 +1681,6 @@ async fn deposits_over_the_global_limit_are_rate_limited() {
     );
 }
 
-/// A missing Permit2 approval must come back with enough structure to act on. The EIP-2612 nonce
-/// is the only value a chain-free client cannot derive for itself, so omitting it would force
-/// every SDK into an `eth_call` — defeating the point of the facilitator.
 #[tokio::test]
 async fn permit2_allowance_error_carries_the_fix() {
     use crate::deposit::DepositError;
@@ -1573,8 +1707,6 @@ async fn permit2_allowance_error_carries_the_fix() {
     assert_eq!(response["extra"]["details"]["eip2612Nonce"], "7");
 }
 
-/// A token without EIP-2612 cannot have its approval sponsored, and the absent nonce is how a
-/// client learns that — it must fall back to an on-chain approve rather than signing a permit.
 #[tokio::test]
 async fn permit2_allowance_error_omits_the_nonce_for_a_non_2612_token() {
     use crate::deposit::DepositError;
@@ -1598,7 +1730,6 @@ async fn permit2_allowance_error_omits_the_nonce_for_a_non_2612_token() {
     );
 }
 
-/// Errors with no structured detail must not grow an empty object.
 #[tokio::test]
 async fn other_errors_carry_no_permit2_detail() {
     use crate::deposit::DepositError;
@@ -1611,7 +1742,6 @@ async fn other_errors_carry_no_permit2_detail() {
     assert!(response["extra"].get("details").is_none());
 }
 
-/// An unparseable `ReceiveAuthorization` must not reach a handler at all — serde rejects it.
 #[tokio::test]
 async fn deposit_rejects_a_malformed_authorization() {
     let state = test_state(
@@ -1631,9 +1761,6 @@ async fn deposit_rejects_a_malformed_authorization() {
     );
 }
 
-/// The wire contract accepts a `ReceiveAuthorization` exactly as `sdk-4mica` serializes it, so the
-/// SDK can post the struct it signed without an intermediate DTO. Guards against a field-name or
-/// hex-encoding drift between the two crates.
 #[test]
 fn deposit_request_accepts_an_sdk_serialized_authorization() {
     use sdk_4mica::contract::Core4Mica::ReceiveAuthorization;
@@ -1662,14 +1789,9 @@ fn deposit_request_accepts_an_sdk_serialized_authorization() {
     assert_eq!(parsed_auth.validBefore, authorization.validBefore);
 }
 
-// ── sponsored net-credit claims ─────────────────────────────────────────────
-//
-// These cover what resolves before core or the chain is consulted. Everything past that —
-// resolving terms from core, simulation, broadcast — needs the live stack.
-
 fn claim_body() -> Value {
     json!({
-        "cycleId": "eth:1800000000",
+        "cycleId": "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913:1800000000",
         "creditor": "0x000000000000000000000000000000000000c0ed",
     })
 }
@@ -1712,8 +1834,6 @@ async fn claim_verify_reports_a_missing_relayer() {
     assert_eq!(payload["invalidReason"], "sponsorship_unavailable");
 }
 
-/// The request's own identifiers are checked before any relayer or core work, so a bad one gets a
-/// precise code even on a facilitator that sponsors nothing.
 #[tokio::test]
 async fn claim_rejects_a_malformed_creditor() {
     let state = test_state(
@@ -1752,6 +1872,38 @@ async fn claim_rejects_a_cycle_id_that_could_escape_its_url() {
         serde_json::from_slice(&to_bytes(response.into_body(), usize::MAX).await.unwrap()).unwrap();
     assert_eq!(payload["success"], false);
     assert_eq!(payload["errorReason"], "invalid_payload");
+}
+
+#[tokio::test]
+async fn claim_and_pay_refuse_the_on_chain_cycle_hash() {
+    let state = test_state(
+        Arc::new(MockVerifier::success()),
+        Arc::new(MockIssuer::success()),
+    );
+    let hash = json!(format!("0x{}", "aa".repeat(32)));
+    let mut claim = claim_body();
+    claim["cycleId"] = hash.clone();
+    let mut pay = pay_body();
+    pay["cycleId"] = hash;
+
+    for (path, body) in [("/clearing/claim", claim), ("/clearing/pay", pay)] {
+        let response = build_router(state.clone())
+            .oneshot(post_json(path, &body))
+            .await
+            .unwrap();
+        let payload: Value =
+            serde_json::from_slice(&to_bytes(response.into_body(), usize::MAX).await.unwrap())
+                .unwrap();
+        assert_eq!(payload["success"], false, "{path}");
+        assert_eq!(payload["errorReason"], "invalid_payload", "{path}");
+        assert!(
+            payload["errorMessage"]
+                .as_str()
+                .unwrap()
+                .contains("cycle_id_text"),
+            "{path}: {payload}"
+        );
+    }
 }
 
 #[tokio::test]
@@ -1814,13 +1966,9 @@ async fn claim_verify_requires_a_cycle() {
     assert_eq!(payload["invalidReason"], "invalid_payload");
 }
 
-// ── sponsored net-debit payments ────────────────────────────────────────────
-//
-// Same coverage boundary as the claim tests: what resolves before core or the chain is consulted.
-
 fn pay_body() -> Value {
     json!({
-        "cycleId": "eth:1800000000",
+        "cycleId": "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913:1800000000",
         "authorization": {
             "from": "0x000000000000000000000000000000000000debb",
             "validAfter": "0",
@@ -1891,23 +2039,19 @@ async fn pay_rejects_a_cycle_id_that_could_escape_its_url() {
     assert_eq!(payload["errorReason"], "invalid_payload");
 }
 
-/// The debtor is `authorization.from` — a request with no authorization at all cannot name one, so
-/// it is refused by deserialization rather than defaulted.
 #[tokio::test]
 async fn pay_requires_an_authorization() {
     let state = test_state(
         Arc::new(MockVerifier::success()),
         Arc::new(MockIssuer::success()),
     );
-    let body = json!({ "cycleId": "eth:1800000000" });
+    let body = json!({ "cycleId": "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913:1800000000" });
 
     let response = build_router(state)
         .oneshot(post_json("/clearing/pay", &body))
         .await
         .unwrap();
 
-    // Either scheme's field can satisfy the request, so a missing authorization is a structured
-    // rejection rather than a deserialization error.
     assert_eq!(response.status(), StatusCode::OK);
     let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
     let payload: PayResponse = serde_json::from_slice(&body).unwrap();
@@ -1915,11 +2059,6 @@ async fn pay_requires_an_authorization() {
     assert_eq!(payload.error_reason.as_deref(), Some("invalid_payload"));
 }
 
-/// POSTs a `/verify` request against a fresh router and decodes the response.
-///
-/// `/verify` answers `200 OK` with `isValid: false` for business-rule rejections, so almost every
-/// test here asserts on the body rather than the status. Collapsing that into one helper keeps the
-/// interesting part of a test — the fixture and the expected reason — on screen.
 async fn post_verify(state: SharedState, request: &VerifyRequest) -> VerifyResponse {
     let response = build_router(state)
         .oneshot(post_json("/verify", request))
@@ -1932,8 +2071,6 @@ async fn post_verify(state: SharedState, request: &VerifyRequest) -> VerifyRespo
     serde_json::from_slice(&body).expect("decode VerifyResponse")
 }
 
-/// Asserts `/verify` rejected the request, and that the message names the actual cause rather than
-/// some unrelated earlier check firing first.
 #[track_caller]
 fn assert_rejected_because(response: &VerifyResponse, expected: &str) {
     assert!(
@@ -1982,10 +2119,6 @@ fn sample_requirements() -> PaymentRequirements {
     }
 }
 
-/// x402 v2 requirements with no validation gate.
-///
-/// `extra` deliberately carries an unrelated key: "extra is present but has no `validation`" must
-/// read as ungated, not as malformed. Resource servers really do put other things here.
 fn sample_requirements_v2(amount: &str) -> PaymentRequirements {
     PaymentRequirements {
         scheme: "4mica-credit".into(),
@@ -2003,8 +2136,6 @@ fn sample_requirements_v2(amount: &str) -> PaymentRequirements {
     }
 }
 
-/// [`sample_requirements_v2`] for 10 units, gated on `validation` — which may be any JSON, so the
-/// malformed cases share this fixture with the well-formed ones.
 fn requirements_gated_on(validation: Value) -> PaymentRequirements {
     let mut reqs = sample_requirements_v2("10");
     reqs.extra = Some(json!({
@@ -2031,8 +2162,6 @@ fn payment_payload_v1_with_scheme(scheme: &str, network: &str, amount: &str) -> 
     serde_json::from_value(value).expect("failed to deserialize payment payload v1")
 }
 
-/// Validator identity used across the validation-gated fixtures. A URL rather than an address —
-/// core whitelists validators by identity string, not by contract address.
 const TEST_VALIDATOR: &str = "https://validator.example";
 const TEST_SUBJECT: &str = "0xcccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc";
 
@@ -2040,7 +2169,6 @@ fn payment_payload_v2(amount: &str) -> X402PaymentPayload {
     payment_payload_v2_inner(amount, None)
 }
 
-/// x402 v2 envelope whose payment is gated on a validation requirement.
 fn payment_payload_v2_validated(amount: &str, validator: &str) -> X402PaymentPayload {
     payment_payload_v2_inner(
         amount,
@@ -2048,8 +2176,6 @@ fn payment_payload_v2_validated(amount: &str, validator: &str) -> X402PaymentPay
     )
 }
 
-/// The x402 version lives in the envelope; the payment inside is always at the current payload
-/// version, with validation an optional field rather than a separate variant.
 fn payment_payload_v2_inner(amount: &str, validation: Option<Value>) -> X402PaymentPayload {
     let recipient = format!("{:#x}", recipient_address());
     let asset = format!("{:#x}", asset_address());
@@ -2076,17 +2202,14 @@ fn payment_payload_v2_inner(amount: &str, validation: Option<Value>) -> X402Paym
 
 const CYCLE_ID: B256 = B256::repeat_byte(0x33);
 
-/// The payer every fixture pays from. A fixed key so the fixtures are deterministic.
 fn payer() -> PrivateKeySigner {
     PrivateKeySigner::from_bytes(&B256::repeat_byte(0xbb)).expect("payer key")
 }
 
-/// The ClearingHouse domain the test handler checks payer signatures under.
 fn payment_domain() -> Eip712Domain {
     rpc::clearing_house_domain(11155111, Address::repeat_byte(0x04))
 }
 
-/// Wraps a payment payload in `{ payload, signature }`, signed by `signer`.
 fn signed_with(signer: &PrivateKeySigner, payload: Value) -> Value {
     let request: PaymentRequestPayload =
         serde_json::from_value(payload.clone()).expect("payment payload");
@@ -2098,7 +2221,6 @@ fn signed_with(signer: &PrivateKeySigner, payload: Value) -> Value {
     })
 }
 
-/// [`signed_with`] the payer the payload names.
 fn signed(payload: Value) -> Value {
     signed_with(&payer(), payload)
 }
@@ -2117,7 +2239,6 @@ fn payload_json(recipient: &str, asset: &str, amount: &str) -> Value {
     })
 }
 
-/// The payment the fixtures above sign for 10 units.
 fn sample_payload() -> PaymentRequestPayload {
     serde_json::from_value(payload_json(
         &format!("{:#x}", recipient_address()),
@@ -2127,7 +2248,6 @@ fn sample_payload() -> PaymentRequestPayload {
     .expect("payload")
 }
 
-/// The guarantee core issues for `payload`.
 fn guarantee_for(payload: &PaymentRequestPayload) -> Guarantee {
     Guarantee::from_payment(payload, U256::from_be_bytes(payload.cycle_id().0)).expect("guarantee")
 }
@@ -2338,6 +2458,7 @@ impl MockIssuer {
                 original_code: None,
                 details: None,
                 refused: false,
+                recipient: None,
             }),
             issue_calls: AtomicUsize::new(0),
         }
@@ -2350,6 +2471,7 @@ impl MockIssuer {
                 original_code: Some(code.into()),
                 details: Some(details),
                 refused: true,
+                recipient: None,
             }),
             issue_calls: AtomicUsize::new(0),
         }
@@ -2372,4 +2494,79 @@ impl GuaranteeIssuer for MockIssuer {
             }),
         }
     }
+}
+
+fn answering(
+    outcomes: &'static [Result<u32, &'static str>],
+) -> impl Fn(usize) -> std::pin::Pin<Box<dyn Future<Output = Result<u32, &'static str>> + Send>> {
+    move |index| Box::pin(async move { outcomes[index] })
+}
+
+#[tokio::test]
+async fn the_first_network_whose_core_answers_is_used() {
+    let chosen = first_accepted(
+        &[0, 1, 2],
+        answering(&[Err("no such cycle"), Ok(7), Ok(9)]),
+        Result::is_ok,
+    )
+    .await;
+    assert_eq!(chosen, Some((1, Ok(7))));
+}
+
+#[tokio::test]
+async fn a_request_no_network_resolves_keeps_the_first_networks_refusal() {
+    let chosen = first_accepted(
+        &[0, 1],
+        answering(&[Err("no such cycle"), Err("core down")]),
+        Result::is_ok,
+    )
+    .await;
+    assert_eq!(chosen, Some((0, Err("no such cycle"))));
+}
+
+#[tokio::test]
+async fn an_answer_beats_an_earlier_failure_when_no_network_is_accepted() {
+    let chosen = first_accepted(
+        &[0, 1],
+        answering(&[Err("core down"), Ok(0)]),
+        |outcome| matches!(outcome, Ok(n) if *n > 0),
+    )
+    .await;
+    assert_eq!(chosen, Some((1, Ok(0))));
+}
+
+#[tokio::test]
+async fn later_networks_are_not_asked_once_one_is_accepted() {
+    let asked = AtomicUsize::new(0);
+    let chosen = first_accepted(
+        &[0, 1, 2],
+        |index: usize| {
+            asked.fetch_add(1, Ordering::SeqCst);
+            Box::pin(async move { Ok::<usize, &str>(index) })
+        },
+        Result::is_ok,
+    )
+    .await;
+    assert_eq!(chosen, Some((0, Ok(0))));
+    assert_eq!(asked.load(Ordering::SeqCst), 1);
+}
+
+#[tokio::test]
+async fn a_sweep_prefers_the_first_network_with_open_credits() {
+    let chosen = first_accepted(
+        &[0, 1],
+        |index: usize| {
+            Box::pin(async move { Ok::<Vec<u32>, &str>(if index == 0 { vec![] } else { vec![4] }) })
+        },
+        |outcome| matches!(outcome, Ok(credits) if !credits.is_empty()),
+    )
+    .await;
+    assert_eq!(chosen, Some((1, Ok(vec![4]))));
+}
+
+#[tokio::test]
+async fn no_networks_means_nothing_is_chosen() {
+    let none: [usize; 0] = [];
+    let chosen = first_accepted(&none, answering(&[]), Result::is_ok).await;
+    assert_eq!(chosen, None);
 }

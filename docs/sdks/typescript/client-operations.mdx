@@ -7,7 +7,7 @@ description: "Deposit collateral, sign payments, issue guarantees, and settle cl
 
 Every field on the client is an intent-builder sub-client: an entry captures what to do (`client.deposit.of(...)`), a route pin narrows how (`.selfFunded()`), and a terminal does it (`.send()`, `.approve()`, `.action()`).
 
-Settlement is **cycle-based**. Core nets each participant's obligations for a clearing cycle into a single net-debit or net-credit committed to an on-chain Merkle root. Participants settle by fetching their prepared clearing action (contract address, amount, and Merkle proof) from core, then calling the `ClearingHouse`. `cycleId` is core's text cycle id (`cycle_id_text` in clearing proofs and actions, `"{asset}:{period_start}"`); core does not resolve the on-chain `bytes32` id in this path.
+Settlement is **cycle-based**. Core nets each participant's obligations for a settlement cycle into a single net debit or net credit per asset, committed to an on-chain Merkle root. Participants settle by fetching their prepared clearing action (contract address, amount, and Merkle proof) from core, then calling the `ClearingHouse`. `cycleId` is core's text cycle id (`cycle_id_text` in clearing proofs and actions, `"{asset}:{period_start}"`); core does not resolve the on-chain `bytes32` id in this path.
 
 ## Deposits and withdrawals
 
@@ -26,30 +26,41 @@ const payload = await client.payment.newPayment(
 const request = await client.payment.signRequest(payload);
 ```
 
-To deposit an ERC20 token, grant the allowance first:
+An ERC-20 deposit needs no allowance when a facilitator is configured, which it is once you name a hosted network. `send()` then takes a [gasless route](#gasless-routes):
+
+```ts
+await client.deposit.of(tokenAddress, "1000").send();
+```
+
+Only a self-funded ERC-20 deposit, the wallet's own transaction, needs an allowance first:
 
 ```ts
 await client.deposit.of(tokenAddress, "1000").selfFunded().approve();
-await client.deposit.of(tokenAddress, "1000").send();
+await client.deposit.of(tokenAddress, "1000").selfFunded().send();
 ```
 
 <Note>
   `approve()` returns `undefined` when the existing allowance is already
-  sufficient. A deposit with a missing allowance is refused with a typed
-  `Erc20AllowanceRequiredError` before any gas is spent.
+  sufficient. A self-funded deposit with a missing allowance is refused with a
+  typed `Erc20AllowanceRequiredError` before any gas is spent.
 </Note>
 
-Withdrawals are timelocked, one builder per step:
+A withdrawal waits out a grace period, one builder per step:
 
 ```ts
 await client.withdraw.request(tokenAddress, "500").send(); // grace period starts
-await client.withdraw.cancel(tokenAddress).send(); // before the timelock expires
-await client.withdraw.finalize(tokenAddress).send(); // after it elapses
+await client.withdraw.cancel(tokenAddress).send(); // any time before it is finalized
+await client.withdraw.finalize(tokenAddress).send(); // after the grace period ends
 ```
+
+`client.withdraw.requestTo(tokenAddress, "500", recipient)` requests a withdrawal that pays
+`recipient` instead of the signer, with the same routes as `request`. The recipient is fixed
+until the request is finalized or cancelled, and finalization pays it whoever submits it. It
+needs a `Treasury` that has `requestWithdrawalTo`.
 
 ## Payment guarantees
 
-The payer signs a payment; the recipient redeems it for the operator's receipt and verifies it:
+The payer signs a payment; the recipient redeems it for core's guarantee receipt and verifies it:
 
 ```ts
 // Payer side
@@ -59,7 +70,7 @@ const request = await client.payment.signRequest(payload);
 // Recipient side
 const receipt = await client.payment.issueGuarantee(request);
 
-// Verify: check the operator's ECDSA signature offline and decode the guarantee
+// Verify: check the ECDSA signature of core's guarantee signer offline and decode the guarantee
 const guarantee = await client.payment.verifyGuarantee(receipt);
 // guarantee.client, guarantee.recipient, guarantee.amount, guarantee.asset, …
 ```
@@ -68,16 +79,19 @@ const guarantee = await client.payment.verifyGuarantee(receipt);
 
 - `newPayment(recipient, amount, asset?)` — a payment payload scoped to the asset's active settlement cycle.
 - `signRequest(payload)` — sign the payload as the payer, returning a `PaymentRequest`.
-- `issueGuarantee(request)` — redeem a signed request for the operator's `GuaranteeReceipt`.
-- `verifyGuarantee(receipt)` — check the receipt was signed by the operator signer core publishes, and return the `Guarantee` it attests.
-- `listReceived()` — payments guaranteed to the signer as a recipient.
+- `issueGuarantee(request)` — redeem a signed request for core's `GuaranteeReceipt`.
+- `verifyGuarantee(receipt)` — check the receipt was signed by the guarantee signer core publishes, and return the `Guarantee` it attests.
+- `listReceived(cycleId, page?)` — the guarantees issued to the signer, as a recipient, in one cycle, a page at a time: payer, request id, amount and status. `cycleId` is the cycle's on-chain `bytes32` id; `(await client.payment.activeCycle(asset)).cycleId` is the open one.
+- `listIssued(cycleId, page?)` — the guarantees the signer issued in one cycle, a page at a time. `cycleId` is the cycle's on-chain `bytes32` id.
 - `checkpointActiveCycle(asset?)` / `checkpointCycle(asset, cycleId)` — sign and submit a checkpoint (see [Checkpoints](#checkpoints)).
 
 <Note>
   Verification is offline. A service that never builds a `Client` can run the
   same check with `verifyGuaranteeReceipt(receipt,
   guaranteeRegistryDomain(chainId, guaranteeRegistryAddress), guaranteeSigner)`,
-  taking the three values from core's public parameters.
+  taking `chainId`, `guaranteeRegistryAddress`, and `guaranteeSigner` from core's
+  public parameters (`chain_id`, `guarantee_registry_address`, and
+  `guarantee_signer` in [`GET /core/public-params`](/api-reference/operator/public-params)).
 </Note>
 
 ## Settling a cleared cycle
@@ -89,7 +103,7 @@ The debtor pays what they owe; the creditor claims what they are owed. Terms alw
 `client.settle()` on a `FourMica` session asks core which positions are open, pays each debit and claims each credit, and returns one result per position. A position that fails does not stop the others.
 
 ```ts
-await using client = await FourMica.connect();
+await using client = await FourMica.connect({ network: "base-sepolia" });
 
 for (const result of await client.settle()) {
   const { position, action, status } = result;
@@ -112,7 +126,7 @@ A debit is paid gaslessly where a facilitator can relay it. Otherwise the wallet
 
 `client.settle({ only: "pay" })` settles only what the wallet owes, and `{ only: "claim" }` only what it is owed. Pay first if you settle in two steps: an unpaid debit is taken from the wallet's collateral once its deadline passes.
 
-`client.positions()` lists the same positions without settling anything: `role` (`"debtor"` or `"creditor"`), `amount`, `asset`, `payBy`, `finalAt`, and `cycle`, the id the calls below take.
+`client.positions()` lists the same positions without settling anything: `role` (`"debtor"` or `"creditor"`), `amount`, `asset`, `payBy`, `finalAt`, `commitConfirmed`, `cycle` (the text id the calls below take), and `cycleId` (the cycle's on-chain `bytes32` id). Until `commitConfirmed` is true, both times are core's estimate.
 
 ### One cycle
 
@@ -135,7 +149,7 @@ await client.settlement.claim(cycleId).creditor(creditorAddress).send();
 const action = await client.settlement.pay(cycleId).action();
 ```
 
-To see what a cycle's debit is made of, `client.payment.listIssued(position.cycleId)` lists the guarantees the wallet issued in it: recipient, request id, amount and status. It returns one page; pass its `nextCursor` back as `after` for the next.
+To see what a cycle's debit is made of, `client.payment.listIssued(position.cycleId)` lists the guarantees the wallet issued in it: recipient, request id, amount and status. `listReceived(position.cycleId)` lists a credit's side the same way, with the payer in place of the recipient. It takes the cycle's on-chain `bytes32` id (`cycleId` on a position), not the text id that `pay` and `claim` take. It returns one page; pass its `nextCursor` back as `after` for the next.
 
 ```ts
 let page = await client.payment.listIssued(position.cycleId);
@@ -154,7 +168,8 @@ its own expense. Every route credits the authorization's signer — the choice o
 pays — and the receipt's `route` field reports which one ran.
 
 ```ts
-// Auto route: EIP-3009, then Permit2 with the approval sponsored, then self-funded.
+// Auto route: EIP-3009, then Permit2 with the approval sponsored, then self-funded
+// only if Permit2 still needs an approval. Other facilitator refusals are thrown.
 await client.deposit.of(usdc, 1_000_000n).send();
 
 // Pin a scheme; a pinned route fails rather than trying another one.
@@ -177,7 +192,8 @@ await client.settlement.pay(cycleId).gasless().send();
   `client.deposit.isGaslessAvailable()` reports whether a facilitator is
   configured at all. A rejection surfaces as `FacilitatorRejectedError`
   carrying the facilitator's snake_case reason (such as `rate_limited`) as
-  `code`; an `OutcomeUnknownError` means the facilitator
+  `code`, except `sponsorship_unavailable` (`FacilitatorNotConfiguredError`)
+  and `permit2_allowance_required` (`Permit2AllowanceRequiredError`); an `OutcomeUnknownError` means the facilitator
   may already have submitted — do not blindly retry it.
 </Note>
 

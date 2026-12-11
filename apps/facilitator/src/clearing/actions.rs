@@ -1,29 +1,20 @@
-//! Resolving a clearing cycle's terms from core.
-//!
-//! The client names only a cycle and a participant; everything the transaction actually depends
-//! on — the ClearingHouse address, the amount, the Merkle proof — comes from here. That is the
-//! whole security argument for the endpoints: a caller cannot aim the relayer's key at another
-//! contract, nor settle an amount the committed leaf does not fix.
-//!
-//! Reading another participant's terms needs the facilitator role on core, which is why this
-//! carries the same [`AuthSession`] the guarantee issuer uses.
-
 use std::str::FromStr;
 use std::sync::Arc;
 
 use alloy::primitives::{Address, B256, U256};
-use reqwest::Url;
-use rpc::{ClearingParticipantRole, ClearingSettlementAction, ClearingSettlementActionResponse};
-use serde::Deserialize;
+use reqwest::{StatusCode, Url};
+use rpc::{
+    ApiClientError, ClearingParticipantRole, ClearingPositionsResponse, ClearingSettlementAction,
+    ClearingSettlementActionResponse, RpcProxy,
+};
 use serde::de::DeserializeOwned;
 use tracing::warn;
 
-use crate::auth::AuthSession;
+use crate::auth::{AuthSession, SessionError};
 use crate::error_body::parse_error_message;
 
 use super::{ClaimError, PayError};
 
-/// Everything `claimNetCreditFor` needs, resolved from core rather than taken from the caller.
 #[derive(Debug, Clone)]
 pub struct ClaimTerms {
     pub clearing_house: Address,
@@ -33,9 +24,6 @@ pub struct ClaimTerms {
     pub proof: Vec<B256>,
 }
 
-/// Everything `payNetDebitWithAuthorization` needs except the debtor's signature, resolved from
-/// core rather than taken from the caller. `asset` is what the authorization's digest is built
-/// against; core never serves a native-asset debit here (see [`parse_pay_terms`]).
 #[derive(Debug, Clone)]
 pub struct PayTerms {
     pub clearing_house: Address,
@@ -46,22 +34,27 @@ pub struct PayTerms {
     pub proof: Vec<B256>,
 }
 
+const CLIENT_NAME: &str = concat!("facilitator-4mica/", env!("CARGO_PKG_VERSION"));
+
 pub struct ClearingActions {
     client: reqwest::Client,
+    core: RpcProxy,
     base_url: Url,
     auth: Option<Arc<AuthSession>>,
 }
 
 impl ClearingActions {
     pub fn new(base_url: Url, auth: Option<Arc<AuthSession>>) -> Self {
+        let core = RpcProxy::new_with_sdk_client(base_url.as_str(), CLIENT_NAME)
+            .expect("an already-parsed URL and a static client name");
         Self {
             client: reqwest::Client::new(),
+            core,
             base_url,
             auth,
         }
     }
 
-    /// The terms of `creditor`'s net credit for `cycle_id`.
     pub async fn claim_terms(
         &self,
         cycle_id: &str,
@@ -74,7 +67,6 @@ impl ClearingActions {
         parse_terms(action, creditor)
     }
 
-    /// The terms of `debtor`'s net debit for `cycle_id`.
     pub async fn pay_terms(&self, cycle_id: &str, debtor: Address) -> Result<PayTerms, PayError> {
         let action = self
             .fetch_action(cycle_id, debtor, "pay_net_debit")
@@ -84,16 +76,50 @@ impl ClearingActions {
     }
 
     pub async fn open_credits(&self, creditor: Address) -> Result<Vec<OpenCredit>, ClaimError> {
-        let mut url = self.base_url.clone();
-        url.set_path(&format!("core/participants/{creditor:#x}/positions"));
-        let positions: PositionsResponse = self
-            .get_json(url)
+        let participant = format!("{creditor:#x}");
+        let positions = self
+            .call_core(|core| {
+                let participant = participant.clone();
+                async move { core.list_participant_positions(participant).await }
+            })
             .await
             .map_err(ClaimError::ActionUnavailable)?;
         Ok(open_credits_in(positions))
     }
 
-    /// GETs core's clearing-action endpoint; the error is the reason the action was unavailable.
+    async fn call_core<T, Fut>(&self, call: impl Fn(RpcProxy) -> Fut) -> Result<T, String>
+    where
+        Fut: Future<Output = Result<T, ApiClientError>>,
+    {
+        let result = match &self.auth {
+            None => call(self.core.clone()).await.map_err(SessionError::Call),
+            Some(auth) => {
+                auth.with_token(
+                    |token| call(self.core.clone().with_bearer_token(token)),
+                    |err: &ApiClientError| err.status() == Some(StatusCode::UNAUTHORIZED),
+                )
+                .await
+            }
+        };
+        match result {
+            Ok(value) => Ok(value),
+            Err(SessionError::Call(ApiClientError::Api {
+                status, message, ..
+            })) => Err(format!("core returned {status}: {message}")),
+            Err(SessionError::Call(ApiClientError::Decode(err))) => {
+                Err(format!("could not decode core's response: {err}"))
+            }
+            Err(SessionError::Call(err)) => {
+                warn!(error = %err, "could not reach core");
+                Err("could not reach core".to_string())
+            }
+            Err(SessionError::Auth(err)) => {
+                warn!(error = %err, "could not authenticate with core");
+                Err("could not authenticate with core".to_string())
+            }
+        }
+    }
+
     async fn fetch_action(
         &self,
         cycle_id: &str,
@@ -109,33 +135,61 @@ impl ClearingActions {
     }
 
     async fn get_json<T: DeserializeOwned>(&self, url: Url) -> Result<T, String> {
-        let mut request = self.client.get(url);
-        if let Some(auth) = &self.auth {
-            let token = auth.access_token().await.map_err(|err| {
-                warn!(error = %err, "could not authenticate with core");
-                "could not authenticate with core".to_string()
-            })?;
+        let body = match &self.auth {
+            None => self.get(&url, None).await,
+            Some(auth) => {
+                let fetched = auth
+                    .with_token(
+                        |token| self.get(&url, Some(token)),
+                        |failure: &CoreFailure| failure.status == Some(StatusCode::UNAUTHORIZED),
+                    )
+                    .await;
+                match fetched {
+                    Ok(body) => Ok(body),
+                    Err(SessionError::Call(failure)) => Err(failure),
+                    Err(SessionError::Auth(err)) => {
+                        warn!(error = %err, "could not authenticate with core");
+                        return Err("could not authenticate with core".to_string());
+                    }
+                }
+            }
+        }
+        .map_err(|failure| failure.message)?;
+
+        serde_json::from_slice(&body)
+            .map_err(|err| format!("could not decode core's response: {err}"))
+    }
+
+    async fn get(&self, url: &Url, token: Option<String>) -> Result<Vec<u8>, CoreFailure> {
+        let mut request = self.client.get(url.clone());
+        if let Some(token) = token {
             request = request.bearer_auth(token);
         }
 
         // Transport errors are logged here and not returned: they name the URL they failed against.
         let unreachable = |err: reqwest::Error| {
             warn!(error = %err, "could not reach core");
-            "could not reach core".to_string()
+            CoreFailure {
+                status: None,
+                message: "could not reach core".to_string(),
+            }
         };
         let response = request.send().await.map_err(unreachable)?;
         let status = response.status();
-        let bytes = response.bytes().await.map_err(unreachable)?;
+        let body = response.bytes().await.map_err(unreachable)?;
         if !status.is_success() {
-            return Err(format!(
-                "core returned {status}: {}",
-                parse_error_message(&bytes)
-            ));
+            return Err(CoreFailure {
+                status: Some(status),
+                message: format!("core returned {status}: {}", parse_error_message(&body)),
+            });
         }
-
-        serde_json::from_slice(&bytes)
-            .map_err(|err| format!("could not decode core's response: {err}"))
+        Ok(body.to_vec())
     }
+}
+
+struct CoreFailure {
+    status: Option<StatusCode>,
+    message: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -144,19 +198,7 @@ pub struct OpenCredit {
     pub cycle_id_text: String,
 }
 
-#[derive(Debug, Deserialize)]
-struct PositionsResponse {
-    positions: Vec<Position>,
-}
-
-#[derive(Debug, Deserialize)]
-struct Position {
-    cycle_id: String,
-    cycle_id_text: String,
-    role: ClearingParticipantRole,
-}
-
-fn open_credits_in(positions: PositionsResponse) -> Vec<OpenCredit> {
+fn open_credits_in(positions: ClearingPositionsResponse) -> Vec<OpenCredit> {
     positions
         .positions
         .into_iter()
@@ -168,8 +210,6 @@ fn open_credits_in(positions: PositionsResponse) -> Vec<OpenCredit> {
         .collect()
 }
 
-/// Converts core's response into typed terms, refusing anything that does not describe the claim
-/// that was asked for.
 fn parse_terms(
     action: ClearingSettlementActionResponse,
     creditor: Address,
@@ -180,8 +220,7 @@ fn parse_terms(
         });
     }
 
-    // Core echoes the participant it proved. A disagreement means the proof belongs to someone
-    // else, and submitting it would pay them instead.
+    // Core echoes the participant it proved: a mismatch means the proof is someone else's.
     let proven =
         parse_address(&action.participant, "participant").map_err(ClaimError::ActionUnavailable)?;
     if proven != creditor {
@@ -207,9 +246,6 @@ fn parse_terms(
     })
 }
 
-/// Converts core's response into typed debit terms, refusing anything that does not describe the
-/// payment that was asked for — including a native-asset cycle, which has no authorization to pull
-/// funds with.
 fn parse_pay_terms(
     action: ClearingSettlementActionResponse,
     debtor: Address,
@@ -220,8 +256,7 @@ fn parse_pay_terms(
         });
     }
 
-    // Core echoes the participant it proved. A disagreement means the proof belongs to someone
-    // else, and the leaf would not verify against this debtor.
+    // Core echoes the participant it proved: a mismatch means the proof is someone else's.
     let proven =
         parse_address(&action.participant, "participant").map_err(PayError::ActionUnavailable)?;
     if proven != debtor {
@@ -283,7 +318,7 @@ mod tests {
             function_name: "claimNetCredit".to_string(),
             action,
             cycle_id: format!("{:#x}", B256::repeat_byte(0xaa)),
-            cycle_id_text: "eth:1800000000".to_string(),
+            cycle_id_text: "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913:1800000000".to_string(),
             asset_address: Address::ZERO.to_string(),
             participant: participant.to_string(),
             amount: "1000".to_string(),
@@ -306,8 +341,6 @@ mod tests {
         assert_eq!(terms.proof, vec![B256::repeat_byte(0xbb)]);
     }
 
-    /// A debit action carries a payable value and a debtor's proof; submitting it as a claim would
-    /// be a different transaction entirely.
     #[test]
     fn a_debit_action_is_refused() {
         let err = parse_terms(
@@ -318,8 +351,6 @@ mod tests {
         assert_eq!(err.code(), ErrorCode::ClearingActionMismatch);
     }
 
-    /// The proof proves whoever core names. Submitting one for a different creditor would pay them
-    /// instead of the account the caller asked about.
     #[test]
     fn a_proof_for_another_participant_is_refused() {
         let other = address!("000000000000000000000000000000000000dead");
@@ -355,8 +386,6 @@ mod tests {
         assert_eq!(terms.proof, vec![B256::repeat_byte(0xbb)]);
     }
 
-    /// The mirror image of `a_debit_action_is_refused`: a claim action pays out rather than pulls
-    /// in, and submitting it as a payment would be a different transaction entirely.
     #[test]
     fn a_claim_action_is_refused_for_a_payment() {
         let mut action = pay_response(DEBTOR, TOKEN);
@@ -373,13 +402,44 @@ mod tests {
         assert_eq!(err.code(), ErrorCode::ClearingActionMismatch);
     }
 
-    /// A native cycle has no token to sign an authorization against, so the request is refused
-    /// outright rather than failing later as an unusable digest.
     #[test]
     fn a_native_asset_debit_is_refused() {
         let err =
             parse_pay_terms(pay_response(DEBTOR, Address::ZERO), DEBTOR).expect_err("native asset");
         assert_eq!(err.code(), ErrorCode::InvalidPayload);
+    }
+
+    #[tokio::test]
+    async fn a_token_core_no_longer_accepts_is_replaced_and_the_request_sent_again() {
+        let core = crate::fake_core::FakeCore::start().await;
+        let actions = ClearingActions::new(core.url.clone(), Some(core.session()));
+        let cycle = "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913:1800000000";
+        actions.claim_terms(cycle, CREDITOR).await.expect("terms");
+
+        core.rotate_signing_key();
+        let terms = actions.claim_terms(cycle, CREDITOR).await.expect("terms");
+
+        assert_eq!(terms.amount, U256::from(1_000u64));
+        assert_eq!(core.rejected(), 1);
+        assert_eq!(core.refreshes(), 1);
+    }
+
+    #[tokio::test]
+    async fn open_credits_survive_a_rotated_token() {
+        let core = crate::fake_core::FakeCore::start().await;
+        let actions = ClearingActions::new(core.url.clone(), Some(core.session()));
+        actions.open_credits(CREDITOR).await.expect("credits");
+
+        core.rotate_signing_key();
+        let credits = actions.open_credits(CREDITOR).await.expect("credits");
+
+        assert_eq!(credits.len(), 1);
+        assert_eq!(
+            credits[0].cycle_id_text,
+            "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913:1800000000"
+        );
+        assert_eq!(core.rejected(), 1);
+        assert_eq!(core.refreshes(), 1);
     }
 
     #[test]

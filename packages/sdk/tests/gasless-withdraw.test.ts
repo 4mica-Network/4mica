@@ -20,6 +20,7 @@ import {
 } from "./helpers/ctx";
 
 const AMOUNT = 1000n;
+const RECIPIENT = "0x90F79bf6EB2c4f870365E785982E1f101E93b906";
 const TX_HASH = `0x${"cd".repeat(32)}`;
 
 const success = (extra: Record<string, unknown> = {}) => ({
@@ -147,6 +148,115 @@ describe("gasless withdrawals", () => {
         .authorization(authorization)
         .send(),
     ).rejects.toThrow(InvalidParamsError);
+  });
+
+  it("a request to a recipient posts its own action and signed recipient", async () => {
+    const seen: { path?: string; body?: Record<string, unknown> } = {};
+    const client = withdrawClient((path, body) => {
+      seen.path = path;
+      seen.body = body;
+      return success({ recipient: RECIPIENT.toLowerCase() });
+    });
+
+    const receipt = await client
+      .requestTo(TOKEN_ADDRESS, AMOUNT, RECIPIENT)
+      .gasless()
+      .send();
+
+    expect(seen.path).toBe("/withdraw");
+    expect(seen.body?.action).toBe("requestTo");
+    const authorization = seen.body?.authorization as Record<string, unknown>;
+    expect(authorization.user).toBe(TEST_ADDRESS);
+    expect(authorization.recipient).toBe(RECIPIENT);
+    expect(authorization.amount).toBe(`0x${AMOUNT.toString(16)}`);
+    expect(receipt).toMatchObject({
+      route: Route.Gasless,
+      account: TEST_ADDRESS,
+      recipient: RECIPIENT,
+    });
+  });
+
+  it("refuses a facilitator that echoes another recipient", async () => {
+    const client = withdrawClient(() =>
+      success({ recipient: "0x00000000000000000000000000000000000000Be" }),
+    );
+    await expect(
+      client.requestTo(TOKEN_ADDRESS, AMOUNT, RECIPIENT).gasless().send(),
+    ).rejects.toThrow(OutcomeUnknownError);
+  });
+
+  it("refuses a zero or malformed recipient before signing anything", () => {
+    const client = withdrawClient(() => success());
+    expect(() =>
+      client.requestTo(
+        TOKEN_ADDRESS,
+        AMOUNT,
+        "0x0000000000000000000000000000000000000000",
+      ),
+    ).toThrow(/use request\(\) to be paid at your own address/);
+    expect(() => client.requestTo(TOKEN_ADDRESS, AMOUNT, "0xnope")).toThrow(
+      InvalidParamsError,
+    );
+  });
+
+  it("a request to a recipient falls back to the wallet's own transaction", async () => {
+    const calls: unknown[][] = [];
+    const gateway: Partial<ContractGateway> = {
+      requestWithdrawalTo: (async (...args: unknown[]) => {
+        calls.push(args);
+        return { transactionHash: "0xtx", status: "success" };
+      }) as never,
+    };
+    // A facilitator that predates the action refuses its body outright.
+    const client = withdrawClient(
+      () => ({ status: 422, text: "unknown variant `requestTo`" }),
+      gateway,
+    );
+
+    const receipt = await client
+      .requestTo(TOKEN_ADDRESS, AMOUNT, RECIPIENT)
+      .send();
+
+    expect(receipt).toMatchObject({
+      route: Route.SelfFunded,
+      recipient: RECIPIENT,
+    });
+    expect(calls).toEqual([[AMOUNT, RECIPIENT, TOKEN_ADDRESS, undefined]]);
+  });
+
+  it("refuses an attached authorization that pays someone else", async () => {
+    const client = withdrawClient(() => success());
+    const authorization = await client
+      .requestTo(TOKEN_ADDRESS, AMOUNT, RECIPIENT)
+      .gasless()
+      .sign();
+    await expect(
+      client
+        .requestTo(
+          TOKEN_ADDRESS,
+          AMOUNT,
+          "0x00000000000000000000000000000000000000Be",
+        )
+        .gasless()
+        .authorization(authorization)
+        .send(),
+    ).rejects.toThrow(InvalidParamsError);
+  });
+
+  it("verifies a request to a recipient on the verify route only", async () => {
+    const seen: { paths: string[]; body?: Record<string, unknown> } = {
+      paths: [],
+    };
+    const client = withdrawClient((path, body) => {
+      seen.paths.push(path);
+      seen.body = body;
+      return { json: { isValid: true } };
+    });
+    const builder = client.requestTo(TOKEN_ADDRESS, AMOUNT, RECIPIENT);
+    const authorization = await builder.gasless().sign();
+    await builder.gasless().authorization(authorization).verify();
+    expect(seen.paths).toEqual(["/withdraw/verify"]);
+    expect(seen.body?.action).toBe("requestTo");
   });
 
   it("request verify hits the verify route only", async () => {

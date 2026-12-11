@@ -50,6 +50,18 @@ sol! {
         bytes32 nonce;
     }
 
+    /// Core4Mica's signed struct for a withdrawal request that pays `recipient` instead of the
+    /// user. Its own type, so neither signature can be redeemed as the other.
+    struct RequestWithdrawalTo {
+        address user;
+        address asset;
+        uint256 amount;
+        address recipient;
+        uint256 validAfter;
+        uint256 validBefore;
+        bytes32 nonce;
+    }
+
     /// Core4Mica's signed struct for cancelling a pending withdrawal request. No amount: a
     /// cancellation clears whatever request is outstanding for `asset`.
     struct CancelWithdrawal {
@@ -229,6 +241,30 @@ pub fn eip712_digest_for_request_withdrawal(
     eip712_digest(domain_separator, message.eip712_hash_struct())
 }
 
+/// EIP-712 signing hash for a sponsored `requestWithdrawalToWithAuthorization`.
+#[allow(clippy::too_many_arguments)]
+pub fn eip712_digest_for_request_withdrawal_to(
+    domain_separator: B256,
+    user: Address,
+    asset: Address,
+    amount: U256,
+    recipient: Address,
+    valid_after: U256,
+    valid_before: U256,
+    nonce: B256,
+) -> B256 {
+    let message = RequestWithdrawalTo {
+        user,
+        asset,
+        amount,
+        recipient,
+        validAfter: valid_after,
+        validBefore: valid_before,
+        nonce,
+    };
+    eip712_digest(domain_separator, message.eip712_hash_struct())
+}
+
 /// EIP-712 signing hash for a sponsored `cancelWithdrawalWithAuthorization`.
 pub fn eip712_digest_for_cancel_withdrawal(
     domain_separator: B256,
@@ -260,6 +296,11 @@ mod deposit_tests {
     const PERMIT2_TYPE: &str = "PermitTransferFrom(TokenPermissions permitted,address spender,uint256 nonce,uint256 deadline)TokenPermissions(address token,uint256 amount)";
     // Must match Core4Mica's REQUEST_WITHDRAWAL_TYPEHASH / CANCEL_WITHDRAWAL_TYPEHASH exactly.
     const REQUEST_WITHDRAWAL_TYPE: &str = "RequestWithdrawal(address user,address asset,uint256 amount,uint256 validAfter,uint256 validBefore,bytes32 nonce)";
+    /// Computed independently with viem's `hashTypedData`; the TypeScript and Python SDKs pin the
+    /// same value for the same inputs.
+    const SHARED_REQUEST_TO_DIGEST: B256 =
+        b256!("1717ed84b0287b81c90cacfa424d1110165efd561df2c7c9c42ea432b96f8f4b");
+    const REQUEST_WITHDRAWAL_TO_TYPE: &str = "RequestWithdrawalTo(address user,address asset,uint256 amount,address recipient,uint256 validAfter,uint256 validBefore,bytes32 nonce)";
     const CANCEL_WITHDRAWAL_TYPE: &str = "CancelWithdrawal(address user,address asset,uint256 validAfter,uint256 validBefore,bytes32 nonce)";
 
     #[test]
@@ -410,6 +451,79 @@ mod deposit_tests {
             nonce: B256::ZERO,
         };
         assert_eq!(msg.eip712_type_hash(), keccak256(REQUEST_WITHDRAWAL_TYPE));
+    }
+
+    #[test]
+    fn request_withdrawal_to_type_hash_matches_the_contract() {
+        let msg = RequestWithdrawalTo {
+            user: Address::ZERO,
+            asset: Address::ZERO,
+            amount: U256::ZERO,
+            recipient: Address::ZERO,
+            validAfter: U256::ZERO,
+            validBefore: U256::ZERO,
+            nonce: B256::ZERO,
+        };
+        assert_eq!(
+            msg.eip712_type_hash(),
+            keccak256(REQUEST_WITHDRAWAL_TO_TYPE)
+        );
+    }
+
+    /// A request that names a recipient must never verify as one that pays the user, or a
+    /// submitter could drop the recipient and still redeem the signature.
+    #[test]
+    fn a_request_with_a_recipient_signs_differently_from_one_without() {
+        let domain = b256!("00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff");
+        let user = address!("00000000000000000000000000000000000000a1");
+        let asset = address!("000000000000000000000000000000000000da0c");
+        let nonce = b256!("dead00000000000000000000000000000000000000000000000000000000beef");
+        let amount = U256::from(1_000u64);
+        let valid_before = U256::from(2_000_000_000u64);
+
+        let plain = eip712_digest_for_request_withdrawal(
+            domain,
+            user,
+            asset,
+            amount,
+            U256::ZERO,
+            valid_before,
+            nonce,
+        );
+        let to = |recipient| {
+            eip712_digest_for_request_withdrawal_to(
+                domain,
+                user,
+                asset,
+                amount,
+                recipient,
+                U256::ZERO,
+                valid_before,
+                nonce,
+            )
+        };
+        assert_ne!(plain, to(Address::ZERO));
+        assert_ne!(plain, to(user));
+        assert_ne!(
+            to(address!("00000000000000000000000000000000000000b2")),
+            to(address!("00000000000000000000000000000000000000b3"))
+        );
+    }
+
+    /// The vector every 4Mica SDK pins for this digest.
+    #[test]
+    fn request_withdrawal_to_digest_matches_the_shared_vector() {
+        let digest = eip712_digest_for_request_withdrawal_to(
+            core_domain_separator(84532, address!("00000000000000000000000000000000000000c0")),
+            address!("00000000000000000000000000000000000000a1"),
+            address!("000000000000000000000000000000000000da0c"),
+            U256::from(1_000u64),
+            address!("00000000000000000000000000000000000000b2"),
+            U256::ZERO,
+            U256::from(2_000_000_000u64),
+            b256!("dead00000000000000000000000000000000000000000000000000000000beef"),
+        );
+        assert_eq!(digest, SHARED_REQUEST_TO_DIGEST);
     }
 
     #[test]

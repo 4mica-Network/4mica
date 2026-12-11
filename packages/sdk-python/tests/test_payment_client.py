@@ -140,8 +140,10 @@ class Rpc:
     async def get_active_cycle(self, asset):
         return self._answer("active_cycle", asset)
 
-    async def list_recipient_payments(self, recipient):
-        return self._answer("recipient_payments", recipient)
+    async def list_recipient_guarantees(
+        self, recipient, cycle_id, limit=None, after=None
+    ):
+        return self._answer("recipient_guarantees", recipient, cycle_id, limit, after)
 
     async def list_payer_guarantees(self, payer, cycle_id, limit=None, after=None):
         return self._answer("payer_guarantees", payer, cycle_id, limit, after)
@@ -191,10 +193,21 @@ async def test_checkpoint_batch_for_cycle_names_the_cycle():
     assert rpc.calls == [("checkpoint_batch", TEST_ADDRESS, ZERO, NEXT_CYCLE)]
 
 
-async def test_list_received_lists_payments_to_the_signer():
-    rpc = Rpc(recipient_payments=[[]])
-    assert await client(rpc).list_received() == []
-    assert rpc.calls == [("recipient_payments", TEST_ADDRESS)]
+async def test_list_received_pages_the_guarantees_issued_to_the_signer():
+    rpc = Rpc(recipient_guarantees="page")
+    assert await client(rpc).list_received(CYCLE, limit=5, after="cur") == "page"
+    assert rpc.calls == [("recipient_guarantees", TEST_ADDRESS, CYCLE, 5, "cur")]
+
+
+async def test_list_received_defaults_to_the_first_page_of_core_size():
+    rpc = Rpc(recipient_guarantees="page")
+    await client(rpc).list_received(CYCLE)
+    assert rpc.calls == [("recipient_guarantees", TEST_ADDRESS, CYCLE, None, None)]
+
+
+async def test_list_received_needs_a_cycle():
+    with pytest.raises(TypeError):
+        await client(Rpc()).list_received()  # type: ignore[call-arg]
 
 
 async def test_list_issued_passes_the_page_cursor_through():

@@ -37,15 +37,16 @@ WALLET
   whoami       show the wallet and network the cli will use
   balance      show collateral: total, locked and available
   deposit      deposit collateral
-  withdraw     request a withdrawal of available collateral
+  withdraw     request a withdrawal from the deposit
   withdrawals  list pending withdrawals and when each can be finalized
 
 PAY
   fetch        request a url, paying it if it asks for payment
+  proxy        pay for every request to a url from a local address
   cycles       show the open settlement cycle for each asset
 
 SELL
-  payments     list payments guaranteed to this wallet
+  payments     list the guarantees this wallet was paid with in a cycle
   guarantees   check guarantee receipts
 
 NETWORK
@@ -195,6 +196,10 @@ not ask at all when that check found a problem: it stops with `NOT_READY` and
 names it. Without a terminal and without `--yes` it exits instead of
 waiting.
 
+`--gas auto` (the default) on `deposit`, `cycles pay` and `cycles claim` uses a
+sponsored transaction when the network's facilitator offers one; `--gas self`
+always sends the wallet's own transaction, which needs gas money.
+
 Once the transaction is out its hash is printed, before the wait for it to be
 mined. A failure or Ctrl-C after that point says the transaction may still
 land (`OUTCOME_UNKNOWN`), never "try again".
@@ -242,6 +247,24 @@ A withdrawal takes two steps, with a grace period between them:
 4mica withdrawals finalize --asset USDC
 4mica withdrawals cancel --asset USDC  # instead of finalizing
 ```
+
+A withdrawal can ask for up to the whole deposit; `4mica withdraw all --asset
+USDC` asks for all of it. A part that is locked pays for unsettled payments
+first, and until the withdrawal is finalized or cancelled, the wallet cannot
+pay with what it requested.
+
+A withdrawal pays the wallet unless the request names another address:
+
+```bash
+4mica withdraw 5 --asset USDC --to 0x90F79bf6EB2c4f870365E785982E1f101E93b906
+```
+
+The address is set with the request and shown before it is sent. It cannot be
+changed afterwards: cancel the withdrawal and request it again. `4mica
+withdrawals` adds a `PAID-TO` column when a pending withdrawal pays an address
+other than the wallet, and `withdrawals finalize` shows it before paying out.
+`--to` needs a Treasury that supports it; on a network whose contract does
+not, the request is refused and nothing changes.
 
 ## Account
 
@@ -376,6 +399,37 @@ that is how a url says what it charges. A url that charges nothing carries
 the request out, and its answer is printed as it would be without
 `--dry-run`. For anything but a GET it warns before sending.
 
+When the seller refuses a payment for something the payer can fix (core
+wants a checkpoint, or the payment carried a stale cycle or clock), `fetch`
+fixes it and pays once more, under the same request id, so the seller can
+redeem only one of the two.
+
+### A paying proxy
+
+```bash
+4mica proxy https://rpc.example.com --max "0.01 USDC" --total "1 USDC"
+cast block-number --rpc-url http://127.0.0.1:<port>/base
+```
+
+`proxy` is `fetch` for tools that cannot pay: it listens on 127.0.0.1 and
+forwards each request to the upstream url, `/path` to `<upstream>/path`,
+paying the ones that answer 402 from this wallet, and passes the answer back.
+It prints its url on stdout (`--port 0`, the default, picks a free port) and
+a line per request on stderr. A request over `--max` or `--total` gets a 402
+with the error as JSON; one the upstream does not answer, a 502.
+
+Anything on this machine that can reach the port can spend through it, so
+keep `--total` small. It pays from one wallet: run one per wallet. The
+`MAX_REQUIRED` rule is the same as for `fetch`.
+
+It runs until Ctrl-C, SIGTERM, or `--idle-timeout <seconds>` without a
+request. `--state-file <path>` lets a script start it once and reuse it: the
+file holds `{ pid, url, upstream, address, network }` while it runs and is
+removed when it stops. A second proxy started for the same file fails with
+`PROXY_RUNNING` while the first is alive, and takes the file over once it is
+gone. The file is written whole once the proxy listens, so a file without
+`url` means it is still starting.
+
 ### Cycles
 
 Payments are netted per asset and per cycle. When a cycle closes, whoever
@@ -385,13 +439,16 @@ owes pays once and whoever is owed collects once.
 4mica cycles                                   # the open cycle for each asset
 4mica cycles checkpoint --asset USDC --dry-run # what it would sign
 4mica cycles checkpoint --asset USDC
+4mica cycles positions                         # closed cycles to pay or claim
 4mica cycles pay 0x8335…2913:1767225600 --dry-run   # what this wallet owes
 4mica cycles pay 0x8335…2913:1767225600
 4mica cycles claim 0x8335…2913:1767225600
 ```
 
-A cycle is named as `4mica cycles` prints it: the asset's address and the
-cycle's start, `0x…:1767225600`.
+A cycle is named as `4mica cycles positions` prints it: the asset's address
+and the cycle's start, `0x…:1767225600`. `cycles pay` and `cycles claim` take
+only that text id; `cycles checkpoint --cycle` and `payments --cycle` also
+take the 32-byte on-chain id a `CHECKPOINT_REQUIRED` refusal names.
 
 `cycles checkpoint` signs a confirmation of the payments made so far; core
 asks for one (`CHECKPOINT_REQUIRED`) after enough payments. It moves no
@@ -402,8 +459,8 @@ shows it and signs nothing.
 ## Selling
 
 ```bash
-4mica payments                           # payments guaranteed to this wallet
-4mica payments --state finalized --limit 20
+4mica payments --asset USDC             # what this wallet was paid in the open cycle
+4mica payments --cycle 0x8335…2913:1767225600 --limit 20 --json
 4mica guarantees verify receipt.json     # was this receipt signed by 4mica?
 ```
 
@@ -614,9 +671,11 @@ a name that starts with a digit, which is why it is not `4MICA_`.
   file readable by your user only.
 - `wallets link` proves an ordinary key (an EOA). A smart contract wallet
   cannot be linked from the cli.
-- One pending withdrawal per asset.
-- `payments` cannot name the asset of each payment: core's list does not
-  say.
+- One pending withdrawal per asset. A second request is refused while one is
+  pending; on a network whose Treasury predates that check it replaces the
+  first and restarts the grace period.
+- `payments` lists one cycle at a time, a page at a time: pass the
+  `nextCursor` it prints back with `--after` for the next page.
 - `fetch --dry-run` sends the request (see [Paying](#paying)).
 - Supported on macOS, Linux and Windows, on Node 22 and later.
 - There are no man pages: `4mica help <command>` and the

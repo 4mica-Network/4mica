@@ -9,6 +9,7 @@ from ..authorizations import (
     ReceiveAuthorization,
     WithdrawalCancelAuthorization,
     WithdrawalRequestAuthorization,
+    WithdrawalRequestToAuthorization,
     split_signature,
 )
 from ..digest import (
@@ -18,6 +19,7 @@ from ..digest import (
     digest_for_permit2_transfer,
     digest_for_receive_authorization,
     digest_for_request_withdrawal,
+    digest_for_request_withdrawal_to,
 )
 from ..utils import U256_MAX
 from .ctx import ClientCtx
@@ -145,6 +147,34 @@ async def request_withdrawal_authorization(
         user=ctx.signer_address,
         asset=asset,
         amount=amount,
+        valid_after=0,
+        valid_before=valid_before,
+        nonce=nonce,
+        signature="0x" + signature.hex(),
+    )
+
+
+async def request_withdrawal_to_authorization(
+    ctx: ClientCtx, asset: str, amount: int, recipient: str
+) -> WithdrawalRequestToAuthorization:
+    valid_before = _valid_before()
+    nonce = "0x" + secrets.token_bytes(32).hex()
+    digest = digest_for_request_withdrawal_to(
+        ctx.core_domain_separator,
+        ctx.signer_address,
+        asset,
+        amount,
+        recipient,
+        0,
+        valid_before,
+        nonce,
+    )
+    signature = await _sign(ctx, digest)
+    return WithdrawalRequestToAuthorization(
+        user=ctx.signer_address,
+        asset=asset,
+        amount=amount,
+        recipient=recipient,
         valid_after=0,
         valid_before=valid_before,
         nonce=nonce,

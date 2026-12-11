@@ -15,34 +15,33 @@ from stubs import (
     TOKEN_ADDRESS,
 )
 from web3.exceptions import (
+    BadFunctionCallOutput,
     ContractCustomError,
+    ContractLogicError,
     RequestTimedOut,
     Web3Exception,
     Web3RPCError,
 )
 
 import fourmica_sdk.contract as contract_module
+import fourmica_sdk.errors as errors_module
 from fourmica_sdk.contract import ContractGateway, _lost_broadcast
 from fourmica_sdk.errors import (
+    AlreadyPaidError,
     AmountZeroError,
     ContractError,
-    DepositsDisabledError,
-    GracePeriodNotElapsedError,
     InsufficientAvailableError,
     InsufficientLiquidityError,
-    NoWithdrawalRequestedError,
+    InvalidProofError,
     PausedError,
     PoolInsolventError,
     RevertedOnChainError,
-    StablecoinDepositsDisabledError,
     TransactionOutcomeUnknownError,
-    TransferFailedError,
+    UnknownRevertError,
     UnsupportedAssetError,
-    ValueMismatchError,
-    ZeroCollateralCreditError,
 )
 from fourmica_sdk.models import TxReceiptWaitOptions
-from fourmica_sdk.utils import ValidationError
+from fourmica_sdk.utils import ValidationError, load_abi
 
 USER = "0x90F79bf6EB2c4f870365E785982E1f101E93b906"
 SPENDER = "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC"
@@ -72,13 +71,18 @@ class FakeEth:
         balance=0,
         send=None,
         receipt=None,
+        base_fee=None,
+        tip=1,
     ) -> None:
         self._chain_id = chain_id
         self._gas_price = gas_price
+        self._base_fee = base_fee
+        self._tip = tip
         self.nonce = nonce
         self.balance = balance
         self.sent: list = []
         self.receipt_calls: list = []
+        self.count_blocks: list = []
         self.send = send
         self.receipt = receipt if receipt is not None else {"status": 1}
 
@@ -100,7 +104,24 @@ class FakeEth:
 
         return read()
 
-    async def get_transaction_count(self, address):
+    @property
+    def max_priority_fee(self):
+        async def read():
+            if isinstance(self._tip, Exception):
+                raise self._tip
+            return self._tip
+
+        return read()
+
+    async def get_block(self, block):
+        if isinstance(self._base_fee, Exception):
+            raise self._base_fee
+        if self._base_fee is None:
+            return {"number": 1}
+        return {"number": 1, "baseFeePerGas": self._base_fee}
+
+    async def get_transaction_count(self, address, block=None):
+        self.count_blocks.append(block)
         await asyncio.sleep(0)
         return self.nonce
 
@@ -134,23 +155,37 @@ def wire(gateway: ContractGateway, eth: FakeEth) -> FakeEth:
 
 class FakeFunc:
     def __init__(
-        self, call_error=None, estimate=21_000, built=None, awaitable_build=False
+        self,
+        call_error=None,
+        estimate=21_000,
+        built=None,
+        awaitable_build=False,
+        pinned_error=None,
     ):
         self.call_error = call_error
         self.estimate = estimate
         self.built = built
         self.awaitable_build = awaitable_build
+        self.pinned_error = pinned_error
         self.call_params: list = []
+        self.call_blocks: list = []
         self.estimate_params: list = []
+        self.estimate_blocks: list = []
         self.build_params: list = []
 
-    async def call(self, params):
+    async def call(self, params, block_identifier=None):
         self.call_params.append(params)
+        self.call_blocks.append(block_identifier)
+        if block_identifier is not None and self.pinned_error is not None:
+            raise self.pinned_error
         if self.call_error is not None:
             raise self.call_error
 
-    async def estimate_gas(self, params):
+    async def estimate_gas(self, params, block_identifier=None):
         self.estimate_params.append(dict(params))
+        self.estimate_blocks.append(block_identifier)
+        if block_identifier is not None and self.pinned_error is not None:
+            raise self.pinned_error
         if isinstance(self.estimate, BaseException):
             raise self.estimate
         return self.estimate
@@ -227,7 +262,7 @@ def test_the_contract_address_is_stored_in_checksum_form_whatever_the_input_case
     assert gateway.contract.address == CONTRACT_ADDRESS
     assert gateway.account.address == TEST_ADDRESS
     assert gateway.chain_id == 84532
-    assert len(gateway._error_abis) == 3
+    assert gateway._error_selectors
 
 
 def test_the_provider_is_given_the_ssl_context_when_one_is_available():
@@ -297,74 +332,186 @@ def test_a_contract_without_signature_lookup_falls_back_to_indexing_functions():
     assert func.args == (TOKEN_ADDRESS,)
 
 
-@pytest.mark.parametrize(
-    ("name", "types", "values", "error_type"),
-    [
-        ("AmountZero", [], [], AmountZeroError),
-        ("InsufficientAvailable", [], [], InsufficientAvailableError),
-        ("NoWithdrawalRequested", [], [], NoWithdrawalRequestedError),
-        ("GracePeriodNotElapsed", [], [], GracePeriodNotElapsedError),
-        ("TransferFailed", [], [], TransferFailedError),
-        (
+def _abi_errors() -> dict[str, list[dict]]:
+    found: dict[str, list[dict]] = {}
+    abis = [load_abi("treasury.json"), load_abi("clearing_house.json")]
+    for abi in [*abis, contract_module._LEGACY_ERRORS]:
+        for entry in abi:
+            if entry.get("type") == "error":
+                found.setdefault(entry["name"], entry["inputs"])
+    return found
+
+
+ABI_ERRORS = _abi_errors()
+SAMPLE = {
+    "address": (TOKEN_ADDRESS.lower(), TOKEN_ADDRESS),
+    "bytes32": (b"\x11" * 32, "0x" + "11" * 32),
+    "uint256": (2**200 + 1, 2**200 + 1),
+    "uint64": (1_700_000_000, 1_700_000_000),
+    "uint8": (4, 4),
+}
+
+USER_FACING_CORE_ERRORS = {
+    "AlreadyClaimed",
+    "AlreadyPaid",
+    "AmountZero",
+    "AuthorizationAlreadyUsed",
+    "AuthorizationCycleMismatch",
+    "AuthorizationExpired",
+    "AuthorizationNotYetValid",
+    "ClaimConversionShortfall",
+    "ClaimExceedsFundedLiquidity",
+    "ClaimedCreditExceedsCommitted",
+    "CycleNotFound",
+    "CycleUnderfunded",
+    "DepositsDisabled",
+    "EscrowUnderflow",
+    "EthReconciliationLoss",
+    "ExactPaymentRequired",
+    "GracePeriodNotElapsed",
+    "InsufficientAvailable",
+    "InsufficientLiquidity",
+    "InvalidCycleStatus",
+    "InvalidProof",
+    "InvalidSignature",
+    "NativeAssetUnsupported",
+    "NoWithdrawalRequested",
+    "PaymentFinalityPending",
+    "PaymentWindowElapsed",
+    "PoolInsolvent",
+    "ReconciliationLoss",
+    "ResolvedDebitExceedsCommitted",
+    "StablecoinDepositsDisabled",
+    "TransferFailed",
+    "UnsupportedAsset",
+    "UserShareUnderflow",
+    "ValueMismatch",
+    "WithdrawalAlreadyRequested",
+    "ZeroCollateralCredit",
+}
+
+
+def test_every_user_facing_core_error_is_typed_and_in_the_bundled_abis():
+    assert set(contract_module._TYPED_REVERTS) == USER_FACING_CORE_ERRORS
+    assert set(ABI_ERRORS) >= USER_FACING_CORE_ERRORS
+
+
+@pytest.mark.parametrize("name", sorted(USER_FACING_CORE_ERRORS))
+def test_each_user_facing_revert_is_typed_after_the_contract_error_with_its_args(
+    name,
+):
+    inputs = ABI_ERRORS[name]
+    types = [i["type"] for i in inputs]
+    decoded = make_gateway()._decode_contract_error(
+        custom_error(name, types, [SAMPLE[t][0] for t in types])
+    )
+    error_type = getattr(errors_module, f"{name}Error")
+    assert type(decoded) is error_type
+    assert issubclass(error_type, ContractError)
+    assert decoded.error_name == name
+    assert decoded.error_args == {i["name"]: SAMPLE[i["type"]][1] for i in inputs}
+    shown = ", ".join(f"{i['name']}={SAMPLE[i['type']][1]}" for i in inputs)
+    assert str(decoded) == f"{name}({shown})"
+
+
+def test_the_legacy_errors_are_only_those_the_vendored_abis_dropped():
+    vendored = {
+        entry["name"]
+        for abi in ("treasury.json", "clearing_house.json")
+        for entry in load_abi(abi)
+        if entry.get("type") == "error"
+    }
+    legacy = {entry["name"] for entry in contract_module._LEGACY_ERRORS}
+    assert legacy == {"ClaimExceedsFundedLiquidity", "UserShareUnderflow"}
+    assert legacy & vendored == set()
+
+
+def test_a_second_withdrawal_request_is_typed():
+    decoded = make_gateway()._decode_contract_error(
+        custom_error("WithdrawalAlreadyRequested", [], [])
+    )
+    assert type(decoded) is errors_module.WithdrawalAlreadyRequestedError
+    assert str(decoded) == "WithdrawalAlreadyRequested()"
+
+
+def test_a_revert_keeps_its_decoded_arguments():
+    decoded = make_gateway()._decode_contract_error(
+        custom_error(
             "InsufficientLiquidity",
             ["address", "uint256", "uint256"],
             [TOKEN_ADDRESS, 5, 1],
-            InsufficientLiquidityError,
-        ),
-        ("PoolInsolvent", ["address"], [TOKEN_ADDRESS], PoolInsolventError),
-        ("DepositsDisabled", [], [], DepositsDisabledError),
-        (
-            "StablecoinDepositsDisabled",
-            ["address"],
-            [TOKEN_ADDRESS],
-            StablecoinDepositsDisabledError,
-        ),
-        ("EnforcedPause", [], [], PausedError),
-        ("ValueMismatch", ["uint256", "uint256"], [5, 4], ValueMismatchError),
-        (
-            "ZeroCollateralCredit",
-            ["address", "uint256"],
-            [TOKEN_ADDRESS, 1],
-            ZeroCollateralCreditError,
-        ),
-    ],
-)
-def test_each_known_revert_is_decoded_to_its_typed_error(
-    name, types, values, error_type
-):
-    decoded = make_gateway()._decode_contract_error(custom_error(name, types, values))
-    assert type(decoded) is error_type
-    assert str(decoded) == f"{name}()"
+        )
+    )
+    assert type(decoded) is InsufficientLiquidityError
+    assert decoded.error_args == {
+        "asset": TOKEN_ADDRESS,
+        "requested": 5,
+        "available": 1,
+    }
+    assert (
+        str(decoded)
+        == f"InsufficientLiquidity(asset={TOKEN_ADDRESS}, requested=5, available=1)"
+    )
 
 
-def test_an_unsupported_asset_revert_becomes_an_unsupported_asset_error():
+def test_an_unsupported_asset_revert_names_the_asset():
     decoded = make_gateway()._decode_contract_error(
-        custom_error("UnsupportedAsset", ["address"], [TOKEN_ADDRESS])
+        custom_error("UnsupportedAsset", ["address"], [TOKEN_ADDRESS.lower()])
     )
     assert type(decoded) is UnsupportedAssetError
-    assert decoded.asset == "unknown"
-    assert str(decoded) == "unsupported asset: unknown"
+    assert decoded.asset == TOKEN_ADDRESS
+
+
+def test_openzeppelins_pause_is_a_paused_error():
+    decoded = make_gateway()._decode_contract_error(
+        custom_error("EnforcedPause", [], [])
+    )
+    assert type(decoded) is PausedError
+    assert decoded.error_name == "EnforcedPause"
 
 
 @pytest.mark.parametrize(
-    ("name", "types", "values"),
+    ("name", "types", "values", "args"),
     [
-        ("InvalidProof", [], []),
-        ("AlreadyPaid", ["bytes32", "address"], [CYCLE_ID, TEST_ADDRESS]),
-        ("ZeroAddress", [], []),
+        ("ZeroAddress", [], [], {}),
+        ("FeeTooHigh", [], [], {}),
+        (
+            "CycleNotZeroSum",
+            ["uint256", "uint256"],
+            [3, 4],
+            {"totalNetDebit": 3, "totalNetCredit": 4},
+        ),
+        (
+            "SafeERC20FailedOperation",
+            ["address"],
+            [TOKEN_ADDRESS.lower()],
+            {"token": TOKEN_ADDRESS},
+        ),
     ],
 )
-def test_a_revert_in_the_abis_without_a_typed_error_keeps_its_name(name, types, values):
+def test_an_operator_only_revert_keeps_its_name_and_args_untyped(
+    name, types, values, args
+):
     decoded = make_gateway()._decode_contract_error(custom_error(name, types, values))
     assert type(decoded) is ContractError
-    assert str(decoded) == f"{name}()"
+    assert (decoded.error_name, decoded.error_args) == (name, args)
 
 
-def test_a_selector_in_no_abi_is_reported_as_an_unknown_custom_error():
+def test_arguments_that_do_not_decode_keep_the_type_and_name():
+    selector = keccak(text="AlreadyPaid(bytes32,address)")[:4].hex()
+    for data in ("0x" + selector + "00", "0x" + selector + "zz"):
+        decoded = make_gateway()._decode_contract_error(ContractCustomError(data))
+        assert type(decoded) is AlreadyPaidError
+        assert decoded.error_args == {}
+        assert str(decoded) == "AlreadyPaid(<undecodable arguments>)"
+
+
+def test_a_selector_in_no_abi_is_an_unknown_revert_error():
     error = ContractCustomError("0xdeadbeef00", data="0xdeadbeef00")
     decoded = make_gateway()._decode_contract_error(error)
-    assert type(decoded) is ContractError
-    assert str(decoded) == "unknown custom error: 0xdeadbeef"
+    assert type(decoded) is UnknownRevertError
+    assert (decoded.selector, decoded.data) == ("deadbeef", "0xdeadbeef00")
+    assert str(decoded) == "unknown revert (selector 0xdeadbeef)"
 
 
 def test_a_selector_without_the_hex_prefix_is_still_decoded():
@@ -392,6 +539,31 @@ def test_a_plain_exception_is_wrapped_with_its_message():
     decoded = make_gateway()._decode_contract_error(RuntimeError("execution reverted"))
     assert type(decoded) is ContractError
     assert str(decoded) == "execution reverted"
+
+
+@pytest.mark.parametrize(
+    ("message", "expected"),
+    [
+        (
+            "execution reverted: ERC20: transfer amount exceeds allowance",
+            "reverted: ERC20: transfer amount exceeds allowance",
+        ),
+        ("execution reverted: 51", "reverted: 51 (Aave: supply cap exceeded)"),
+        ("execution reverted: 29", "reverted: 29 (Aave: reserve is paused)"),
+        ("execution reverted", "execution reverted"),
+    ],
+)
+def test_a_revert_with_a_reason_is_reported_with_that_reason(message, expected):
+    error = ContractLogicError(message, data="0x08c379a0")
+    decoded = make_gateway()._decode_contract_error(error)
+    assert type(decoded) is ContractError
+    assert str(decoded) == expected
+
+
+def test_a_revert_without_a_message_keeps_what_the_node_said():
+    decoded = make_gateway()._decode_contract_error(ContractLogicError(None, "0x"))
+    assert type(decoded) is ContractError
+    assert str(decoded) == "(None, '0x')"
 
 
 @pytest.mark.parametrize(
@@ -626,7 +798,7 @@ async def test_a_missing_receipt_reports_the_hash_that_may_still_be_mined():
 
 async def test_a_preflight_without_value_simulates_from_the_signer_only():
     gateway = make_gateway()
-    wire(gateway, FakeEth(nonce=4, gas_price=9))
+    eth = wire(gateway, FakeEth(nonce=4, gas_price=9))
     func = FakeFunc(estimate=100_000)
     tx = await gateway._prepare_tx(func)
     assert func.call_params == [{"from": TEST_ADDRESS}]
@@ -641,6 +813,9 @@ async def test_a_preflight_without_value_simulates_from_the_signer_only():
     assert func.estimate_params == [
         {"from": TEST_ADDRESS, "nonce": 4, "chainId": 84532, "value": 0}
     ]
+    assert eth.count_blocks == ["pending"]
+    assert func.call_blocks == [None]
+    assert func.estimate_blocks == [None]
 
 
 async def test_a_preflight_with_value_simulates_and_sends_that_value():
@@ -697,6 +872,30 @@ async def test_an_unreadable_gas_price_leaves_pricing_to_the_node(error):
     wire(gateway, FakeEth(gas_price=error))
     tx = await gateway._prepare_tx(FakeFunc())
     assert "gasPrice" not in tx
+    assert tx["gas"] == 25_200
+
+
+async def test_a_chain_with_a_base_fee_is_offered_twice_that_fee_plus_the_tip():
+    gateway = make_gateway()
+    wire(gateway, FakeEth(base_fee=788, tip=2, gas_price=790))
+    tx = await gateway._prepare_tx(FakeFunc())
+    assert "gasPrice" not in tx
+    assert tx["maxPriorityFeePerGas"] == 2
+    assert tx["maxFeePerGas"] == 1_578
+
+
+@pytest.mark.parametrize(
+    "node",
+    [
+        {"base_fee": ValueError("no block")},
+        {"base_fee": 788, "tip": aiohttp.ClientConnectionError("down")},
+    ],
+)
+async def test_unreadable_fees_leave_pricing_to_the_node(node):
+    gateway = make_gateway()
+    wire(gateway, FakeEth(**node))
+    tx = await gateway._prepare_tx(FakeFunc())
+    assert not {"gasPrice", "maxFeePerGas", "maxPriorityFeePerGas"} & tx.keys()
     assert tx["gas"] == 25_200
 
 
@@ -760,6 +959,124 @@ async def test_a_failed_send_releases_the_lock_for_the_next_one():
     assert not gateway._send_lock.locked()
     receipt = await gateway._send(FakeFunc())
     assert receipt["transactionHash"] == TX_HASH_HEX
+
+
+def stale_node(nonce=5, receipt=None) -> FakeEth:
+    async def accept(raw):
+        return TX_HASH
+
+    return FakeEth(nonce=nonce, send=accept, receipt=receipt)
+
+
+def record_nonces(gateway: ContractGateway) -> list:
+    signed: list = []
+    gateway.account.sign_transaction = lambda txn: (
+        signed.append(txn["nonce"]) or SimpleNamespace(raw_transaction=b"raw")
+    )
+    return signed
+
+
+async def test_a_node_still_reporting_the_old_count_does_not_get_a_mined_nonce_again():
+    gateway = make_gateway()
+    wire(gateway, stale_node(nonce=5))
+    signed = record_nonces(gateway)
+    await gateway._send(FakeFunc())
+    await gateway._send(FakeFunc())
+    await gateway._send(FakeFunc())
+    assert signed == [5, 6, 7]
+
+
+async def test_a_node_count_ahead_of_our_own_sends_wins():
+    gateway = make_gateway()
+    eth = wire(gateway, stale_node(nonce=5))
+    signed = record_nonces(gateway)
+    await gateway._send(FakeFunc())
+    eth.nonce = 9
+    await gateway._send(FakeFunc())
+    assert signed == [5, 9]
+
+
+async def test_a_send_with_an_unknown_outcome_does_not_advance_the_nonce():
+    gateway = make_gateway()
+    eth = wire(gateway, stale_node(nonce=5, receipt=TimeoutError("slow")))
+    signed = record_nonces(gateway)
+    with pytest.raises(TransactionOutcomeUnknownError):
+        await gateway._send(FakeFunc())
+    eth.receipt = {"status": 1}
+    await gateway._send(FakeFunc())
+    assert signed == [5, 5]
+
+
+async def test_a_transaction_that_reverted_on_chain_still_used_its_nonce():
+    gateway = make_gateway()
+    eth = wire(gateway, stale_node(nonce=5, receipt={"status": 0}))
+    signed = record_nonces(gateway)
+    with pytest.raises(RevertedOnChainError):
+        await gateway._send(FakeFunc())
+    eth.receipt = {"status": 1}
+    await gateway._send(FakeFunc())
+    assert signed == [5, 6]
+
+
+async def test_the_send_after_a_mined_one_simulates_at_the_block_that_mined_it():
+    gateway = make_gateway()
+    wire(gateway, FakeEth(receipt={"status": 1, "blockNumber": 90}))
+    first = FakeFunc()
+    await gateway._send(first)
+    assert first.call_blocks == [None]
+    second = FakeFunc(estimate=1_000)
+    tx = await gateway._prepare_tx(second)
+    assert second.call_blocks == [90]
+    assert second.estimate_blocks == [90]
+    assert tx["gas"] == 1_200
+
+
+async def test_a_revert_at_the_block_that_mined_our_transaction_is_checked_at_latest():
+    gateway = make_gateway()
+    wire(gateway, FakeEth(receipt={"status": 1, "blockNumber": 90}))
+    await gateway._send(FakeFunc())
+    func = FakeFunc(estimate=1_000, pinned_error=custom_error("AmountZero", [], []))
+    tx = await gateway._prepare_tx(func)
+    assert func.call_blocks == [90, None]
+    assert func.estimate_blocks == [90, None]
+    assert tx["gas"] == 1_200
+
+
+async def test_a_revert_at_both_the_mined_block_and_latest_is_reported():
+    gateway = make_gateway()
+    wire(gateway, FakeEth(receipt={"status": 1, "blockNumber": 90}))
+    await gateway._send(FakeFunc())
+    func = FakeFunc(call_error=custom_error("AmountZero", [], []))
+    with pytest.raises(AmountZeroError):
+        await gateway._prepare_tx(func)
+    assert func.call_blocks == [90, None]
+
+
+async def test_a_node_without_that_block_is_retried_then_read_at_its_latest(
+    monkeypatch,
+):
+    monkeypatch.setattr(contract_module, "_PINNED_READ_RETRY_SECS", 0)
+    gateway = make_gateway()
+    wire(gateway, FakeEth(receipt={"status": 1, "blockNumber": 90}))
+    await gateway._send(FakeFunc())
+    func = FakeFunc(estimate=1_000, pinned_error=Web3Exception("header not found"))
+    tx = await gateway._prepare_tx(func)
+    assert func.call_blocks == [90, 90, 90, None]
+    assert func.estimate_blocks == [90, 90, 90, None]
+    assert tx["gas"] == 1_200
+
+
+async def test_a_mined_block_from_long_ago_no_longer_pins_the_simulation(
+    monkeypatch,
+):
+    gateway = make_gateway()
+    wire(gateway, FakeEth(receipt={"status": 1, "blockNumber": 90}))
+    await gateway._send(FakeFunc())
+    monkeypatch.setattr(contract_module, "_PINNED_READ_WINDOW_SECS", -1)
+    func = FakeFunc()
+    await gateway._prepare_tx(func)
+    assert func.call_blocks == [None]
+    assert func.estimate_blocks == [None]
 
 
 def test_token_contracts_are_cached_by_checksum_address():
@@ -1078,6 +1395,18 @@ async def test_a_deposit_with_a_malformed_token_sends_nothing():
         ),
         ("request_withdrawal", (7, None), "requestWithdrawal(uint256)", (7,)),
         (
+            "request_withdrawal_to",
+            (7, USER.lower(), TOKEN_ADDRESS.lower()),
+            "requestWithdrawalTo(address,uint256,address)",
+            (TOKEN_ADDRESS, 7, USER),
+        ),
+        (
+            "request_withdrawal_to",
+            (7, USER, None),
+            "requestWithdrawalTo(address,uint256,address)",
+            ("0x0000000000000000000000000000000000000000", 7, USER),
+        ),
+        (
             "cancel_withdrawal",
             (TOKEN_ADDRESS.lower(),),
             "cancelWithdrawal(address)",
@@ -1119,6 +1448,14 @@ async def test_a_withdrawal_request_with_a_negative_amount_sends_nothing():
     sender = capture_sends(gateway)
     with pytest.raises(ValidationError):
         await gateway.request_withdrawal(-1, TOKEN_ADDRESS)
+    sender.assert_not_called()
+
+
+async def test_a_withdrawal_to_a_malformed_recipient_sends_nothing():
+    gateway = make_gateway()
+    sender = capture_sends(gateway)
+    with pytest.raises(ValidationError):
+        await gateway.request_withdrawal_to(7, "0xabc", TOKEN_ADDRESS)
     sender.assert_not_called()
 
 
@@ -1280,6 +1617,60 @@ async def test_the_withdrawal_grace_period_is_read_in_seconds():
     assert gateway.contract.log == [("withdrawalGracePeriod", (), {})]
 
 
+async def test_a_withdrawal_request_is_read_with_its_own_grace_period():
+    gateway = view_gateway("withdrawalRequests", (1_700_000_000, 5, 172_800))
+    assert await gateway.withdrawal_request(USER.lower(), TOKEN_ADDRESS.lower()) == {
+        "timestamp": 1_700_000_000,
+        "amount": 5,
+        "grace_period": 172_800,
+    }
+    assert gateway.contract.log == [("withdrawalRequests", (USER, TOKEN_ADDRESS), {})]
+
+
+async def test_a_named_withdrawal_recipient_is_read_in_checksum_form():
+    gateway = view_gateway("withdrawalRecipient", SPENDER.lower())
+    recipient = await gateway.withdrawal_recipient(USER.lower(), TOKEN_ADDRESS.lower())
+    assert recipient == SPENDER
+    assert gateway.contract.log == [("withdrawalRecipient", (USER, TOKEN_ADDRESS), {})]
+
+
+async def test_a_request_that_names_no_recipient_pays_the_user():
+    gateway = view_gateway("withdrawalRecipient", USER.lower())
+    assert await gateway.withdrawal_recipient(USER, TOKEN_ADDRESS) == USER
+
+
+async def test_no_pending_request_reads_as_paying_the_user():
+    zero = "0x0000000000000000000000000000000000000000"
+    gateway = view_gateway("withdrawalRecipient", zero)
+    assert await gateway.withdrawal_recipient(USER.lower(), TOKEN_ADDRESS) == USER
+
+
+@pytest.mark.parametrize(
+    "missing",
+    [
+        ContractLogicError("execution reverted"),
+        ContractCustomError("0x12345678", data="0x12345678"),
+        BadFunctionCallOutput("no return data"),
+    ],
+    ids=["revert", "custom-error", "no-data"],
+)
+async def test_a_treasury_without_the_recipient_view_pays_the_user(missing):
+    gateway = view_gateway("withdrawalRecipient", missing)
+    assert await gateway.withdrawal_recipient(USER.lower(), TOKEN_ADDRESS) == USER
+
+
+async def test_an_unanswered_recipient_read_is_not_taken_for_the_user():
+    gateway = view_gateway("withdrawalRecipient", RuntimeError("timeout"))
+    with pytest.raises(ContractError, match="timeout"):
+        await gateway.withdrawal_recipient(USER, TOKEN_ADDRESS)
+
+
+async def test_a_failing_withdrawal_request_read_is_decoded():
+    gateway = view_gateway("withdrawalRequests", RuntimeError("timeout"))
+    with pytest.raises(ContractError, match="timeout"):
+        await gateway.withdrawal_request(USER, TOKEN_ADDRESS)
+
+
 async def test_a_failing_grace_period_read_is_decoded():
     gateway = view_gateway("withdrawalGracePeriod", RuntimeError("timeout"))
     with pytest.raises(ContractError, match="timeout"):
@@ -1381,5 +1772,5 @@ async def test_a_claim_reverting_in_simulation_surfaces_the_clearing_house_error
         await gateway.claim_net_credit_for(
             CLEARING_HOUSE_ADDRESS, USER, CYCLE_ID, 9, PROOF
         )
-    assert type(raised.value) is ContractError
+    assert type(raised.value) is InvalidProofError
     assert str(raised.value) == "InvalidProof()"

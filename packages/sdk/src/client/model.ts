@@ -112,6 +112,8 @@ export interface WithdrawReceipt {
   route: Route;
   account: string;
   asset: string;
+  /** Where the payout goes, for a request made with `requestTo`. */
+  recipient?: string;
   network?: string;
   raw?: TransactionReceipt | Record<string, unknown>;
 }

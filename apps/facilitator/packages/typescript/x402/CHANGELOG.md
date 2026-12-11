@@ -1,5 +1,90 @@
 # @4mica/x402
 
+## 2.3.0
+
+### Minor Changes
+
+- ff231a7: The client `FourMicaEvmScheme` has `recover(requirements, refusal)`, which fixes what a refused settlement says is stale, for payments settled outside an x402 request, such as a seller's refunds.
+
+### Patch Changes
+
+- ff231a7: `FourMicaEvmScheme` recovers refused payments with `recoverRefusedPayment`
+  from `@4mica/sdk`, where it moved. Its behaviour is unchanged.
+- Built on `@x402/core` and `@x402/express` 2.33.0 (was 2.28.0), which use a
+  zod release patched for GHSA-mrhx-c7xc-m3w5. The peer ranges follow theirs:
+  `express` is now `^4.22.3 || ^5.3.0` and, if you install it, `@x402/paywall`
+  is `^2.33.0`.
+- Updated dependencies [ff231a7]
+  - @4mica/sdk@2.2.0
+
+## 2.2.0
+
+### Minor Changes
+
+- e6a3302: Ethereum Sepolia (`eip155:11155111`) joins Base Sepolia and Base mainnet as a
+  supported network. `SUPPORTED_NETWORKS` now lists it, so
+  `paymentMiddlewareFromConfig` registers the 4mica scheme for it and
+  `FourMicaEvmScheme.create` connects to its core up front, and
+  `FACILITATOR_URLS` routes it to the testnet facilitator,
+  `https://testnet.payment.4mica.io`.
+
+  The Python package `4mica-x402` gets the same change to `SUPPORTED_NETWORKS`
+  and `FACILITATOR_URLS`.
+
+- a539a28: The server scheme parses `Money` prices exactly and refuses to guess.
+
+  - A price with more decimal places than the token has is now an error
+    (`AmountPrecisionError`) instead of being silently truncated: `"$0.0000015"`
+    on 6-decimal USDC used to become 1 base unit and now throws. Round the price
+    yourself.
+  - Prices are parsed as exact decimals, with no float rounding. A small price no
+    longer turns into a garbage amount (`"$0.0000001"` used to produce
+    `"1e-7000000"`); a number price such as `1e-7` is read as `0.0000001`.
+  - A malformed price is an error instead of being read up to the first bad
+    character: `"1.5abc"`, `"$1,000.00"`, `"-1"`, `"1e-7"` and `".5"` all throw.
+    Only an optional leading `$` and surrounding whitespace are stripped.
+  - Two tokens in core's list reporting the stablecoin symbol is now an error
+    (`AmbiguousTokenError`) instead of the first one being advertised. A symbol
+    core does not list throws `TokenNotSupportedError`, naming what it does
+    accept.
+
+### Patch Changes
+
+- fac2a02: Two fixes to `FourMicaEvmScheme`, both bringing it in line with the Python
+  package `4mica-x402`:
+
+  - After fixing a refused payment, the scheme signs the retry under the refused
+    payment's request id instead of a fresh one. A refused payment can still be
+    redeemed later, once checkpointed or once its timestamp has passed, and core
+    issues one guarantee per request id, so a seller could previously settle both
+    the refused payment and its retry. It now gets one or the other. The id is
+    kept for that one request, so concurrent payments at the same price never
+    take each other's, and it stays until the retry is signed. A refused payment
+    whose request id is missing or not a uint256 is neither recovered nor
+    retried.
+  - The payer's own `coreUrls` entry now takes precedence over the `extra.rpcUrl`
+    a seller advertises, which still takes precedence over the hosted core. A
+    seller could previously point a payer configured for one core at another of
+    its choosing.
+
+  The facilitator also has a new refusal, `invalid_4mica_credit_recipient_suspended`,
+  for a payment whose recipient core has suspended. It used to be reported as
+  `invalid_4mica_credit_payer_suspended`. The scheme does not try to recover from
+  either.
+
+- Updated dependencies [6e02c2d]
+- Updated dependencies [d401de7]
+- Updated dependencies [e6a3302]
+- Updated dependencies [e6a3302]
+- Updated dependencies [f13fffc]
+- Updated dependencies [6e02c2d]
+- Updated dependencies [fac2a02]
+- Updated dependencies [e6a3302]
+- Updated dependencies [6e02c2d]
+- Updated dependencies [c60bf35]
+- Updated dependencies [fac2a02]
+  - @4mica/sdk@2.1.0
+
 ## 2.1.0
 
 ### Minor Changes

@@ -1,259 +1,159 @@
 ---
 title: "Transaction lifecycle"
-description: "How 4Mica transactions are signed, issued, validated, cleared, and settled."
+description: "How a 4Mica payment is signed, accepted, validated, netted, and settled."
 ---
 
-A 4Mica transaction is a **cryptographic guarantee**: a signed payment commitment backed by payer collateral.
+A 4Mica payment is a **guarantee**: a payment commitment the payer signs and backs with collateral.
 The payer does not send an on-chain transfer for every request.
-They sign a guarantee, the recipient submits it to 4Mica Core, and Core returns a BLS certificate after it verifies the request and locks collateral.
-The <Tooltip headline="BLS certificate" tip="BLS stands for Boneh–Lynn–Shacham, a digital signature scheme that produces compact, publicly verifiable signatures. 4Mica Core signs the certificate after verifying the guarantee and locking the required collateral capacity.">BLS certificate</Tooltip> is the payment authorization.
-After the recipient verifies it, they can provide the service knowing Core accepted the guarantee.
+The payer signs, the recipient's side submits the signed request to 4Mica core, and core answers with a **guarantee receipt** once it has checked the request and reserved the amount.
 
-There are two types of guarantees:
+The receipt is `{ receipt, signature }`, signed with ECDSA by core's guarantee signer.
+Anyone can verify it offline with the `GuaranteeRegistry` EIP-712 domain and the `guarantee_signer` that core publishes in [`GET /core/public-params`](/api-reference/operator/public-params).
+A recipient that holds a valid receipt can serve the request.
 
-- **V1** is payable as soon as Core issues it. Use it for agreed payments.
-- **V2** is validation-gated. A verifier, such as an <Tooltip headline="ERC-8004" tip="An Ethereum standard for discovering, identifying, and evaluating autonomous agents through on-chain registries. 4Mica can use its validation registry as a trusted source of job-result evidence.">ERC-8004 validation registry</Tooltip>, must confirm the job before the recipient can use the validation path for payment.
+Money moves later, once per settlement cycle, as one net amount per participant.
 
-With **V1**, the payer and recipient already accept the payment terms.
-Core checks the payer signature, user status, accepted version, and collateral.
-If the request passes, Core stores the guarantee as `FINALIZED_PAYABLE` so it can enter cycle netting.
-
-With **V2**, the payer locks collateral without making the guarantee payable right away.
-The signed request includes a validation policy.
-Core checks that policy, stores the guarantee as `PENDING_VALIDATION`, and keeps it out of netting until the lifecycle changes.
-The recipient can use the validation path only if the trusted registry publishes a result that matches the policy.
-
-### Where `req_id` comes from
-
-`req_id` must exist before the payer signs because it is part of the signed request.
-The payer or SDK generates a unique request identifier before signing.
-The cycle-native Core issuance path, `/core/guarantees`, does not generate `req_id`.
-It verifies the signed value, derives the deterministic `guarantee_id` from it, and rejects another guarantee with the same identity.
-
-## How V1 works
-
-V1 fits known-party payments and x402 flows where you do not need external outcome validation.
+## The lifecycle
 
 ```mermaid
 sequenceDiagram
-    participant Payer as Payer SDK
+    participant Payer
     participant Recipient
-    participant Core as 4Mica Core
-    participant Clearing as ClearingHouse
+    participant Core as 4Mica core
+    participant Treasury
+    participant ClearingHouse
 
-    Payer->>Core: Deposit collateral
-    Recipient->>Payer: Request payment terms
-    Payer-->>Recipient: Signed V1 request
+    Payer->>Treasury: Deposit collateral
+    Recipient-->>Payer: Payment requirements
+    Payer-->>Recipient: Signed payment request
     Recipient->>Core: POST /core/guarantees
-    Core->>Core: Verify signature, collateral, and version
-    Core-->>Recipient: BLS certificate [FINALIZED_PAYABLE]
-    Note over Core: Waits for cycle cutoff
-    Core->>Clearing: commitCycle(cycleId, root) [NETTED]
-    alt Net debtor pays
-        Payer->>Clearing: payNetDebit [SETTLED]
-    else Net creditor claims
-        Recipient->>Clearing: claimNetCredit [SETTLED]
-    else Debtor defaults
-        Recipient->>Clearing: markDefaulted
-        Clearing-->>Recipient: Collateral covers default [DEFAULT_REMUNERATED]
+    Core->>Core: Check signature, cycle, and collateral, then reserve the amount
+    Core-->>Recipient: Guarantee receipt [FINALIZED_PAYABLE]
+    Note over Core: The cycle ends and its open validations resolve
+    Core->>ClearingHouse: commitCycle [NETTED]
+    alt Payer is a net debtor and pays
+        Payer->>ClearingHouse: payNetDebit [SETTLED]
+    else Payer misses the deadline
+        Core->>ClearingHouse: settleDefaultsFromCollateralBatch
+        ClearingHouse->>Treasury: Take the net debit from collateral [DEFAULT_REMUNERATED]
     end
+    Recipient->>ClearingHouse: claimNetCreditFor
 ```
 
-### V1 signed request fields
+In an x402 flow the recipient's middleware does not call core itself. It calls the facilitator's `/verify` and `/settle`, and the facilitator submits the request to core. See [How x402 works](/core-concepts/how-x402-works).
 
-The payer signs these fields before the recipient submits the request to Core.
-Core verifies them, but it does not rewrite them.
+## What the payer signs
 
-| Field               | Type      | Set by                      | Description                        |
-| ------------------- | --------- | --------------------------- | ---------------------------------- |
-| `user_address`      | `address` | Payer / SDK                 | Payer wallet.                      |
-| `recipient_address` | `address` | Recipient, then payer / SDK | Recipient wallet.                  |
-| `req_id`            | `uint256` | Payer / SDK                 | Unique request identifier.         |
-| `amount`            | `uint256` | Recipient, then payer / SDK | Token base units.                  |
-| `asset_address`     | `address` | Recipient, then payer / SDK | Settlement asset. `0x0` means ETH. |
-| `timestamp`         | `uint64`  | Payer / SDK                 | Request time.                      |
+The payer signs an EIP-712 `PaymentAuthorization` under the `ClearingHouse` domain. The request carries these fields:
 
-The submitted request also includes `signature` and `scheme`.
-The SDK uses EIP-712 signing.
+| Field | Meaning |
+| --- | --- |
+| `version` | Payload layout. Always `"v1"`. |
+| `user_address` | The payer. |
+| `recipient_address` | The recipient. |
+| `cycle_id` | The settlement cycle the payment belongs to. It must be the asset's active cycle. |
+| `req_id` | A random `uint256` the payer mints before signing. It identifies the payment; it is not a counter. |
+| `amount` | Amount in the asset's base units. |
+| `asset_address` | The token. The zero address is native ETH. |
+| `timestamp` | Unix seconds. The SDKs take it from core's clock. Core refuses a timestamp from before the cycle started or from the future. |
+| `salt` | A random value that blinds the recipient in the signed commitment. |
+| `validation` | Optional. A validation requirement; see [Validated guarantees](#validated-guarantees). |
 
-### V1 certificate fields
+The signature covers the collateral-relevant fields and a salted commitment to the recipient and the validation requirement.
+The SDKs build and sign all of this; you rarely assemble it by hand.
 
-After Core accepts the request, it signs a BLS certificate over the issued guarantee.
-The certificate adds fields that come from Core rather than from the payer.
+Core does not move a payment to another cycle. A request signed for a cycle that has rolled over is refused with `CYCLE_MISMATCH`, and the payer signs again for the new cycle. The SDKs do this for you.
 
-| Field               | Type      | Set by                    | Description       |
-| ------------------- | --------- | ------------------------- | ----------------- |
-| `domain`            | `bytes32` | Core                      | Version domain.   |
-| `cycle_id`          | `uint256` | Core                      | Owning cycle.     |
-| `version`           | `uint64`  | Request, accepted by Core | `1`.              |
-| `user_address`      | `address` | Request                   | Payer wallet.     |
-| `recipient_address` | `address` | Request                   | Recipient wallet. |
-| `req_id`            | `uint256` | Request                   | Request counter.  |
-| `amount`            | `uint256` | Request                   | Payment amount.   |
-| `asset_address`     | `address` | Request                   | Asset.            |
-| `timestamp`         | `uint64`  | Request                   | Request time.     |
+## What core does at issuance
 
-### V1 lifetime
+1. Checks the payer's signature and the payload.
+2. Checks that `cycle_id` is the active cycle for the asset and that the timestamp is inside it.
+3. Reserves the amount against the payer's backing. By default that is deposited collateral first, then payable guarantees the payer has already received in the same cycle and asset.
+4. Stores the guarantee and signs the receipt.
 
-| State                 | How it starts           | What happens next          |
-| --------------------- | ----------------------- | -------------------------- |
-| `FINALIZED_PAYABLE`   | Core issues V1.         | Waits for netting.         |
-| `NETTED`              | Core commits the batch. | Debtor pays or defaults.   |
-| `SETTLED`             | Clearing completes.     | Collateral unlocks.        |
-| `DEFAULT_REMUNERATED` | Debtor misses finality. | Collateral covers default. |
+If the same signed request arrives again, core returns the receipt it already issued. A different request that reuses the same identity is refused.
 
-V1 does not normally remain in `ISSUED`.
-Core stores accepted V1 guarantees as `FINALIZED_PAYABLE` because no validation step is left.
+Core also caps how many guarantees a payer may hold past its latest checkpoint in a cycle. Past the cap, issuance is refused with `CHECKPOINT_REQUIRED` until the payer signs a checkpoint. See [client operations](/sdks/typescript/client-operations).
 
-## How V2 works
+## Guarantee statuses
 
-V2 is for payments that need validation before the recipient can collect.
+Core moves a guarantee between statuses. Neither party finalizes a guarantee by hand.
 
-The trust model has three parties:
+| Status | Meaning | Collateral |
+| --- | --- | --- |
+| `ISSUED` | Reserved. Core does not currently write it: issuance stores one of the next two statuses directly. | Reserved |
+| `PENDING_VALIDATION` | Waiting on its validator. Not payable yet. | Reserved |
+| `FINALIZED_PAYABLE` | Payable. It will be counted when the cycle is netted. | Reserved |
+| `DISPUTED` | The validator rejected it. It will not be paid. | Released |
+| `CANCELLED` | No approval arrived before the validation deadline. It will not be paid. | Released |
+| `NETTED` | Counted in the payer's net position for the cycle. | Reserved |
+| `SETTLED` | The payer paid its net debit for the cycle, or had none. | Released |
+| `DEFAULT_REMUNERATED` | The payer did not pay, and its net debit was taken from its collateral. | Released |
 
-1. **Recipient** proposes the validation requirements, including which registry to use, in the payment request.
-2. **Payer** signs those requirements, agreeing to pay only if that specific registry confirms the outcome.
-3. **Core** enforces the allowlist: before locking any collateral, Core checks that the proposed `validation_registry_address` is on the operator-configured allowlist. If it is not, the request is rejected immediately.
+A guarantee with no validation requirement is stored as `FINALIZED_PAYABLE` at issuance.
+`DEFAULT_REMUNERATED` is the default outcome. The recipient is still paid, from the payer's collateral.
 
-To find out which registries are approved on a given Core deployment, call `GET /core/public-params`. The response includes a `trusted_validation_registries` field listing all accepted registry addresses. This endpoint does not require authentication.
+## Validated guarantees
 
-```mermaid
-sequenceDiagram
-    participant Payer as Payer SDK
-    participant Recipient
-    participant Core as 4Mica Core
-    participant Registry as Validation Registry
-    participant Contract as Core4Mica
+A payer and recipient can agree that a guarantee becomes payable only after an external validator approves it.
+The payer attaches a validation requirement before signing:
 
-    Payer->>Core: Deposit collateral
-    Recipient->>Payer: Request payment with validation requirements
-    Payer->>Payer: Sign V2 request with validation policy
-    Payer-->>Recipient: Signed V2 request
-    Recipient->>Core: POST /core/guarantees
-    Core->>Core: Verify signature, registry, chain, hashes, and collateral
-    Core-->>Recipient: BLS certificate [PENDING_VALIDATION]
-    alt Payer finalizes payment
-        Core->>Core: finalize_guarantee_payable [FINALIZED_PAYABLE]
-        Note over Core: Follows V1 netting path
-    else Recipient proves outcome
-        Recipient->>Registry: Trigger validation
-        Registry-->>Registry: Store result for request hash
-        Recipient->>Contract: remunerate(guaranteeData, BLS sig)
-        Contract->>Registry: getValidationStatus
-        Contract-->>Recipient: Transfer collateral [DEFAULT_REMUNERATED]
-    else Validation fails or timeout
-        Core->>Core: DISPUTED or CANCELLED
-    end
-```
+| Field | Meaning |
+| --- | --- |
+| `validator` | The validator's id. It must be on core's allowlist, listed as `validators` in public params. |
+| `subject` | A 32-byte hash of what the validator must approve. |
+| `deadline` | Optional. Unix seconds by which approval must arrive. |
+| `params` | Optional. Validator-specific policy bytes. |
 
-### V2 signed request fields
+In x402 the seller advertises the requirement as `extra.validation`, and the SDKs attach it automatically.
 
-V2 signs all V1 request fields plus `validation_policy`.
+Core stores a validated guarantee as `PENDING_VALIDATION` and asks the validator for a verdict:
 
-| Field               | Type      | Set by                      | Description       |
-| ------------------- | --------- | --------------------------- | ----------------- |
-| `user_address`      | `address` | Payer / SDK                 | Payer wallet.     |
-| `recipient_address` | `address` | Recipient, then payer / SDK | Recipient wallet. |
-| `req_id`            | `uint256` | Payer / SDK                 | Unique request identifier. |
-| `amount`            | `uint256` | Recipient, then payer / SDK | Token base units. |
-| `asset_address`     | `address` | Recipient, then payer / SDK | Settlement asset. |
-| `timestamp`         | `uint64`  | Payer / SDK                 | Request time.     |
-| `validation_policy` | `object`  | Recipient + SDK             | Validation gate.  |
+- **Approved before the deadline:** `FINALIZED_PAYABLE`. It nets and settles like any other guarantee.
+- **Rejected:** `DISPUTED`. The payer's collateral is released.
+- **Still pending at the deadline:** `CANCELLED`. The payer's collateral is released.
 
-### V2 validation policy fields
+The deadline core enforces is the earlier of the payer's `deadline` and the cycle's resolution cutoff.
+A pending validation therefore never outlives its cycle: it is cancelled, not carried into the next one.
 
-| Field                         | Type      | Set by             | Description            |
-| ----------------------------- | --------- | ------------------ | ---------------------- |
-| `validation_registry_address` | `address` | Recipient / policy | Registry that must publish the validation result. Core rejects the guarantee if this address is not on its operator allowlist. |
-| `validation_request_hash`     | `bytes32` | SDK                | Policy hash.           |
-| `validation_chain_id`         | `uint64`  | Recipient / policy | Chain where the registry result must exist. Core rejects if this does not match its own chain ID. |
-| `validator_address`           | `address` | Recipient / policy | Expected validator.    |
-| `validator_agent_id`          | `uint256` | Recipient / policy | Expected agent ID.     |
-| `min_validation_score`        | `uint8`   | Recipient / policy | Required score, 1-100. |
-| `validation_subject_hash`     | `bytes32` | SDK                | Payment subject hash.  |
-| `job_hash`                    | `bytes32` | Recipient / policy | Job identifier.        |
-| `required_validation_tag`     | `string`  | Recipient / policy | Required result tag.   |
+See [Configurable SLAs](/core-concepts/configurable-slas) for how to design a validation requirement.
 
-### V2 certificate and on-chain fields
+## Plain and validated guarantees compared
 
-Core issues the same certificate fields as V1 and sets `version` to `2`.
-The encoded V2 certificate also includes the validation policy fields.
+| Behavior | Plain guarantee | Validated guarantee |
+| --- | --- | --- |
+| Payload | No `validation` field | `validation` field set |
+| Status at issuance | `FINALIZED_PAYABLE` | `PENDING_VALIDATION` |
+| Collateral reserved at issuance | Yes | Yes |
+| Counted in netting | Yes | Only if approved before the deadline |
+| Can end without payment | No | Yes: `DISPUTED` or `CANCELLED` |
+| Best fit | Agreed prices and pre-approved payments | Payments that depend on a checked outcome |
 
-| Field                      | Type      | Set by                     | Description       |
-| -------------------------- | --------- | -------------------------- | ----------------- |
-| `domain`                   | `bytes32` | Core                       | V2 domain.        |
-| `cycle_id`                 | `uint256` | Core                       | Owning cycle.     |
-| `version`                  | `uint64`  | Request, accepted by Core  | `2`.              |
-| `user_address`             | `address` | Request                    | Payer wallet.     |
-| `recipient_address`        | `address` | Request                    | Recipient wallet. |
-| `req_id`                   | `uint256` | Request                    | Request counter.  |
-| `amount`                   | `uint256` | Request                    | Payment amount.   |
-| `asset_address`            | `address` | Request                    | Asset.            |
-| `timestamp`                | `uint64`  | Request                    | Request time.     |
-| `validation_policy` fields | mixed     | Request, validated by Core | Validation gate.  |
+## How the cycle settles
 
-### V2 lifetime
+Every guarantee belongs to the settlement cycle named in its payload. That is fixed at issuance.
 
-| State                 | How it starts                | What happens next          |
-| --------------------- | ---------------------------- | -------------------------- |
-| `PENDING_VALIDATION`  | Core issues V2.              | Waits for resolution.      |
-| `FINALIZED_PAYABLE`   | Core marks payable.          | Follows V1 netting.        |
-| `DISPUTED`            | Core marks disputed.         | Stays out of netting.      |
-| `CANCELLED`           | Core cancels it.             | Collateral unlocks.        |
-| `NETTED`              | Payable V2 enters netting.   | Debtor pays or defaults.   |
-| `SETTLED`             | Clearing completes.          | Collateral unlocks.        |
-| `DEFAULT_REMUNERATED` | Default path pays recipient. | Collateral covers default. |
+When the cycle has ended and its open validations have resolved, core nets every `FINALIZED_PAYABLE` guarantee in it.
+Each participant gets one net position per asset: a net debit or a net credit.
+Core commits a Merkle root of those positions to the `ClearingHouse`. Only the net amounts move.
 
-The on-chain validation remuneration path does not use cycle netting.
-If the registry result does not match the policy, `remunerate` reverts and no funds move.
+Cycle timing is a deployment parameter. These are core's defaults:
 
-## How settlement cycles affect both versions
+| Phase | Default timing | What happens |
+| --- | --- | --- |
+| Cycle open | 24 hours | Core issues guarantees into the cycle. |
+| Resolution cutoff | 6 hours after the cycle ends | Pending validations must resolve by now. The rest are cancelled. |
+| Commit | From 15 minutes after the cutoff | Core commits the net positions on-chain once this time has passed. |
+| Payment deadline | 2 hours after core sends the commit | Net debtors pay before this. The `ClearingHouse` refuses a later payment. |
+| Finality | 4 hours after core sends the commit | An unpaid net debit is taken from the debtor's collateral. |
 
-Both V1 and V2 guarantees flow into a settlement cycle once they reach `FINALIZED_PAYABLE`.
-The cycle batches those guarantees, computes net positions across all participants, and commits a Merkle clearing batch on chain.
-Only the net amounts move. Individual guarantees are not settled one by one.
+Core fixes both deadlines when it sends the commit, counting from the later of its own clock and the chain's latest block, and writes them into the `ClearingHouse` with the cycle. A commit that core sends late therefore does not shorten the payment window. The hosted testnets run shorter windows. Read the live deadlines from the SDK (`client.positions()` reports `payBy` and `finalAt`) and do not hard-code them.
 
-Each cycle runs through six phases:
-
-| Phase             | Default timing          | What happens                                                                 |
-| ----------------- | ----------------------- | ---------------------------------------------------------------------------- |
-| Cycle open        | 0 – 24 h                | Core accepts `FINALIZED_PAYABLE` guarantees into the batch.                  |
-| Cycle closes      | 24 h                    | No new guarantees enter. The batch is fixed.                                 |
-| Resolution cutoff | +6 h after close        | Core builds net debtor and creditor positions from the batch.                |
-| Clearing commit   | +15 min after cutoff    | Merkle root of net positions is committed on chain.                          |
-| Payment window    | +2 h after commit       | Net debtors submit payment against their position.                           |
-| Finality deadline | +2 h after payment open | Uncovered positions become defaulted and are covered from locked collateral. |
-
-Timings are configurable per deployment.
-
-V2 guarantees that remain `PENDING_VALIDATION`, `DISPUTED`, or `CANCELLED` when a cycle closes are excluded from netting.
-They do not affect any net debit or credit position in that cycle.
-
-## V1 and V2 comparison
-
-| Behavior                         | V1                                   | V2                                               |
-| -------------------------------- | ------------------------------------ | ------------------------------------------------ |
-| Signed by payer                  | Base payment fields                  | Base payment fields plus validation policy       |
-| Core status after issuance       | `FINALIZED_PAYABLE`                  | `PENDING_VALIDATION`                             |
-| Validation registry              | No                                   | Yes                                              |
-| Enters cycle netting immediately | Yes                                  | No                                               |
-| Can enter cycle netting later    | Already payable                      | Yes, after `FINALIZED_PAYABLE`                   |
-| On-chain remuneration path       | Uses the base guarantee decoder      | Uses the V2 validation decoder before payout     |
-| Best fit                         | Known-party or pre-approved payments | Autonomous payments that need outcome validation |
+See [Settlements](/core-concepts/settlements) and [Netting cycles](/core-concepts/bilateral-netting-cycles) for the settlement side in detail.
 
 ## Builder guidance
 
-Choose V1 when a signed request should become payable as soon as Core verifies it.
-Choose V2 when the payer should lock collateral first and release value only after a trusted validator confirms the result.
-
-When you build with V2:
-
-- Call `GET /core/public-params` and check `trusted_validation_registries` before building your payment requirements. Core rejects any registry not on that list.
-- Put all validation requirements in `paymentRequirements.extra` before the payer signs.
-- Use the SDK to compute `validation_subject_hash` and `validation_request_hash`.
-- Keep `validation_chain_id` aligned with the `chain_id` returned by `GET /core/public-params`.
-- Set `min_validation_score` from 1 to 100.
-- Make sure the validator publishes a result with the expected validator address, agent ID, score, and tag.
-- Treat pending guarantees as locked collateral until the lifecycle finalizes, disputes, cancels, or remunerates.
-
-See [Settlements](./settlements), [Bilateral netting cycles](./bilateral-netting-cycles), and [How x402 works](./how-x402-works) for related flows.
+- Use a plain guarantee when a signed request should be payable as soon as core accepts it.
+- Use a validated guarantee when payment should depend on a validator's verdict. Pick a validator from `validators` in public params, and put the requirement in the payment requirements before the payer signs.
+- Treat a receipt, not the payer's signature alone, as the signal to serve.
+- A payer should treat reserved collateral as unavailable until the guarantee reaches `SETTLED`, `DEFAULT_REMUNERATED`, `DISPUTED`, or `CANCELLED`.

@@ -4,30 +4,12 @@
       "type": "constructor",
       "inputs": [
         {
-          "name": "manager",
+          "name": "logic_",
           "type": "address",
           "internalType": "address"
-        },
-        {
-          "name": "stablecoins_",
-          "type": "address[]",
-          "internalType": "address[]"
-        },
-        {
-          "name": "minGracePeriod_",
-          "type": "uint256",
-          "internalType": "uint256"
         }
       ],
       "stateMutability": "nonpayable"
-    },
-    {
-      "type": "fallback",
-      "stateMutability": "payable"
-    },
-    {
-      "type": "receive",
-      "stateMutability": "payable"
     },
     {
       "type": "function",
@@ -57,6 +39,32 @@
     },
     {
       "type": "function",
+      "name": "MAX_PAUSE",
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "",
+          "type": "uint256",
+          "internalType": "uint256"
+        }
+      ],
+      "stateMutability": "view"
+    },
+    {
+      "type": "function",
+      "name": "MAX_WITHDRAWAL_GRACE_PERIOD",
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "",
+          "type": "uint256",
+          "internalType": "uint256"
+        }
+      ],
+      "stateMutability": "view"
+    },
+    {
+      "type": "function",
       "name": "MAX_YIELD_FEE_BPS",
       "inputs": [],
       "outputs": [
@@ -64,6 +72,19 @@
           "name": "",
           "type": "uint256",
           "internalType": "uint256"
+        }
+      ],
+      "stateMutability": "view"
+    },
+    {
+      "type": "function",
+      "name": "REQUEST_WITHDRAWAL_TO_TYPEHASH",
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "",
+          "type": "bytes32",
+          "internalType": "bytes32"
         }
       ],
       "stateMutability": "view"
@@ -83,15 +104,23 @@
     },
     {
       "type": "function",
+      "name": "UPGRADE_INTERFACE_VERSION",
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "",
+          "type": "string",
+          "internalType": "string"
+        }
+      ],
+      "stateMutability": "view"
+    },
+    {
+      "type": "function",
       "name": "addStablecoinAsset",
       "inputs": [
         {
           "name": "asset",
-          "type": "address",
-          "internalType": "address"
-        },
-        {
-          "name": "strategy_",
           "type": "address",
           "internalType": "address"
         }
@@ -117,12 +146,12 @@
       "name": "authorizationState",
       "inputs": [
         {
-          "name": "",
+          "name": "user",
           "type": "address",
           "internalType": "address"
         },
         {
-          "name": "",
+          "name": "nonce",
           "type": "bytes32",
           "internalType": "bytes32"
         }
@@ -250,78 +279,11 @@
           "name": "userAddr",
           "type": "address",
           "internalType": "address"
-        }
-      ],
-      "outputs": [
-        {
-          "name": "",
-          "type": "uint256",
-          "internalType": "uint256"
-        }
-      ],
-      "stateMutability": "view"
-    },
-    {
-      "type": "function",
-      "name": "collateral",
-      "inputs": [
-        {
-          "name": "userAddr",
-          "type": "address",
-          "internalType": "address"
         },
         {
           "name": "asset",
           "type": "address",
           "internalType": "address"
-        }
-      ],
-      "outputs": [
-        {
-          "name": "",
-          "type": "uint256",
-          "internalType": "uint256"
-        }
-      ],
-      "stateMutability": "view"
-    },
-    {
-      "type": "function",
-      "name": "convertToAssets",
-      "inputs": [
-        {
-          "name": "asset",
-          "type": "address",
-          "internalType": "address"
-        },
-        {
-          "name": "shares",
-          "type": "uint256",
-          "internalType": "uint256"
-        }
-      ],
-      "outputs": [
-        {
-          "name": "",
-          "type": "uint256",
-          "internalType": "uint256"
-        }
-      ],
-      "stateMutability": "view"
-    },
-    {
-      "type": "function",
-      "name": "convertToPoolShares",
-      "inputs": [
-        {
-          "name": "asset",
-          "type": "address",
-          "internalType": "address"
-        },
-        {
-          "name": "assets",
-          "type": "uint256",
-          "internalType": "uint256"
         }
       ],
       "outputs": [
@@ -622,30 +584,6 @@
     },
     {
       "type": "function",
-      "name": "escrowShares",
-      "inputs": [
-        {
-          "name": "controller",
-          "type": "address",
-          "internalType": "address"
-        },
-        {
-          "name": "asset",
-          "type": "address",
-          "internalType": "address"
-        }
-      ],
-      "outputs": [
-        {
-          "name": "",
-          "type": "uint256",
-          "internalType": "uint256"
-        }
-      ],
-      "stateMutability": "view"
-    },
-    {
-      "type": "function",
       "name": "finalizeWithdrawal",
       "inputs": [
         {
@@ -691,69 +629,6 @@
           "name": "",
           "type": "address[]",
           "internalType": "address[]"
-        }
-      ],
-      "stateMutability": "view"
-    },
-    {
-      "type": "function",
-      "name": "getUser",
-      "inputs": [
-        {
-          "name": "userAddr",
-          "type": "address",
-          "internalType": "address"
-        }
-      ],
-      "outputs": [
-        {
-          "name": "assetCollateral",
-          "type": "uint256",
-          "internalType": "uint256"
-        },
-        {
-          "name": "withdrawalRequestTimestamp",
-          "type": "uint256",
-          "internalType": "uint256"
-        },
-        {
-          "name": "withdrawalRequestAmount",
-          "type": "uint256",
-          "internalType": "uint256"
-        }
-      ],
-      "stateMutability": "view"
-    },
-    {
-      "type": "function",
-      "name": "getUser",
-      "inputs": [
-        {
-          "name": "userAddr",
-          "type": "address",
-          "internalType": "address"
-        },
-        {
-          "name": "asset",
-          "type": "address",
-          "internalType": "address"
-        }
-      ],
-      "outputs": [
-        {
-          "name": "assetCollateral",
-          "type": "uint256",
-          "internalType": "uint256"
-        },
-        {
-          "name": "withdrawalRequestTimestamp",
-          "type": "uint256",
-          "internalType": "uint256"
-        },
-        {
-          "name": "withdrawalRequestAmount",
-          "type": "uint256",
-          "internalType": "uint256"
         }
       ],
       "stateMutability": "view"
@@ -849,7 +724,7 @@
     },
     {
       "type": "function",
-      "name": "idleAssets",
+      "name": "haltStrategy",
       "inputs": [
         {
           "name": "asset",
@@ -857,14 +732,31 @@
           "internalType": "address"
         }
       ],
-      "outputs": [
+      "outputs": [],
+      "stateMutability": "nonpayable"
+    },
+    {
+      "type": "function",
+      "name": "initialize",
+      "inputs": [
         {
-          "name": "",
+          "name": "manager",
+          "type": "address",
+          "internalType": "address"
+        },
+        {
+          "name": "stablecoins_",
+          "type": "address[]",
+          "internalType": "address[]"
+        },
+        {
+          "name": "minGracePeriod_",
           "type": "uint256",
           "internalType": "uint256"
         }
       ],
-      "stateMutability": "view"
+      "outputs": [],
+      "stateMutability": "nonpayable"
     },
     {
       "type": "function",
@@ -900,6 +792,19 @@
     },
     {
       "type": "function",
+      "name": "logic",
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "",
+          "type": "address",
+          "internalType": "address"
+        }
+      ],
+      "stateMutability": "view"
+    },
+    {
+      "type": "function",
       "name": "minWithdrawalGracePeriod",
       "inputs": [],
       "outputs": [
@@ -927,6 +832,32 @@
           "name": "",
           "type": "bool",
           "internalType": "bool"
+        }
+      ],
+      "stateMutability": "view"
+    },
+    {
+      "type": "function",
+      "name": "pausedTime",
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "",
+          "type": "uint256",
+          "internalType": "uint256"
+        }
+      ],
+      "stateMutability": "view"
+    },
+    {
+      "type": "function",
+      "name": "pausedUntil",
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "",
+          "type": "uint256",
+          "internalType": "uint256"
         }
       ],
       "stateMutability": "view"
@@ -1038,6 +969,19 @@
     },
     {
       "type": "function",
+      "name": "proxiableUUID",
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "",
+          "type": "bytes32",
+          "internalType": "bytes32"
+        }
+      ],
+      "stateMutability": "view"
+    },
+    {
+      "type": "function",
       "name": "reassignEscrow",
       "inputs": [
         {
@@ -1123,6 +1067,84 @@
     },
     {
       "type": "function",
+      "name": "requestWithdrawalTo",
+      "inputs": [
+        {
+          "name": "asset",
+          "type": "address",
+          "internalType": "address"
+        },
+        {
+          "name": "amount",
+          "type": "uint256",
+          "internalType": "uint256"
+        },
+        {
+          "name": "recipient",
+          "type": "address",
+          "internalType": "address"
+        }
+      ],
+      "outputs": [],
+      "stateMutability": "nonpayable"
+    },
+    {
+      "type": "function",
+      "name": "requestWithdrawalToWithAuthorization",
+      "inputs": [
+        {
+          "name": "auth",
+          "type": "tuple",
+          "internalType": "struct WithdrawalRequestToAuthorization",
+          "components": [
+            {
+              "name": "user",
+              "type": "address",
+              "internalType": "address"
+            },
+            {
+              "name": "asset",
+              "type": "address",
+              "internalType": "address"
+            },
+            {
+              "name": "amount",
+              "type": "uint256",
+              "internalType": "uint256"
+            },
+            {
+              "name": "recipient",
+              "type": "address",
+              "internalType": "address"
+            },
+            {
+              "name": "validAfter",
+              "type": "uint256",
+              "internalType": "uint256"
+            },
+            {
+              "name": "validBefore",
+              "type": "uint256",
+              "internalType": "uint256"
+            },
+            {
+              "name": "nonce",
+              "type": "bytes32",
+              "internalType": "bytes32"
+            },
+            {
+              "name": "signature",
+              "type": "bytes",
+              "internalType": "bytes"
+            }
+          ]
+        }
+      ],
+      "outputs": [],
+      "stateMutability": "nonpayable"
+    },
+    {
+      "type": "function",
       "name": "requestWithdrawalWithAuthorization",
       "inputs": [
         {
@@ -1166,6 +1188,19 @@
               "internalType": "bytes"
             }
           ]
+        }
+      ],
+      "outputs": [],
+      "stateMutability": "nonpayable"
+    },
+    {
+      "type": "function",
+      "name": "resumeStrategy",
+      "inputs": [
+        {
+          "name": "asset",
+          "type": "address",
+          "internalType": "address"
         }
       ],
       "outputs": [],
@@ -1346,7 +1381,7 @@
     },
     {
       "type": "function",
-      "name": "strategyShares",
+      "name": "strategyHalted",
       "inputs": [
         {
           "name": "asset",
@@ -1357,46 +1392,8 @@
       "outputs": [
         {
           "name": "",
-          "type": "uint256",
-          "internalType": "uint256"
-        }
-      ],
-      "stateMutability": "view"
-    },
-    {
-      "type": "function",
-      "name": "surplusIdleAssets",
-      "inputs": [
-        {
-          "name": "asset",
-          "type": "address",
-          "internalType": "address"
-        }
-      ],
-      "outputs": [
-        {
-          "name": "",
-          "type": "uint256",
-          "internalType": "uint256"
-        }
-      ],
-      "stateMutability": "view"
-    },
-    {
-      "type": "function",
-      "name": "surplusStrategyShares",
-      "inputs": [
-        {
-          "name": "asset",
-          "type": "address",
-          "internalType": "address"
-        }
-      ],
-      "outputs": [
-        {
-          "name": "",
-          "type": "uint256",
-          "internalType": "uint256"
+          "type": "bool",
+          "internalType": "bool"
         }
       ],
       "stateMutability": "view"
@@ -1419,25 +1416,6 @@
           "name": "owed",
           "type": "uint256",
           "internalType": "uint256"
-        }
-      ],
-      "outputs": [
-        {
-          "name": "",
-          "type": "uint256",
-          "internalType": "uint256"
-        }
-      ],
-      "stateMutability": "view"
-    },
-    {
-      "type": "function",
-      "name": "totalEscrowShares",
-      "inputs": [
-        {
-          "name": "asset",
-          "type": "address",
-          "internalType": "address"
         }
       ],
       "outputs": [
@@ -1500,6 +1478,24 @@
       "inputs": [],
       "outputs": [],
       "stateMutability": "nonpayable"
+    },
+    {
+      "type": "function",
+      "name": "upgradeToAndCall",
+      "inputs": [
+        {
+          "name": "newImplementation",
+          "type": "address",
+          "internalType": "address"
+        },
+        {
+          "name": "data",
+          "type": "bytes",
+          "internalType": "bytes"
+        }
+      ],
+      "outputs": [],
+      "stateMutability": "payable"
     },
     {
       "type": "function",
@@ -1617,15 +1613,63 @@
     },
     {
       "type": "function",
-      "name": "withdrawalRequests",
+      "name": "withdrawalIncludesYield",
       "inputs": [
         {
-          "name": "",
+          "name": "user",
           "type": "address",
           "internalType": "address"
         },
         {
+          "name": "asset",
+          "type": "address",
+          "internalType": "address"
+        }
+      ],
+      "outputs": [
+        {
           "name": "",
+          "type": "bool",
+          "internalType": "bool"
+        }
+      ],
+      "stateMutability": "view"
+    },
+    {
+      "type": "function",
+      "name": "withdrawalRecipient",
+      "inputs": [
+        {
+          "name": "user",
+          "type": "address",
+          "internalType": "address"
+        },
+        {
+          "name": "asset",
+          "type": "address",
+          "internalType": "address"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "",
+          "type": "address",
+          "internalType": "address"
+        }
+      ],
+      "stateMutability": "view"
+    },
+    {
+      "type": "function",
+      "name": "withdrawalRequests",
+      "inputs": [
+        {
+          "name": "user",
+          "type": "address",
+          "internalType": "address"
+        },
+        {
+          "name": "asset",
           "type": "address",
           "internalType": "address"
         }
@@ -1643,6 +1687,30 @@
         },
         {
           "name": "gracePeriod",
+          "type": "uint256",
+          "internalType": "uint256"
+        }
+      ],
+      "stateMutability": "view"
+    },
+    {
+      "type": "function",
+      "name": "withdrawalUnlockTime",
+      "inputs": [
+        {
+          "name": "user",
+          "type": "address",
+          "internalType": "address"
+        },
+        {
+          "name": "asset",
+          "type": "address",
+          "internalType": "address"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "",
           "type": "uint256",
           "internalType": "uint256"
         }
@@ -1938,6 +2006,19 @@
     },
     {
       "type": "event",
+      "name": "Initialized",
+      "inputs": [
+        {
+          "name": "version",
+          "type": "uint64",
+          "indexed": false,
+          "internalType": "uint64"
+        }
+      ],
+      "anonymous": false
+    },
+    {
+      "type": "event",
       "name": "MinWithdrawalGracePeriodUpdated",
       "inputs": [
         {
@@ -2052,6 +2133,62 @@
     },
     {
       "type": "event",
+      "name": "StrategyHalted",
+      "inputs": [
+        {
+          "name": "asset",
+          "type": "address",
+          "indexed": true,
+          "internalType": "address"
+        },
+        {
+          "name": "strategy",
+          "type": "address",
+          "indexed": true,
+          "internalType": "address"
+        },
+        {
+          "name": "assetsRecovered",
+          "type": "uint256",
+          "indexed": false,
+          "internalType": "uint256"
+        },
+        {
+          "name": "sharesLeft",
+          "type": "uint256",
+          "indexed": false,
+          "internalType": "uint256"
+        }
+      ],
+      "anonymous": false
+    },
+    {
+      "type": "event",
+      "name": "StrategyResumed",
+      "inputs": [
+        {
+          "name": "asset",
+          "type": "address",
+          "indexed": true,
+          "internalType": "address"
+        },
+        {
+          "name": "strategy",
+          "type": "address",
+          "indexed": true,
+          "internalType": "address"
+        },
+        {
+          "name": "assetsInvested",
+          "type": "uint256",
+          "indexed": false,
+          "internalType": "uint256"
+        }
+      ],
+      "anonymous": false
+    },
+    {
+      "type": "event",
       "name": "StrategyUpdated",
       "inputs": [
         {
@@ -2133,6 +2270,19 @@
     },
     {
       "type": "event",
+      "name": "Upgraded",
+      "inputs": [
+        {
+          "name": "implementation",
+          "type": "address",
+          "indexed": true,
+          "internalType": "address"
+        }
+      ],
+      "anonymous": false
+    },
+    {
+      "type": "event",
       "name": "WithdrawalCanceled",
       "inputs": [
         {
@@ -2165,6 +2315,31 @@
     },
     {
       "type": "event",
+      "name": "WithdrawalRecipientSet",
+      "inputs": [
+        {
+          "name": "user",
+          "type": "address",
+          "indexed": true,
+          "internalType": "address"
+        },
+        {
+          "name": "asset",
+          "type": "address",
+          "indexed": true,
+          "internalType": "address"
+        },
+        {
+          "name": "recipient",
+          "type": "address",
+          "indexed": true,
+          "internalType": "address"
+        }
+      ],
+      "anonymous": false
+    },
+    {
+      "type": "event",
       "name": "WithdrawalRequested",
       "inputs": [
         {
@@ -2190,6 +2365,25 @@
           "type": "uint256",
           "indexed": false,
           "internalType": "uint256"
+        }
+      ],
+      "anonymous": false
+    },
+    {
+      "type": "event",
+      "name": "WithdrawalYieldIncluded",
+      "inputs": [
+        {
+          "name": "user",
+          "type": "address",
+          "indexed": true,
+          "internalType": "address"
+        },
+        {
+          "name": "asset",
+          "type": "address",
+          "indexed": true,
+          "internalType": "address"
         }
       ],
       "anonymous": false
@@ -2246,6 +2440,17 @@
       "inputs": [
         {
           "name": "caller",
+          "type": "address",
+          "internalType": "address"
+        }
+      ]
+    },
+    {
+      "type": "error",
+      "name": "AddressEmptyCode",
+      "inputs": [
+        {
+          "name": "target",
           "type": "address",
           "internalType": "address"
         }
@@ -2317,7 +2522,18 @@
     },
     {
       "type": "error",
-      "name": "DirectTransferNotAllowed",
+      "name": "ERC1967InvalidImplementation",
+      "inputs": [
+        {
+          "name": "implementation",
+          "type": "address",
+          "internalType": "address"
+        }
+      ]
+    },
+    {
+      "type": "error",
+      "name": "ERC1967NonPayable",
       "inputs": []
     },
     {
@@ -2374,8 +2590,29 @@
     },
     {
       "type": "error",
+      "name": "FailedCall",
+      "inputs": []
+    },
+    {
+      "type": "error",
       "name": "FeeTooHigh",
       "inputs": []
+    },
+    {
+      "type": "error",
+      "name": "GracePeriodAboveMaximum",
+      "inputs": [
+        {
+          "name": "provided",
+          "type": "uint256",
+          "internalType": "uint256"
+        },
+        {
+          "name": "maximum",
+          "type": "uint256",
+          "internalType": "uint256"
+        }
+      ]
     },
     {
       "type": "error",
@@ -2432,6 +2669,33 @@
           "name": "asset",
           "type": "address",
           "internalType": "address"
+        }
+      ]
+    },
+    {
+      "type": "error",
+      "name": "InvalidInitialization",
+      "inputs": []
+    },
+    {
+      "type": "error",
+      "name": "InvalidLogic",
+      "inputs": [
+        {
+          "name": "logic",
+          "type": "address",
+          "internalType": "address"
+        }
+      ]
+    },
+    {
+      "type": "error",
+      "name": "InvalidMaxLoss",
+      "inputs": [
+        {
+          "name": "maxLossBps",
+          "type": "uint256",
+          "internalType": "uint256"
         }
       ]
     },
@@ -2496,6 +2760,11 @@
     {
       "type": "error",
       "name": "NoWithdrawalRequested",
+      "inputs": []
+    },
+    {
+      "type": "error",
+      "name": "NotInitializing",
       "inputs": []
     },
     {
@@ -2602,6 +2871,17 @@
     },
     {
       "type": "error",
+      "name": "StrategyNotHalted",
+      "inputs": [
+        {
+          "name": "asset",
+          "type": "address",
+          "internalType": "address"
+        }
+      ]
+    },
+    {
+      "type": "error",
       "name": "StringTooLong",
       "inputs": [
         {
@@ -2623,38 +2903,28 @@
     },
     {
       "type": "error",
+      "name": "UUPSUnauthorizedCallContext",
+      "inputs": []
+    },
+    {
+      "type": "error",
+      "name": "UUPSUnsupportedProxiableUUID",
+      "inputs": [
+        {
+          "name": "slot",
+          "type": "bytes32",
+          "internalType": "bytes32"
+        }
+      ]
+    },
+    {
+      "type": "error",
       "name": "UnsupportedAsset",
       "inputs": [
         {
           "name": "asset",
           "type": "address",
           "internalType": "address"
-        }
-      ]
-    },
-    {
-      "type": "error",
-      "name": "UserShareUnderflow",
-      "inputs": [
-        {
-          "name": "asset",
-          "type": "address",
-          "internalType": "address"
-        },
-        {
-          "name": "user",
-          "type": "address",
-          "internalType": "address"
-        },
-        {
-          "name": "deduction",
-          "type": "uint256",
-          "internalType": "uint256"
-        },
-        {
-          "name": "balance",
-          "type": "uint256",
-          "internalType": "uint256"
         }
       ]
     },
@@ -2676,7 +2946,7 @@
     },
     {
       "type": "error",
-      "name": "ZeroAddress",
+      "name": "WithdrawalAlreadyRequested",
       "inputs": []
     },
     {

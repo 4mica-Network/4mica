@@ -126,6 +126,8 @@ class WithdrawResult:
     asset: AssetRef
     network: str
     explorer_url: str | None
+    recipient: str | None = None
+    """Set by a request made with ``to=``."""
 
 
 @dataclass(frozen=True)
@@ -137,6 +139,9 @@ class PendingWithdrawal:
     ready_at: datetime
     ready: bool
     network: str
+    recipient: str
+    """Where finalizing pays out: the account's own address unless the
+    request named another."""
 
 
 @dataclass(frozen=True)

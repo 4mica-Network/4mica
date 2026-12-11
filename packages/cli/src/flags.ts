@@ -40,26 +40,57 @@ export const address = Flags.custom<string>({
   parse: async (value) => requireAddress(value, "the address"),
 });
 
+const CYCLE_BYTES32 = /^0x[0-9a-fA-F]{64}$/;
+const LIST_CYCLES =
+  "`4mica cycles positions` lists the closed cycles to settle";
+
+async function cycleText(value: string): Promise<string | undefined> {
+  const { isCycleIdText } = await import("@4mica/sdk");
+  const text = value.toLowerCase();
+  return isCycleIdText(text) ? text : undefined;
+}
+
+function notACycleId(value: string) {
+  return usageError(`"${value}" is not a cycle id`, {
+    code: "BAD_CYCLE_ID",
+    suggestions: ["a cycle id looks like 0x…:1767225600", LIST_CYCLES],
+  });
+}
+
 /**
  * A cycle as `4mica cycles` names it, `<asset address>:<start>`, or the
  * 32-byte id a CHECKPOINT_REQUIRED refusal carries.
  */
-export function requireCycleId(value: string): string {
-  if (
-    /^0x[0-9a-fA-F]{1,64}:\d+$/.test(value) ||
-    /^0x[0-9a-fA-F]{64}$/.test(value)
-  ) {
-    return value;
+export const onchainCycle = Flags.custom<string>({
+  helpValue: "<id>",
+  parse: async (value) => {
+    if (CYCLE_BYTES32.test(value)) return value.toLowerCase();
+    const text = await cycleText(value);
+    if (text === undefined) throw notACycleId(value);
+    const { cycleIdFromText } = await import("@4mica/sdk");
+    return cycleIdFromText(text);
+  },
+});
+
+async function requireCycleText(value: string): Promise<string> {
+  const text = await cycleText(value);
+  if (text !== undefined) return text;
+  if (CYCLE_BYTES32.test(value)) {
+    throw usageError(
+      `"${value}" is a cycle's on-chain id; this takes its text id`,
+      {
+        code: "BAD_CYCLE_ID",
+        suggestions: [
+          "the text id looks like 0x…:1767225600",
+          `${LIST_CYCLES}, by that id`,
+        ],
+      },
+    );
   }
-  throw usageError(`"${value}" is not a cycle id`, {
-    code: "BAD_CYCLE_ID",
-    suggestions: [
-      "a cycle id looks like 0x…:1767225600; `4mica cycles` lists them",
-    ],
-  });
+  throw notACycleId(value);
 }
 
 export const cycleArg = Args.custom<string>({
-  description: "the cycle, as `4mica cycles` names it (0x…:<start>)",
-  parse: async (value) => requireCycleId(value),
+  description: "the cycle, as `4mica cycles positions` names it (0x…:<start>)",
+  parse: async (value) => requireCycleText(value),
 })({ required: true });

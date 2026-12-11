@@ -1,24 +1,59 @@
 name: Facilitator CI
 
+# No `paths:` filter here on purpose. The `Facilitator CI` job below is a
+# required status check, and a workflow that never starts leaves a required
+# check pending forever. The path filter lives in the `changes` job instead.
 on:
   pull_request:
-    paths:
-      - "apps/facilitator/**"
-      - "packages/sdk-rust/**"
-      - "Cargo.toml"
-      - "Cargo.lock"
-      - "packages/sdk/**"
-      - "packages/sdk-python/**"
-      - ".github/workflows/facilitator-ci.yml"
   workflow_dispatch:
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
 jobs:
+  changes:
+    name: Detect changes
+    runs-on: ubuntu-latest
+    permissions:
+      pull-requests: read
+    outputs:
+      relevant: ${{ steps.detect.outputs.relevant }}
+    steps:
+      - name: Match changed files
+        id: detect
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          # The facilitator, the SDKs its packages build on, and what pins
+          # their dependencies.
+          PATHS: '^(apps/facilitator/|packages/sdk-rust/|packages/sdk/|packages/sdk-python/|Cargo\.(toml|lock)$|pnpm-lock\.yaml$|pnpm-workspace\.yaml$|\.github/workflows/facilitator-ci\.yml$)'
+        run: |
+          # A run with no PR to diff (manual) runs everything.
+          if [ -z "$PR" ]; then
+            echo "relevant=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          # Assigned first so a failed API call fails the job instead of
+          # reading as "nothing changed".
+          files=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR/files" --paginate \
+            --jq '.[] | .filename, (.previous_filename // empty)')
+          if printf '%s\n' "$files" | grep -qE "$PATHS"; then
+            echo "relevant=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "relevant=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  # From the repository root, so the Rust SDK is checked with the facilitator
+  # that depends on it: both are members of the one Cargo workspace.
   build:
     name: Rust
+    needs: changes
+    if: needs.changes.outputs.relevant == 'true'
     runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: apps/facilitator
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -32,13 +67,15 @@ jobs:
         run: cargo fmt --all -- --check
 
       - name: Cargo clippy
-        run: cargo clippy --all-targets --all-features -- -D warnings
+        run: cargo clippy --workspace --all-targets --all-features -- -D warnings
 
       - name: Cargo test
-        run: cargo test --all-features
+        run: cargo test --workspace --all-features
 
   typescript:
     name: TypeScript
+    needs: changes
+    if: needs.changes.outputs.relevant == 'true'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -75,6 +112,8 @@ jobs:
 
   python:
     name: Python (4mica-x402)
+    needs: changes
+    if: needs.changes.outputs.relevant == 'true'
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -94,3 +133,15 @@ jobs:
 
       - name: Pytest
         run: uv run python -X faulthandler -m pytest -v
+
+  # The required status check. It always runs, so it always reports. A job
+  # skipped because `changes` failed would otherwise count as a pass.
+  gate:
+    name: Facilitator CI
+    if: always()
+    needs: [changes, build, typescript, python]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Fail unless every job passed or was skipped
+        if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')
+        run: exit 1

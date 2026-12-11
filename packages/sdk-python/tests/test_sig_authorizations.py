@@ -18,6 +18,7 @@ from fourmica_sdk.digest import (
     digest_for_permit2_transfer,
     digest_for_receive_authorization,
     digest_for_request_withdrawal,
+    digest_for_request_withdrawal_to,
 )
 from fourmica_sdk.errors import MissingTokenDomainSeparatorError
 
@@ -140,3 +141,37 @@ async def test_withdrawal_authorizations_sign_under_the_core_domain():
         signature = bytes.fromhex(auth.signature.removeprefix("0x"))
         assert Account._recover_hash(digest, signature=signature) == TEST_ADDRESS
     assert request.nonce != cancel.nonce
+
+
+async def test_a_request_to_authorization_signs_the_recipient_under_the_core_domain():
+    ctx = make_ctx()
+    recipient = "0x90F79bf6EB2c4f870365E785982E1f101E93b906"
+    auth = await sig.request_withdrawal_to_authorization(
+        ctx, TOKEN_ADDRESS, 1000, recipient.lower()
+    )
+
+    assert (auth.user, auth.asset, auth.amount) == (TEST_ADDRESS, TOKEN_ADDRESS, 1000)
+    assert auth.recipient == recipient
+    assert auth.valid_after == 0
+    digest = digest_for_request_withdrawal_to(
+        ctx.core_domain_separator,
+        auth.user,
+        auth.asset,
+        auth.amount,
+        auth.recipient,
+        auth.valid_after,
+        auth.valid_before,
+        auth.nonce,
+    )
+    signature = bytes.fromhex(auth.signature.removeprefix("0x"))
+    assert Account._recover_hash(digest, signature=signature) == TEST_ADDRESS
+    plain = digest_for_request_withdrawal(
+        ctx.core_domain_separator,
+        auth.user,
+        auth.asset,
+        auth.amount,
+        auth.valid_after,
+        auth.valid_before,
+        auth.nonce,
+    )
+    assert Account._recover_hash(plain, signature=signature) != TEST_ADDRESS

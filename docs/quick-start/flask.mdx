@@ -43,6 +43,8 @@ To learn more about collateral setup, see [Deposits and Withdrawals](/core-conce
 ## Protect a route
 
 ```python
+import os
+
 from flask import Flask, jsonify
 from fourmica_x402.http import flask_payment_middleware_from_config
 
@@ -54,7 +56,7 @@ routes = {
             "scheme": "4mica-credit",
             "price": "$0.10",
             "network": "eip155:84532",
-            "payTo": "0xYourAddress",
+            "payTo": os.environ["PAY_TO"],
         },
         "description": "Access to premium Flask content",
     },
@@ -78,21 +80,25 @@ if __name__ == "__main__":
 Use the synchronous `requests` wrapper in Flask clients, scripts, workers, or any blocking Python code.
 
 ```python
+import os
+
 from x402 import x402ClientSync
 from x402.http.clients import x402_requests
 from fourmica_x402.client_scheme import FourMicaEvmScheme
 
 client = x402ClientSync()
-client.register("eip155:84532", FourMicaEvmScheme("0xYourPrivateKey"))
+client.register("eip155:84532", FourMicaEvmScheme(os.environ["PRIVATE_KEY"]))
 
 session = x402_requests(client)
 response = session.get("http://localhost:5000/premium-content")
 print(response.status_code, response.json())
 ```
 
+x402 pays at most `$1` a payment by default, in the tokens 4Mica core lists for the network. To pay more, raise the cap with `client.set_spend_controls({"max_amount_per_payment": "$5"})`.
+
 ## What happens
 
 1. The buyer requests `/premium-content` without payment.
 2. Flask returns HTTP 402 with payment requirements.
 3. The `requests` wrapper creates a unique request ID, signs a guarantee, and retries with a payment header.
-4. The middleware verifies and settles the payment before your handler serves the response.
+4. The middleware verifies the payment, runs your handler, then settles through the facilitator and releases the response.

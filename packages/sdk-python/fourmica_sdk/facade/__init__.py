@@ -275,10 +275,16 @@ class FourMica:
         return balances
 
     async def withdraw(
-        self, amount: AmountInput, *, network: str | None = None
+        self,
+        amount: AmountInput,
+        *,
+        to: str | None = None,
+        network: str | None = None,
     ) -> WithdrawResult:
-        """:meth:`finalize_withdrawal` pays it out after the grace period."""
-        return await request_withdrawal(await self._session(network), amount)
+        """:meth:`finalize_withdrawal` pays it out after the grace period, to
+        *to* when given and to this account otherwise. One request per asset
+        can be pending."""
+        return await request_withdrawal(await self._session(network), amount, to)
 
     async def finalize_withdrawal(
         self, asset: str, *, network: str | None = None

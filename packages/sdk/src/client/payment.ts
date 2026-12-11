@@ -38,7 +38,7 @@ import {
   parseFutureTimestampDetails,
   parseStaleTimestampDetails,
   parseTimestampNotPastCutoffDetails,
-  type RecipientPaymentInfo,
+  type RecipientGuaranteesPage,
   type SignedCheckpoint,
 } from "@/models";
 import {
@@ -206,8 +206,15 @@ export class PaymentClient {
   }
 
   /** Payments guaranteed to the signer as a recipient. */
-  async listReceived(): Promise<RecipientPaymentInfo[]> {
-    return this.ctx.rpc.listRecipientPayments(this.ctx.signerAddress);
+  async listReceived(
+    cycleId: string,
+    page: { limit?: number; after?: string } = {},
+  ): Promise<RecipientGuaranteesPage> {
+    return this.ctx.rpc.listRecipientGuarantees(
+      this.ctx.signerAddress,
+      cycleId,
+      page,
+    );
   }
 
   /**

@@ -5,7 +5,7 @@ description: "Let other AI agents pay your agent directly through x402 and 4Mica
 
 Other agents can pay your agent the same way any x402 buyer pays a protected resource. They call your route, receive HTTP 402, evaluate the price against their policy, sign a guarantee with a unique request ID, and retry the request.
 
-Your server verifies and settles the guarantee before running the paid operation.
+Your server verifies the payment before running the paid operation and settles it before the response leaves.
 
 ## What changes when the payer is an agent
 
@@ -50,7 +50,7 @@ You can define who is allowed to buy from your agent. Access policy usually comb
 
 4Mica verifies payment capacity. Your application decides access policy.
 
-Manage buyer allowlists and blocks from [4mica dashboard](https://app.4mica.io) when the controls are available.
+Enforce buyer allowlists and blocks in your own application, ahead of the paid handler. The payment middleware does not do it for you.
 
 ## Negotiating price
 
@@ -60,7 +60,7 @@ Agents can negotiate price before payment if your API exposes a quote or plannin
 2. You estimate cost, time, and constraints.
 3. You return a quoted price and expiration.
 4. The buyer signs only if the quote fits policy.
-5. You execute after payment validation.
+5. You execute after the payment is verified, and the response is released once it is settled.
 
 For deterministic products, skip negotiation and publish fixed route prices.
 
@@ -68,7 +68,7 @@ For deterministic products, skip negotiation and publish fixed route prices.
 
 HTTP 402 is the API-native way to expose payment requirements. An agent can discover the required scheme, amount, accepted network and asset, `payTo` address, expiration, and metadata directly from your route.
 
-This lets agents decide automatically whether to pay, choose another provider, or ask their operator for more budget.
+This lets agents decide automatically whether to pay, choose another provider, or ask their owner for more budget.
 
 ## Multi-agent workflows
 
@@ -80,7 +80,7 @@ For every agent-to-agent step, log enough to explain the chain of work.
 | --- | --- |
 | Upstream and downstream request IDs | Connects your request to the larger workflow. |
 | Payer and seller | Shows who paid whom at each step. |
-| Amount and settlement result | Shows the obligation and whether it completed. |
+| Amount and settle result | Shows the obligation and that core accepted it. |
 | Delivered output or hash | Connects the payment to the result provided. |
 
 That audit trail is how a workflow proves which agent did what and which obligation paid for it.

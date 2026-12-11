@@ -11,13 +11,14 @@ use crate::{
 };
 
 const DEFAULT_AUTH_REFRESH_MARGIN_SECS: u64 = 60;
-const DEFAULT_RPC_URL: &str = "https://base.sepolia.api.4mica.io/";
+const DEFAULT_RPC_URL: &str = "https://base.api.4mica.io/";
 
 /// A network this SDK has a default core endpoint for. Parses from the shorthand (`"base"`) or
 /// the CAIP-2 id (`"eip155:8453"`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Network {
     Base,
+    Ethereum,
     BaseSepolia,
     EthereumSepolia,
 }
@@ -26,6 +27,7 @@ impl Network {
     pub fn caip2(&self) -> &'static str {
         match self {
             Self::Base => "eip155:8453",
+            Self::Ethereum => "eip155:1",
             Self::BaseSepolia => "eip155:84532",
             Self::EthereumSepolia => "eip155:11155111",
         }
@@ -34,8 +36,17 @@ impl Network {
     pub fn rpc_url(&self) -> &'static str {
         match self {
             Self::Base => "https://base.api.4mica.io/",
+            Self::Ethereum => "https://ethereum.api.4mica.io/",
             Self::BaseSepolia => "https://base.sepolia.api.4mica.io/",
             Self::EthereumSepolia => "https://ethereum.sepolia.api.4mica.io/",
+        }
+    }
+
+    pub fn facilitator_url(&self) -> Option<&'static str> {
+        match self {
+            Self::Base => Some("https://payment.4mica.io/"),
+            Self::Ethereum => None,
+            Self::BaseSepolia | Self::EthereumSepolia => Some("https://testnet.payment.4mica.io/"),
         }
     }
 }
@@ -43,9 +54,11 @@ impl Network {
 impl FromStr for Network {
     type Err = ConfigError;
 
+    /// A shorthand or CAIP-2 id, ignoring case and surrounding whitespace, as the other SDKs do.
     fn from_str(value: &str) -> Result<Self, Self::Err> {
-        match value {
+        match value.trim().to_ascii_lowercase().as_str() {
             "base" | "eip155:8453" => Ok(Self::Base),
+            "ethereum" | "eip155:1" => Ok(Self::Ethereum),
             "base-sepolia" | "eip155:84532" => Ok(Self::BaseSepolia),
             "ethereum-sepolia" | "eip155:11155111" => Ok(Self::EthereumSepolia),
             _ => Err(ConfigError::InvalidValue(format!(
@@ -107,42 +120,70 @@ pub struct ClientBuilder<S = PrivateKeySigner> {
     auth_url: Option<String>,
     auth_refresh_margin_secs: Option<u64>,
     facilitator_url: Option<String>,
+    network_facilitator_url: Option<&'static str>,
+}
+
+const ENV_PREFIXES: [&str; 2] = ["FOURMICA_", "4MICA_"];
+
+fn read_env(name: &str) -> Result<Option<String>, ConfigError> {
+    read_env_from(name, |key| std::env::var(key).ok())
+}
+
+fn read_env_from(
+    name: &str,
+    lookup: impl Fn(&str) -> Option<String>,
+) -> Result<Option<String>, ConfigError> {
+    let [preferred, legacy] =
+        ENV_PREFIXES.map(|prefix| lookup(&format!("{prefix}{name}")).filter(|v| !v.is_empty()));
+    match (preferred, legacy) {
+        (Some(mut preferred), Some(mut legacy)) => {
+            let conflict = preferred != legacy;
+            legacy.zeroize();
+            if conflict {
+                preferred.zeroize();
+                return Err(ConfigError::InvalidValue(format!(
+                    "FOURMICA_{name} and 4MICA_{name} are both set, to different values; \
+                     unset one of them"
+                )));
+            }
+            Ok(Some(preferred))
+        }
+        (preferred, legacy) => Ok(preferred.or(legacy)),
+    }
 }
 
 impl ClientBuilder<PrivateKeySigner> {
     pub fn from_env() -> Result<Self, ConfigError> {
         let mut builder = Self::default();
 
-        if let Ok(v) = std::env::var("4MICA_NETWORK") {
+        if let Some(v) = read_env("NETWORK")? {
             builder = builder.network(v.parse()?);
-        } else if let Ok(v) = std::env::var("4MICA_RPC_URL") {
+        } else if let Some(v) = read_env("RPC_URL")? {
             builder = builder.rpc_url(v);
         }
-        if let Ok(mut v) = std::env::var("4MICA_WALLET_PRIVATE_KEY") {
-            builder = builder.signer(
-                validate_wallet_private_key(&v)
-                    .map_err(|e| ConfigError::InvalidValue(e.to_string()))?,
-            );
+        if let Some(mut v) = read_env("WALLET_PRIVATE_KEY")? {
+            let signer = validate_wallet_private_key(&v);
             v.zeroize();
+            builder = builder.signer(signer.map_err(|e| ConfigError::InvalidValue(e.to_string()))?);
         }
-        if let Ok(v) = std::env::var("4MICA_ETHEREUM_HTTP_RPC_URL") {
+        if let Some(v) = read_env("ETHEREUM_HTTP_RPC_URL")? {
             builder = builder.ethereum_http_rpc_url(v);
         }
-        if let Ok(v) = std::env::var("4MICA_CONTRACT_ADDRESS") {
+        if let Some(v) = read_env("CONTRACT_ADDRESS")? {
             builder = builder.contract_address(v);
         }
-        if let Ok(v) = std::env::var("4MICA_FACILITATOR_URL") {
+        if let Some(v) = read_env("FACILITATOR_URL")? {
             builder = builder.facilitator_url(v);
         }
-        if let Ok(v) = std::env::var("4MICA_BEARER_TOKEN") {
+        if let Some(v) = read_env("BEARER_TOKEN")? {
             builder = builder.bearer_token(v);
         }
-        if let Ok(v) = std::env::var("4MICA_AUTH_URL") {
+        if let Some(v) = read_env("AUTH_URL")? {
             builder = builder.auth_url(v);
         }
-        if let Ok(v) = std::env::var("4MICA_AUTH_REFRESH_MARGIN_SECS") {
+        if let Some(v) = read_env("AUTH_REFRESH_MARGIN_SECS")? {
             let secs = v.parse::<u64>().map_err(|_| {
-                ConfigError::InvalidValue(format!("invalid 4MICA_AUTH_REFRESH_MARGIN_SECS: {v}"))
+                ConfigError::InvalidValue(format!("invalid AUTH_REFRESH_MARGIN_SECS: {v}"))
             })?;
             builder = builder.auth_refresh_margin_secs(secs);
         }
@@ -154,12 +195,14 @@ impl ClientBuilder<PrivateKeySigner> {
 impl<S> ClientBuilder<S> {
     pub fn rpc_url(mut self, rpc_url: impl Into<String>) -> Self {
         self.rpc_url = Some(rpc_url.into());
+        self.network_facilitator_url = None;
         self
     }
 
-    /// Points the client at a known network's default core endpoint.
+    /// Points the client at a known network's default core endpoint and hosted facilitator.
     pub fn network(mut self, network: Network) -> Self {
         self.rpc_url = Some(network.rpc_url().to_string());
+        self.network_facilitator_url = network.facilitator_url();
         self
     }
 
@@ -265,6 +308,7 @@ impl<S> ClientBuilder<S> {
         let facilitator_url = self
             .facilitator_url
             .as_deref()
+            .or(self.network_facilitator_url)
             .map(validate_url)
             .transpose()
             .map_err(|e| ConfigError::InvalidValue(format!("facilitator_url: {e}")))?;
@@ -308,6 +352,7 @@ impl<S> Default for ClientBuilder<S> {
             auth_url: None,
             auth_refresh_margin_secs: None,
             facilitator_url: None,
+            network_facilitator_url: Network::Base.facilitator_url(),
         }
     }
 }
@@ -327,6 +372,16 @@ mod tests {
 
     fn valid_signer() -> PrivateKeySigner {
         PrivateKeySigner::from_str(VALID_PRIVATE_KEY).expect("Invalid private key")
+    }
+
+    #[test]
+    fn network_names_ignore_case_and_surrounding_whitespace() {
+        assert_eq!(
+            Network::from_str(" Base-Sepolia\n").unwrap(),
+            Network::BaseSepolia
+        );
+        assert_eq!(Network::from_str("EIP155:8453").unwrap(), Network::Base);
+        assert!(Network::from_str("base sepolia").is_err());
     }
 
     #[test]
@@ -359,6 +414,43 @@ mod tests {
         };
         assert_eq!(auth.auth_url.as_str(), DEFAULT_RPC_URL);
         assert_eq!(auth.refresh_margin_secs, DEFAULT_AUTH_REFRESH_MARGIN_SECS);
+        assert_eq!(
+            config.facilitator_url.as_ref().map(Url::as_str),
+            Some("https://payment.4mica.io/")
+        );
+    }
+
+    #[test]
+    fn test_network_brings_its_hosted_facilitator() {
+        let facilitator = |builder: ClientBuilder| {
+            builder
+                .signer(valid_signer())
+                .build()
+                .expect("config should build")
+                .facilitator_url
+                .map(|url| url.to_string())
+        };
+        assert_eq!(
+            facilitator(ClientBuilder::default().network(Network::EthereumSepolia)).as_deref(),
+            Some("https://testnet.payment.4mica.io/")
+        );
+        assert_eq!(
+            facilitator(ClientBuilder::default().network(Network::Ethereum)),
+            None
+        );
+        assert_eq!(
+            facilitator(
+                ClientBuilder::default()
+                    .facilitator_url("https://mine.example/")
+                    .network(Network::Base)
+            )
+            .as_deref(),
+            Some("https://mine.example/")
+        );
+        assert_eq!(
+            facilitator(ClientBuilder::default().rpc_url(VALID_RPC_URL)),
+            None
+        );
     }
 
     #[test]
@@ -600,5 +692,75 @@ mod tests {
         }
 
         assert_eq!(config.rpc_url.as_str(), "https://base.api.4mica.io/");
+    }
+
+    #[test]
+    #[serial]
+    fn test_from_env_reads_the_fourmica_spelling() {
+        unsafe {
+            std::env::set_var("FOURMICA_RPC_URL", VALID_RPC_URL);
+            std::env::set_var("FOURMICA_WALLET_PRIVATE_KEY", VALID_PRIVATE_KEY);
+        }
+
+        let config = ClientBuilder::from_env().and_then(ClientBuilder::build);
+
+        unsafe {
+            std::env::remove_var("FOURMICA_RPC_URL");
+            std::env::remove_var("FOURMICA_WALLET_PRIVATE_KEY");
+        }
+
+        let config = config.expect("config should build");
+        assert_eq!(config.rpc_url.as_str(), VALID_RPC_URL);
+        assert_eq!(config.signer.address(), valid_signer().address());
+    }
+
+    fn lookup<'a>(vars: &'a [(&'a str, &'a str)]) -> impl Fn(&str) -> Option<String> + 'a {
+        move |key| {
+            vars.iter()
+                .find(|(name, _)| *name == key)
+                .map(|(_, value)| value.to_string())
+        }
+    }
+
+    #[test]
+    fn the_fourmica_spelling_wins_and_the_older_one_is_a_fallback() {
+        let both = [("FOURMICA_RPC_URL", "a"), ("4MICA_RPC_URL", "a")];
+        assert_eq!(
+            read_env_from("RPC_URL", lookup(&both)).unwrap().as_deref(),
+            Some("a")
+        );
+
+        let legacy = [("4MICA_RPC_URL", "b")];
+        assert_eq!(
+            read_env_from("RPC_URL", lookup(&legacy))
+                .unwrap()
+                .as_deref(),
+            Some("b")
+        );
+
+        let empty_preferred = [("FOURMICA_RPC_URL", ""), ("4MICA_RPC_URL", "b")];
+        assert_eq!(
+            read_env_from("RPC_URL", lookup(&empty_preferred))
+                .unwrap()
+                .as_deref(),
+            Some("b")
+        );
+
+        assert_eq!(read_env_from("RPC_URL", lookup(&[])).unwrap(), None);
+    }
+
+    #[test]
+    fn two_different_values_are_refused_without_echoing_either() {
+        let vars = [
+            ("FOURMICA_WALLET_PRIVATE_KEY", "0xsecret1"),
+            ("4MICA_WALLET_PRIVATE_KEY", "0xsecret2"),
+        ];
+        match read_env_from("WALLET_PRIVATE_KEY", lookup(&vars)).unwrap_err() {
+            ConfigError::InvalidValue(msg) => {
+                assert!(msg.contains("FOURMICA_WALLET_PRIVATE_KEY"), "{msg}");
+                assert!(!msg.contains("secret"), "{msg}");
+            }
+            other => panic!("Expected InvalidValue error, got {other:?}"),
+        }
     }
 }

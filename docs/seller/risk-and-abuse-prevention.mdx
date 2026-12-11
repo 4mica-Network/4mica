@@ -21,7 +21,7 @@ Add controls around the unpaid edge so discovery does not become free compute.
 | Require a quote step | Keeps expensive work behind an explicit pricing decision. |
 | Watch repeated 402s without paid retries | Helps you spot probing or unpaid automation. |
 
-Monitor unpaid traffic and failed retries from [4mica dashboard](https://app.4mica.io) where available.
+Monitor unpaid traffic and failed retries in your own server metrics. The 4Mica dashboard shows payments, not requests that never paid.
 
 <Warning>
 Never run the expensive part of the task just to decide whether payment is required. The unpaid edge should stay cheap.
@@ -83,11 +83,11 @@ For small deterministic requests, a valid payment guarantee may be enough.
 
 Before launch, make sure your risk controls match the cost of your routes.
 
-- verify and settle before paid work
+- verify before paid work, and release the response only after settlement
 - rate limit unpaid and invalid requests
 - cap buyer spend and concurrency
 - keep free trials narrow
 - log every paid request and response
 - define refund rules before launch
-- monitor clearing, payment, and finality deadlines
+- monitor each cycle's payment and finality deadlines
 - block suspicious payers quickly

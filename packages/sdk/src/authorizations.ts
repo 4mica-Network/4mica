@@ -172,6 +172,55 @@ export class WithdrawalRequestAuthorization {
 }
 
 /**
+ * Core4Mica's signed struct for opening a withdrawal request that pays
+ * `recipient` instead of the user. The recipient is bound with everything
+ * else, so whoever submits it cannot redirect the payout.
+ */
+export class WithdrawalRequestToAuthorization {
+  readonly user: string;
+  readonly asset: string;
+  readonly amount: bigint;
+  readonly recipient: string;
+  readonly validAfter: number;
+  readonly validBefore: number;
+  readonly nonce: string;
+  readonly signature: string;
+
+  constructor(init: {
+    user: string;
+    asset: string;
+    amount: number | bigint | string;
+    recipient: string;
+    validAfter: number;
+    validBefore: number;
+    nonce: string;
+    signature: string;
+  }) {
+    this.user = normalizeAddress(init.user);
+    this.asset = normalizeAddress(init.asset);
+    this.amount = parseU256(init.amount);
+    this.recipient = normalizeAddress(init.recipient);
+    this.validAfter = Number(init.validAfter);
+    this.validBefore = Number(init.validBefore);
+    this.nonce = normalizeBytes32Hex(init.nonce);
+    this.signature = normalizeHexBytes(init.signature);
+  }
+
+  toPayload(): Record<string, unknown> {
+    return {
+      user: this.user,
+      asset: this.asset,
+      amount: hexQuantity(this.amount),
+      recipient: this.recipient,
+      validAfter: hexQuantity(BigInt(this.validAfter)),
+      validBefore: hexQuantity(BigInt(this.validBefore)),
+      nonce: this.nonce,
+      signature: this.signature,
+    };
+  }
+}
+
+/**
  * Core4Mica's signed struct for cancelling a pending withdrawal request.
  * No amount: a cancellation clears whatever request is outstanding.
  */

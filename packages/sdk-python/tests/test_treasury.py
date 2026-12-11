@@ -60,8 +60,10 @@ def test_the_pool_share_views_are_in_the_treasury_abi():
 
 
 def test_every_mapped_revert_is_one_the_treasury_can_raise():
-    errors = names(load_abi("treasury.json"), "error") | names(
-        load_abi("clearing_house.json"), "error"
+    errors = (
+        names(load_abi("treasury.json"), "error")
+        | names(load_abi("clearing_house.json"), "error")
+        | names(contract_module._LEGACY_ERRORS, "error")
     )
     assert set(contract_module._REVERT_EXCEPTIONS) - errors == set()
 

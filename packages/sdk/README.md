@@ -43,14 +43,16 @@ Node.js 18+ is required.
 
 ## Networks
 
-| Shorthand          | CAIP-2            | Core API URL                              |
-| ------------------ | ----------------- | ----------------------------------------- |
-| `base`             | `eip155:8453`     | `https://base.api.4mica.io/`             |
-| `ethereum-sepolia` | `eip155:11155111` | `https://ethereum.sepolia.api.4mica.io/` |
-| `base-sepolia`     | `eip155:84532`    | `https://base.sepolia.api.4mica.io/`     |
+| Shorthand          | CAIP-2            | Core API URL                             | Hosted facilitator                  |
+| ------------------ | ----------------- | ---------------------------------------- | ----------------------------------- |
+| `base`             | `eip155:8453`     | `https://base.api.4mica.io/`             | `https://payment.4mica.io/`         |
+| `ethereum`         | `eip155:1`        | `https://ethereum.api.4mica.io/`         | none yet (self-funded)              |
+| `base-sepolia`     | `eip155:84532`    | `https://base.sepolia.api.4mica.io/`     | `https://testnet.payment.4mica.io/` |
+| `ethereum-sepolia` | `eip155:11155111` | `https://ethereum.sepolia.api.4mica.io/` | `https://testnet.payment.4mica.io/` |
 
-The default network is Ethereum Sepolia. Use `.network()` or the `4MICA_NETWORK` environment
-variable to switch networks.
+The default network is Base mainnet (`base`), so real funds. Use `.network()` or the
+`FOURMICA_NETWORK` environment variable to switch networks. A network brings its hosted
+facilitator unless you pass `facilitatorUrl`, or `rpcUrl` for a self-hosted core.
 
 ```ts
 import { NETWORKS } from '@4mica/sdk';
@@ -64,7 +66,7 @@ console.log(NETWORKS['base'].rpcUrl); // "https://base.api.4mica.io/"
 The SDK requires a signing key and can use sensible defaults for the rest:
 
 - `walletPrivateKey` (**required** unless `signer` is provided): private key used for signing
-- `network` (optional): select a network by shorthand or CAIP-2 id. Defaults to `ethereum-sepolia`.
+- `network` (optional): select a network by shorthand or CAIP-2 id. Defaults to `base`.
 - `rpcUrl` (optional): override the core API URL directly (for self-hosted deployments).
 - `ethereumHttpRpcUrl` (optional): Ethereum JSON-RPC endpoint; fetched from core if omitted
 - `contractAddress` (optional): Treasury contract address; fetched from core if omitted
@@ -85,7 +87,7 @@ import { Client, ConfigBuilder } from '@4mica/sdk';
 
 async function main() {
   const cfg = new ConfigBuilder()
-    .network('base-sepolia') // the default; or "base"
+    .network('base-sepolia') // or "base" (the default), "ethereum", "ethereum-sepolia"
     .walletPrivateKey('0x...')
     .build();
 
@@ -103,23 +105,24 @@ async function main() {
 Set environment variables (example `.env`):
 
 ```bash
-4MICA_WALLET_PRIVATE_KEY="0x..."
-4MICA_NETWORK="base"                   # shorthand or CAIP-2 id
-# or override URL directly:
-# 4MICA_RPC_URL="https://base.sepolia.api.4mica.io/"
-4MICA_ETHEREUM_HTTP_RPC_URL="http://localhost:8545"
-4MICA_CONTRACT_ADDRESS="0x..."
-4MICA_FACILITATOR_URL="https://testnet.payment.4mica.io"
-4MICA_BEARER_TOKEN="Bearer <access_token>"
-4MICA_AUTH_URL="https://ethereum.sepolia.api.4mica.io/"
-4MICA_AUTH_REFRESH_MARGIN_SECS="60"
+FOURMICA_WALLET_PRIVATE_KEY="0x..."
+FOURMICA_NETWORK="base-sepolia"           # shorthand or CAIP-2 id; base for mainnet
+# A self-hosted core instead of a network:
+# FOURMICA_RPC_URL="https://core.example.com/"
+# Optional overrides; the network supplies all of these:
+# FOURMICA_ETHEREUM_HTTP_RPC_URL="http://localhost:8545"
+# FOURMICA_CONTRACT_ADDRESS="0x..."
+# FOURMICA_FACILITATOR_URL="https://testnet.payment.4mica.io"
+# FOURMICA_BEARER_TOKEN="Bearer <access_token>"
+# FOURMICA_AUTH_URL="https://base.sepolia.api.4mica.io/"
+# FOURMICA_AUTH_REFRESH_MARGIN_SECS="60"
 ```
 
-If you want to set them inline for a single command, use `env` since most shells do not allow
-variable names that start with a digit:
+The older `4MICA_*` names still work. Shells cannot `export` a name that starts with a digit, so
+set those through a `.env` file or `env`:
 
 ```bash
-env 4MICA_WALLET_PRIVATE_KEY="0x..." 4MICA_NETWORK="base" node app.js
+env 4MICA_WALLET_PRIVATE_KEY="0x..." 4MICA_NETWORK="base-sepolia" node app.js
 ```
 
 Then in code:
@@ -228,7 +231,8 @@ route credits the authorization's signer — the choice only changes who pays ga
 receipt's `route` field reports which one ran.
 
 ```ts
-// Auto route: EIP-3009, then Permit2 with the approval sponsored, then self-funded.
+// Auto route: EIP-3009, then Permit2 with the approval sponsored, then self-funded
+// only if Permit2 still needs an approval. Other facilitator refusals are thrown.
 await client.deposit.of(usdc, 1_000_000n).send();
 
 // Pin a scheme instead of letting the auto route decide:
@@ -243,6 +247,8 @@ await client.deposit.of(usdc, 1_000_000n).eip3009().authorization(auth).send();
 
 // Withdrawals work for ETH too — the Treasury verifies the signature itself:
 await client.withdraw.request(null, amount).gasless().send();
+// Pay the withdrawal to another address; the signature binds the recipient:
+await client.withdraw.requestTo(usdc, 1_000_000n, recipient).gasless().send();
 
 // Settlement debits pin the authorization nonce to the cycle id:
 await client.settlement.pay(cycleId).gasless().send();
@@ -252,7 +258,9 @@ client.deposit.isGaslessAvailable(); // false when no facilitator is configured
 ```
 
 Facilitator rejections carry their snake_case reason (such as `rate_limited`) verbatim as
-`FacilitatorRejectedError.code`, with `retryable` from the facilitator's `extra`; a request
+`FacilitatorRejectedError.code`, with `retryable` from the facilitator's `extra`, except
+`sponsorship_unavailable` (`FacilitatorNotConfiguredError`) and `permit2_allowance_required`
+(`Permit2AllowanceRequiredError`); a request
 that provably never arrived is a `SponsorshipTransportError`, and anything that may have been
 acted on is an `OutcomeUnknownError` — do not blindly retry those. A missing one-time Permit2
 approval surfaces as `Permit2AllowanceRequiredError`.
@@ -366,6 +374,18 @@ Notes:
 - `client.payment.verifyGuarantee` checks the receipt's ECDSA signature offline against the
   operator signer core publishes in `/core/public-params`.
 
+#### A refused payment
+
+Some refusals are the payer's to fix. `recoverRefusedPayment(client.payment, asset, refusal)`
+checkpoints when core asks for one (`invalid_4mica_credit_checkpoint_required`), relearns the
+active cycle and core's clock after a cycle or timestamp refusal, and waits out a checkpoint
+cutoff of up to 10 seconds. `refusal` is `{ errorReason, extra }` from the settlement response.
+It returns `true` when a payment signed afterwards can go through: sign it under the refused
+one's request id, `signPaymentV2(required, accepted, { reqId })`, since core issues one
+guarantee per request id and the seller can then redeem only one of the two.
+
+`FourMica#fetch` does this itself, once per request.
+
 ### API Methods Summary
 
 Settlement is **cycle-based**: core nets each participant's obligations for a clearing cycle into a
@@ -382,7 +402,20 @@ the `ClearingHouse`. `cycleId` is core's text cycle id (`cycle_id_text` in clear
 #### `client.withdraw`
 
 - `request(asset, amount).send()` — start the withdrawal (grace period runs from here)
+- `requestTo(asset, amount, recipient).send()` — the same, paid out to `recipient` instead of the
+  signer. The recipient is recorded with the request and cannot be changed, only cancelled;
+  finalization pays it whoever submits. Same routes as `request`: `.gasless()` (with `sign()`,
+  `authorization(auth).verify()` / `.send()`) and `.selfFunded()`. The receipt carries `recipient`.
+  Needs a Treasury that has `requestWithdrawalTo`; on an older deployment the call reverts.
 - `cancel(asset).send()` / `finalize(asset).send()`
+
+A Treasury keeps one pending request per asset. Requesting again while one is pending throws
+`WithdrawalAlreadyRequestedError`: cancel or finalize the first. Deployments that predate that
+check overwrite the pending request instead and restart its grace period.
+
+With the `FourMica` session the same request is `client.withdraw("5 USDC", { to: recipient })`,
+and each entry of `client.withdrawals()` carries the `recipient` its payout goes to (the wallet
+itself unless the request named another address).
 
 #### `client.payment`
 
@@ -390,7 +423,8 @@ the `ClearingHouse`. `cycleId` is core's text cycle id (`cycle_id_text` in clear
 - `signRequest(payload)` — sign the payload as the payer, returning a `PaymentRequest`
 - `issueGuarantee(request)` — redeem a signed request for the operator's `GuaranteeReceipt` (recipient)
 - `verifyGuarantee(receipt)` — check the operator's signature offline and decode the `Guarantee`
-- `listReceived()` — payments guaranteed to the signer as a recipient
+- `listReceived(cycleId, page?)` — one page of the guarantees issued to the signer, as a recipient, in a cycle (on-chain `bytes32` id)
+- `listIssued(cycleId, page?)` — one page of the guarantees the signer issued, as a payer, in a cycle
 - `checkpointActiveCycle(asset?)` / `checkpointCycle(asset, cycleId)` — sign and submit a checkpoint
 
 #### `client.settlement`

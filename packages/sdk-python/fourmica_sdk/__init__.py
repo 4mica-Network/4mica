@@ -17,6 +17,7 @@ from .authorizations import (
     ReceiveAuthorization,
     WithdrawalCancelAuthorization,
     WithdrawalRequestAuthorization,
+    WithdrawalRequestToAuthorization,
 )
 from .client import Client
 from .client.model import (
@@ -28,6 +29,7 @@ from .client.model import (
     Route,
     StablecoinPosition,
     TokenRoute,
+    WithdrawalRequest,
     WithdrawReceipt,
 )
 from .config import AuthConfig, Config, ConfigBuilder
@@ -75,6 +77,7 @@ from .errors import (
     UnknownRevertError,
     UnreadableReceiptSignatureError,
     UntrustedCheckpointBatchError,
+    WithdrawalAlreadyRequestedError,
     X402Error,
 )
 from .facade import (
@@ -124,6 +127,8 @@ from .models import (
     PayerGuaranteesPage,
     PaymentRequest,
     PaymentRequestPayload,
+    RecipientGuaranteeInfo,
+    RecipientGuaranteesPage,
     RecipientPaymentInfo,
     SignedCheckpoint,
     StaleTimestampDetails,
@@ -254,6 +259,8 @@ __all__ = [
     "RawBalance",
     "ReceiptSignerMismatchError",
     "ReceiveAuthorization",
+    "RecipientGuaranteeInfo",
+    "RecipientGuaranteesPage",
     "RecipientPaymentInfo",
     "RevertedOnChainError",
     "Route",
@@ -287,8 +294,11 @@ __all__ = [
     "ValidationRequirement",
     "WithdrawReceipt",
     "WithdrawResult",
+    "WithdrawalAlreadyRequestedError",
     "WithdrawalCancelAuthorization",
+    "WithdrawalRequest",
     "WithdrawalRequestAuthorization",
+    "WithdrawalRequestToAuthorization",
     "X402Error",
     "X402Flow",
     "X402PaymentRequired",

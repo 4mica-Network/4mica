@@ -25,6 +25,7 @@ DEFAULT_FOURMICA_FACILITATOR_URL = TESTNET_FACILITATOR_URL
 
 FACILITATOR_URLS: dict[str, str] = {
     "eip155:84532": TESTNET_FACILITATOR_URL,
+    "eip155:11155111": TESTNET_FACILITATOR_URL,
     "eip155:8453": MAINNET_FACILITATOR_URL,
 }
 """The hosted 4mica facilitator for each network it serves."""
@@ -68,8 +69,9 @@ def _narrow(
 
 
 class FourMicaFacilitatorClient(HTTPFacilitatorClient):
-    """Async 4mica facilitator client. Defaults to the hosted Base Sepolia
-    facilitator; *networks* narrows it to the networks it should serve."""
+    """Async 4mica facilitator client. Defaults to the hosted testnet
+    facilitator (Base Sepolia and Ethereum Sepolia); *networks* narrows it to the
+    networks it should serve."""
 
     def __init__(
         self, config: FacilitatorConfigLike = None, networks: Optional[Iterable[str]] = None
@@ -82,8 +84,9 @@ class FourMicaFacilitatorClient(HTTPFacilitatorClient):
 
 
 class FourMicaFacilitatorClientSync(HTTPFacilitatorClientSync):
-    """Sync 4mica facilitator client. Defaults to the hosted Base Sepolia
-    facilitator; *networks* narrows it to the networks it should serve."""
+    """Sync 4mica facilitator client. Defaults to the hosted testnet
+    facilitator (Base Sepolia and Ethereum Sepolia); *networks* narrows it to the
+    networks it should serve."""
 
     def __init__(
         self, config: FacilitatorConfigLike = None, networks: Optional[Iterable[str]] = None

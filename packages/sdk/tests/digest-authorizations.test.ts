@@ -6,7 +6,7 @@
  * suites carry.
  */
 
-import { recoverAddress } from "viem";
+import { hashTypedData, recoverAddress } from "viem";
 import { describe, expect, it } from "vitest";
 import {
   CANCEL_WITHDRAWAL_TYPE,
@@ -15,11 +15,13 @@ import {
   digestForPermit2Transfer,
   digestForReceiveAuthorization,
   digestForRequestWithdrawal,
+  digestForRequestWithdrawalTo,
   EIP2612_PERMIT_TYPE,
   ERC3009_TYPE,
   eip712DomainSeparator,
   PERMIT2_TRANSFER_TYPE,
   permit2DomainSeparator,
+  REQUEST_WITHDRAWAL_TO_TYPE,
   REQUEST_WITHDRAWAL_TYPE,
 } from "@/digest";
 import { account, TEST_ADDRESS } from "./helpers/ctx";
@@ -46,6 +48,10 @@ describe("authorization type strings", () => {
     expect(REQUEST_WITHDRAWAL_TYPE).toBe(
       "RequestWithdrawal(address user,address asset,uint256 amount," +
         "uint256 validAfter,uint256 validBefore,bytes32 nonce)",
+    );
+    expect(REQUEST_WITHDRAWAL_TO_TYPE).toBe(
+      "RequestWithdrawalTo(address user,address asset,uint256 amount," +
+        "address recipient,uint256 validAfter,uint256 validBefore,bytes32 nonce)",
     );
     expect(CANCEL_WITHDRAWAL_TYPE).toBe(
       "CancelWithdrawal(address user,address asset,uint256 validAfter," +
@@ -149,5 +155,104 @@ describe("authorization digests", () => {
       NONCE,
     );
     expect(request).not.toBe(cancel);
+  });
+
+  it("a request naming a recipient hashes as viem hashes the typed data", () => {
+    // Pinned so the Rust and Python suites can carry the same vector.
+    const treasury = "0x00000000000000000000000000000000C04E4a1c";
+    const message = {
+      user: "0x19E7E376E7C213B7E7e7e46cc70A5dD086DAff2A",
+      asset: USDC,
+      amount: 1_000_000n,
+      recipient: "0x90F79bf6EB2c4f870365E785982E1f101E93b906",
+      validAfter: 0n,
+      validBefore: 2_000_000_000n,
+      nonce: NONCE,
+    } as const;
+    const digest = digestForRequestWithdrawalTo(
+      coreDomainSeparator(84532, treasury),
+      message.user,
+      message.asset,
+      message.amount,
+      message.recipient,
+      0,
+      2_000_000_000,
+      NONCE,
+    );
+    expect(digest).toBe(
+      hashTypedData({
+        domain: {
+          name: "Core4Mica",
+          version: "1",
+          chainId: 84532,
+          verifyingContract: treasury,
+        },
+        types: {
+          RequestWithdrawalTo: [
+            { name: "user", type: "address" },
+            { name: "asset", type: "address" },
+            { name: "amount", type: "uint256" },
+            { name: "recipient", type: "address" },
+            { name: "validAfter", type: "uint256" },
+            { name: "validBefore", type: "uint256" },
+            { name: "nonce", type: "bytes32" },
+          ],
+        },
+        primaryType: "RequestWithdrawalTo",
+        message,
+      }),
+    );
+    expect(digest).toBe(
+      "0x2eccf67f2fa32f923dba1898ab683375bb24619dcf1c885aebb6a5896544db63",
+    );
+  });
+
+  it("matches the vector the Rust and Python SDKs pin", () => {
+    expect(
+      digestForRequestWithdrawalTo(
+        coreDomainSeparator(
+          84532,
+          "0x00000000000000000000000000000000000000c0",
+        ),
+        "0x00000000000000000000000000000000000000a1",
+        "0x000000000000000000000000000000000000da0c",
+        1000n,
+        "0x00000000000000000000000000000000000000b2",
+        0,
+        2_000_000_000,
+        "0xdead00000000000000000000000000000000000000000000000000000000beef",
+      ),
+    ).toBe(
+      "0x1717ed84b0287b81c90cacfa424d1110165efd561df2c7c9c42ea432b96f8f4b",
+    );
+  });
+
+  it("the recipient is part of what is signed", () => {
+    const to = (recipient: string) =>
+      digestForRequestWithdrawalTo(
+        DOMAIN,
+        account.address,
+        USDC,
+        1n,
+        recipient,
+        0,
+        2_000_000_000,
+        NONCE,
+      );
+    expect(to("0x00000000000000000000000000000000000000Be")).not.toBe(
+      to("0x00000000000000000000000000000000000000Bf"),
+    );
+    // Nor can a plain request be replayed as one that names the signer.
+    expect(to(account.address)).not.toBe(
+      digestForRequestWithdrawal(
+        DOMAIN,
+        account.address,
+        USDC,
+        1n,
+        0,
+        2_000_000_000,
+        NONCE,
+      ),
+    );
   });
 });

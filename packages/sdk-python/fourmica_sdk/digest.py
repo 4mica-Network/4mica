@@ -29,6 +29,10 @@ REQUEST_WITHDRAWAL_TYPE = (
     "RequestWithdrawal(address user,address asset,uint256 amount,"
     "uint256 validAfter,uint256 validBefore,bytes32 nonce)"
 )
+REQUEST_WITHDRAWAL_TO_TYPE = (
+    "RequestWithdrawalTo(address user,address asset,uint256 amount,"
+    "address recipient,uint256 validAfter,uint256 validBefore,bytes32 nonce)"
+)
 CANCEL_WITHDRAWAL_TYPE = (
     "CancelWithdrawal(address user,address asset,uint256 validAfter,"
     "uint256 validBefore,bytes32 nonce)"
@@ -191,6 +195,43 @@ def digest_for_request_withdrawal(
                 user,
                 asset,
                 int(amount),
+                int(valid_after),
+                int(valid_before),
+                _bytes32(nonce),
+            ],
+        )
+    )
+    return eip712_digest(domain_separator, struct_hash)
+
+
+def digest_for_request_withdrawal_to(
+    domain_separator: str | bytes,
+    user: str,
+    asset: str,
+    amount: int,
+    recipient: str,
+    valid_after: int,
+    valid_before: int,
+    nonce: str | bytes,
+) -> bytes:
+    struct_hash = keccak(
+        abi_encode(
+            [
+                "bytes32",
+                "address",
+                "address",
+                "uint256",
+                "address",
+                "uint256",
+                "uint256",
+                "bytes32",
+            ],
+            [
+                keccak(text=REQUEST_WITHDRAWAL_TO_TYPE),
+                user,
+                asset,
+                int(amount),
+                recipient,
                 int(valid_after),
                 int(valid_before),
                 _bytes32(nonce),

@@ -126,9 +126,6 @@ export default function Footer() {
             <a href={links.mailto.support} className={footerLinkClass}>
               {messages.footer.support.getSupport}
             </a>
-            <a href={links.mailto.support} className={footerLinkClass}>
-              {messages.footer.support.managedSupportPlans}
-            </a>
           </div>
 
           <div className="flex flex-col gap-y-3">
@@ -137,9 +134,6 @@ export default function Footer() {
             </div>
             <Link href={routes.blog} className={footerLinkClass}>
               {messages.footer.resources.blog}
-            </Link>
-            <Link href={routes.terms} className={footerLinkClass}>
-              {messages.footer.resources.licences}
             </Link>
             <Link
               href="/legal/restricted-businesses"

@@ -56,15 +56,23 @@ NAMES_THE_PAYMENT = NAMES_THE_CLAIM | frozenset(
     }
 )
 
+FACILITATOR_TIMEOUT = httpx.Timeout(120.0, connect=10.0)
+
+
+def _describe(exc: Exception) -> str:
+    return str(exc) or type(exc).__name__
+
 
 class Facilitator:
     def __init__(
         self,
         base_url: str | None,
         client: httpx.AsyncClient | None = None,
+        network: str | None = None,
     ) -> None:
         self._base_url = base_url
-        self._client = client or httpx.AsyncClient(timeout=30.0)
+        self._client = client or httpx.AsyncClient(timeout=FACILITATOR_TIMEOUT)
+        self._network = network
 
     def is_configured(self) -> bool:
         return self._base_url is not None
@@ -76,6 +84,8 @@ class Facilitator:
         if self._base_url is None:
             raise FacilitatorNotConfiguredError()
         base = self._base_url if self._base_url.endswith("/") else self._base_url + "/"
+        if self._network is not None and "network" not in body:
+            body = {**body, "network": self._network}
 
         try:
             response = await self._client.post(base + path, json=body)
@@ -87,10 +97,12 @@ class Facilitator:
             httpx.UnsupportedProtocol,
         ) as exc:
             raise SponsorshipTransportError(
-                f"facilitator request failed: {exc}"
+                f"facilitator request failed: {_describe(exc)}"
             ) from exc
         except httpx.HTTPError as exc:
-            raise OutcomeUnknownError(f"facilitator request failed: {exc}") from exc
+            raise OutcomeUnknownError(
+                f"facilitator request failed: {_describe(exc)}"
+            ) from exc
 
         if not response.is_success:
             message = f"facilitator returned {response.status_code}: {response.text}"

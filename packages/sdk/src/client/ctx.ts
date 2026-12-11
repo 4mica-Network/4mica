@@ -148,7 +148,11 @@ export class ClientCtx {
     );
     this.signer = init.cfg.signer;
     this.payerSigner = new PayerSigner(init.cfg.signer);
-    this.facilitator = new Facilitator(init.cfg.facilitatorUrl);
+    this.facilitator = new Facilitator(
+      init.cfg.facilitatorUrl,
+      fetch,
+      `eip155:${this.chainId}`,
+    );
     this.coreDomainSeparator = init.publicParams.coreDomainSeparator
       ? (normalizeBytes32Hex(init.publicParams.coreDomainSeparator) as Hex)
       : deriveCoreDomainSeparator(this.chainId, this.contractAddress);

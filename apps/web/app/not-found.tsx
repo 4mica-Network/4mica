@@ -8,10 +8,10 @@ export default function NotFound() {
           404
         </h1>
         <h2 className="mt-6 font-semibold text-2xl text-ink-strong md:text-3xl">
-          This page has not been generated
+          Page not found
         </h2>
         <p className="mt-4 text-ink-muted text-lg md:text-xl">
-          Tell me what you would like on this page
+          The page you are looking for does not exist or has moved.
         </p>
       </div>
     </Shell>

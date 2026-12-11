@@ -3,14 +3,14 @@
  * node goes quiet. The gateway and viem are real; only the node is a stub,
  * so the errors are the ones viem actually raises.
  */
-import { encodeErrorResult, type Hex } from "viem";
+import { encodeErrorResult, type Hex, parseTransaction } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { clearingHouseAbi } from "@/abi/clearinghouse";
 import { ContractGateway } from "@/contract";
 import {
-  ClaimExceedsFundedLiquidityError,
   ContractError,
+  CycleUnderfundedError,
   OutcomeUnknownError,
   RevertedOnChainError,
   TransactionOutcomeUnknownError,
@@ -265,8 +265,8 @@ describe("a clearing call that would revert", () => {
       message: "execution reverted",
       data: encodeErrorResult({
         abi: clearingHouseAbi,
-        errorName: "ClaimExceedsFundedLiquidity",
-        args: [2_500_000n, 1n],
+        errorName: "CycleUnderfunded",
+        args: [1n, 2_500_000n],
       }),
     },
   });
@@ -285,7 +285,7 @@ describe("a clearing call that would revert", () => {
         () => undefined,
         (e: unknown) => e,
       );
-    expect(error).toBeInstanceOf(ClaimExceedsFundedLiquidityError);
+    expect(error).toBeInstanceOf(CycleUnderfundedError);
     expect(rpc.broadcasts()).toEqual([]);
   });
 
@@ -364,5 +364,167 @@ describe("an approval that may be out", () => {
       );
     expect(error).toMatchObject({ stage: "receipt", txHash: HASH });
     expect(rpc.broadcasts()).toHaveLength(1);
+  });
+});
+
+const QUICK = { timeout: 2_000, pollingInterval: 50 };
+const TRANSPORT_TRIES = 4;
+const mined = () => ({ result: receipt("0x1") });
+const revertedWith = (message: string) => ({
+  error: {
+    code: 3,
+    message: "execution reverted",
+    data: encodeErrorResult({
+      abi: [
+        {
+          type: "error",
+          name: "Error",
+          inputs: [{ type: "string", name: "message" }],
+        },
+      ],
+      errorName: "Error",
+      args: [message],
+    }),
+  },
+});
+const sentNonces = (rpc: ReturnType<typeof node>) =>
+  rpc.calls
+    .filter((c) => c.method === "eth_sendRawTransaction")
+    .map((c) => parseTransaction(c.params[0] as Hex).nonce);
+const estimates = (rpc: ReturnType<typeof node>) =>
+  rpc.calls.filter((c) => c.method === "eth_estimateGas").length;
+
+describe("the nonce of a send", () => {
+  it("moves on from one the node accepted, though the node still reports the old count", async () => {
+    const rpc = node({ eth_getTransactionReceipt: mined });
+    const gw = await gateway();
+    await gw.deposit(1n, undefined, QUICK);
+    await gw.deposit(1n, undefined, QUICK);
+    await gw.deposit(1n, undefined, QUICK);
+    expect(sentNonces(rpc)).toEqual([0, 1, 2]);
+    const counts = rpc.calls.filter(
+      (c) => c.method === "eth_getTransactionCount",
+    );
+    expect(counts.every((c) => c.params[1] === "pending")).toBe(true);
+  });
+
+  it("follows the node when its count is ahead", async () => {
+    let count = "0x0";
+    const rpc = node({
+      eth_getTransactionCount: () => ({ result: count }),
+      eth_getTransactionReceipt: mined,
+    });
+    const gw = await gateway();
+    await gw.deposit(1n, undefined, QUICK);
+    count = "0x9";
+    await gw.deposit(1n, undefined, QUICK);
+    expect(sentNonces(rpc)).toEqual([0, 9]);
+  });
+
+  it("is used again when the send failed before the broadcast", async () => {
+    let fail = false;
+    const rpc = node({
+      eth_estimateGas: () =>
+        fail
+          ? { error: { code: -32603, message: "internal error" } }
+          : { result: "0x186a0" },
+      eth_getTransactionReceipt: mined,
+    });
+    const gw = await gateway();
+    await gw.deposit(1n, undefined, QUICK);
+    fail = true;
+    await expect(gw.deposit(1n, undefined, QUICK)).rejects.toBeInstanceOf(
+      ContractError,
+    );
+    fail = false;
+    await gw.deposit(1n, undefined, QUICK);
+    expect(sentNonces(rpc)).toEqual([0, 1]);
+  });
+
+  it("is read from the node again after a send whose receipt never came", async () => {
+    const rpc = node();
+    const gw = await gateway();
+    const lost = { timeout: 300, pollingInterval: 50 };
+    await expect(gw.deposit(1n, undefined, lost)).rejects.toBeInstanceOf(
+      TransactionOutcomeUnknownError,
+    );
+    await expect(gw.deposit(1n, undefined, lost)).rejects.toBeInstanceOf(
+      TransactionOutcomeUnknownError,
+    );
+    expect(sentNonces(rpc)).toEqual([0, 0]);
+  });
+});
+
+describe("a send right after one of our own was mined", () => {
+  it("is tried again when a node that has not caught up says it would revert", async () => {
+    let stale = 0;
+    const rpc = node({
+      eth_estimateGas: () =>
+        stale-- > 0
+          ? revertedWith("ERC20: transfer amount exceeds allowance")
+          : { result: "0x186a0" },
+      eth_getTransactionReceipt: mined,
+    });
+    const gw = await gateway();
+    await gw.deposit(1n, undefined, QUICK);
+    stale = 2;
+    const receipt = await gw.deposit(5n, TOKEN, QUICK);
+    expect(receipt.transactionHash).toBe(HASH);
+    expect(estimates(rpc)).toBe(4);
+    expect(sentNonces(rpc)).toEqual([0, 1]);
+  });
+
+  it("is refused with the revert once every try says the same", async () => {
+    let reverting = false;
+    const rpc = node({
+      eth_estimateGas: () =>
+        reverting ? revertedWith("51") : { result: "0x186a0" },
+      eth_getTransactionReceipt: mined,
+    });
+    const gw = await gateway();
+    await gw.deposit(1n, undefined, QUICK);
+    reverting = true;
+    await expect(gw.deposit(5n, TOKEN, QUICK)).rejects.toThrow(
+      "depositStablecoin failed: reverted: 51 (Aave: supply cap exceeded)",
+    );
+    expect(estimates(rpc)).toBe(4);
+    expect(rpc.broadcasts()).toHaveLength(1);
+  });
+
+  it("is not tried again for a failure that is not a revert", async () => {
+    let fail = false;
+    const rpc = node({
+      eth_estimateGas: () =>
+        fail
+          ? { error: { code: -32603, message: "internal error" } }
+          : { result: "0x186a0" },
+      eth_getTransactionReceipt: mined,
+    });
+    const gw = await gateway();
+    await gw.deposit(1n, undefined, QUICK);
+    fail = true;
+    await expect(gw.deposit(1n, undefined, QUICK)).rejects.toBeInstanceOf(
+      ContractError,
+    );
+    expect(estimates(rpc)).toBe(1 + TRANSPORT_TRIES);
+  });
+});
+
+describe("a revert with a reason", () => {
+  it("is refused at once, with the reason, when nothing of ours was just mined", async () => {
+    const rpc = node({
+      eth_estimateGas: () =>
+        revertedWith("ERC20: transfer amount exceeds allowance"),
+    });
+    const error = await (await gateway()).deposit(5n, TOKEN).then(
+      () => undefined,
+      (e: unknown) => e,
+    );
+    expect(error).toBeInstanceOf(ContractError);
+    expect((error as Error).message).toBe(
+      "depositStablecoin failed: reverted: ERC20: transfer amount exceeds allowance",
+    );
+    expect(estimates(rpc)).toBe(1);
+    expect(rpc.broadcasts()).toEqual([]);
   });
 });
