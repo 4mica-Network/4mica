@@ -53,7 +53,7 @@ export function FullScreenLoader() {
             <Button
               type="button"
               size="sm"
-              intent="outline"
+              intent="invert"
               onClick={() => window.location.reload()}
             >
               {t("crash.reload")}

@@ -1,0 +1,367 @@
+import type { OrgRole } from "@4mica/db";
+import type { ComplianceSnapshot } from "./repository";
+
+const DAY_MS = 86_400_000;
+const ROLES: readonly OrgRole[] = [
+  "OWNER",
+  "ADMIN",
+  "FINANCE",
+  "DEVELOPER",
+  "VIEWER",
+];
+export const KEY_MAX_AGE_DAYS = 365;
+export const KEY_ROTATION_DAYS = 90;
+export const KEY_STALE_DAYS = 90;
+export const MIN_RETENTION_DAYS = 365;
+
+export interface ClerkIdentity {
+  twoFactorEnabled: boolean;
+  samlConnectionIds: string[];
+}
+
+export type CheckStatus = "pass" | "warn" | "fail";
+
+export interface Check {
+  id: string;
+  title: string;
+  status: CheckStatus;
+  detail: string;
+}
+
+const percent = (part: number, whole: number): number | null =>
+  whole === 0 ? null : Math.round((part / whole) * 1000) / 10;
+
+const ageDays = (from: Date, now: Date) =>
+  Math.floor((now.getTime() - from.getTime()) / DAY_MS);
+
+const plural = (count: number, noun: string) =>
+  `${count} ${noun}${count === 1 ? "" : "s"}`;
+
+const identityOf = (
+  snapshot: ComplianceSnapshot,
+  clerk: ReadonlyMap<string, ClerkIdentity>,
+) => {
+  const active = snapshot.memberships.filter((m) => m.suspendedAt === null);
+  const byRole = Object.fromEntries(
+    ROLES.map((role) => [
+      role,
+      snapshot.memberships.filter((m) => m.role === role).length,
+    ]),
+  ) as Record<OrgRole, number>;
+
+  const ssoIds = new Set(
+    snapshot.ssoConnections.flatMap((connection) =>
+      connection.active && connection.clerkConnectionId
+        ? [connection.clerkConnectionId]
+        : [],
+    ),
+  );
+
+  let mfaEnrolled = 0;
+  let ssoCovered = 0;
+  let unknown = 0;
+  for (const member of active) {
+    const identity = clerk.get(member.user.clerkUserId);
+    if (!identity) {
+      unknown++;
+      continue;
+    }
+    if (identity.twoFactorEnabled) {
+      mfaEnrolled++;
+    }
+    if (identity.samlConnectionIds.some((id) => ssoIds.has(id))) {
+      ssoCovered++;
+    }
+  }
+  const known = active.length - unknown;
+
+  return {
+    totalMembers: snapshot.memberships.length,
+    activeMembers: active.length,
+    suspended: snapshot.memberships.length - active.length,
+    byRole,
+    byCustomRole: snapshot.customRoles.map((role) => ({
+      id: role.id,
+      name: role.name,
+      members: role._count.memberships,
+    })),
+    mfa: {
+      enrolled: mfaEnrolled,
+      unknown,
+      percent: known === 0 ? null : percent(mfaEnrolled, known),
+    },
+    sso: {
+      covered: ssoCovered,
+      unknown,
+      percent: known === 0 ? null : percent(ssoCovered, known),
+    },
+  };
+};
+
+const apiKeysOf = (snapshot: ComplianceSnapshot, now: Date) =>
+  snapshot.apiKeys.map((key) => ({
+    id: key.id,
+    name: key.name,
+    environment: key.environment.kind,
+    scopes: key.scopes,
+    createdAt: key.createdAt,
+    lastUsedAt: key.lastUsedAt,
+    expiresAt: key.expiresAt,
+    ageDays: ageDays(key.createdAt, now),
+    ipRestricted: key.ipAllowlist.length > 0,
+  }));
+
+export type ApiKeyInventory = ReturnType<typeof apiKeysOf>;
+
+const streamStats = (snapshot: ComplianceSnapshot) => ({
+  total: snapshot.streams.length,
+  active: snapshot.streams.filter((s) => s.status === "ACTIVE").length,
+  failing: snapshot.streams.filter((s) => s.status === "FAILING").length,
+  paused: snapshot.streams.filter((s) => s.status === "PAUSED").length,
+});
+
+type Identity = ReturnType<typeof identityOf>;
+
+export const evaluateChecks = (
+  snapshot: ComplianceSnapshot,
+  identity: Identity,
+  keys: ApiKeyInventory,
+  now: Date,
+): Check[] => {
+  const { security, governance } = snapshot;
+  const checks: Check[] = [];
+  const add = (
+    id: string,
+    title: string,
+    status: CheckStatus,
+    detail: string,
+  ) => {
+    checks.push({ id, title, status, detail });
+  };
+
+  add(
+    "mfa_required",
+    "MFA required",
+    security.requireMfa ? "pass" : "warn",
+    security.requireMfa
+      ? "Every sign-in needs a second factor."
+      : "Not required.",
+  );
+
+  const notEnrolled =
+    identity.activeMembers - identity.mfa.unknown - identity.mfa.enrolled;
+  add(
+    "mfa_coverage",
+    "MFA set up",
+    notEnrolled > 0 ? "fail" : identity.mfa.unknown > 0 ? "warn" : "pass",
+    notEnrolled > 0
+      ? `${plural(notEnrolled, "member")} without MFA.`
+      : identity.mfa.unknown > 0
+        ? `Unknown for ${plural(identity.mfa.unknown, "member")}.`
+        : "Every member.",
+  );
+
+  const activeSso = snapshot.ssoConnections.filter((c) => c.active);
+  const enforcedSso = activeSso.filter((c) => c.enforced);
+  add(
+    "sso_enforced",
+    "SSO enforced",
+    enforcedSso.length > 0 ? "pass" : "warn",
+    enforcedSso.length > 0
+      ? `${plural(enforcedSso.length, "connection")}.`
+      : activeSso.length > 0
+        ? "Active, not enforced."
+        : "No active connection.",
+  );
+
+  const owners = identity.byRole.OWNER;
+  add(
+    "owner_redundancy",
+    "Backup owner",
+    owners >= 2 ? "pass" : "warn",
+    owners >= 2 ? `${plural(owners, "owner")}.` : "Only one owner.",
+  );
+
+  add(
+    "ip_allowlist",
+    "IP allowlist",
+    security.ipAllowlist.length > 0 ? "pass" : "warn",
+    security.ipAllowlist.length > 0
+      ? `${plural(security.ipAllowlist.length, "network")}.`
+      : "Any network allowed.",
+  );
+
+  add(
+    "session_max_age",
+    "Session limit",
+    security.sessionMaxAgeHours !== null ? "pass" : "warn",
+    security.sessionMaxAgeHours !== null
+      ? `${plural(security.sessionMaxAgeHours, "hour")}.`
+      : "No limit.",
+  );
+
+  const old = keys.filter((key) => key.ageDays > KEY_MAX_AGE_DAYS);
+  const due = keys.filter((key) => key.ageDays > KEY_ROTATION_DAYS);
+  add(
+    "api_key_rotation",
+    "Key rotation",
+    old.length > 0 ? "fail" : due.length > 0 ? "warn" : "pass",
+    old.length > 0
+      ? `${plural(old.length, "key")} over ${KEY_MAX_AGE_DAYS} days.`
+      : due.length > 0
+        ? `${plural(due.length, "key")} over ${KEY_ROTATION_DAYS} days.`
+        : `All under ${KEY_ROTATION_DAYS} days.`,
+  );
+
+  const staleBefore = now.getTime() - KEY_STALE_DAYS * DAY_MS;
+  const stale = keys.filter(
+    (key) =>
+      (key.lastUsedAt ?? key.createdAt).getTime() < staleBefore &&
+      key.createdAt.getTime() < staleBefore,
+  );
+  add(
+    "api_key_usage",
+    "Unused keys",
+    stale.length > 0 ? "warn" : "pass",
+    stale.length > 0
+      ? `${plural(stale.length, "key")} idle ${KEY_STALE_DAYS}+ days.`
+      : "All used recently.",
+  );
+
+  const production = keys.filter((key) => key.environment === "PRODUCTION");
+  const unrestricted = production.filter(
+    (key) => !key.ipRestricted && !security.enforceIpAllowlistForApiKeys,
+  );
+  add(
+    "api_key_ip_restriction",
+    "Production key IPs",
+    unrestricted.length > 0 ? "warn" : "pass",
+    unrestricted.length > 0
+      ? `${plural(unrestricted.length, "key")} open to any IP.`
+      : "All restricted.",
+  );
+
+  const monitored = snapshot.policies.filter((policy) => policy.enabled);
+  add(
+    "spending_policies",
+    "Spending policies",
+    monitored.length > 0 ? "pass" : "warn",
+    monitored.length > 0
+      ? `${plural(monitored.length, "policy")} active.`
+      : "None set.",
+  );
+
+  const streams = streamStats(snapshot);
+  add(
+    "audit_streaming",
+    "Audit streaming",
+    streams.active > 0 ? "pass" : streams.total === 0 ? "warn" : "fail",
+    streams.active > 0
+      ? `${plural(streams.active, "stream")} delivering.`
+      : streams.total === 0
+        ? "No stream set up."
+        : "All streams failing or paused.",
+  );
+
+  const retention = governance?.auditRetentionDays ?? null;
+  add(
+    "audit_retention",
+    "Audit retention",
+    retention === null || retention >= MIN_RETENTION_DAYS ? "pass" : "warn",
+    retention === null ? "Kept forever." : `Kept ${plural(retention, "day")}.`,
+  );
+
+  return checks;
+};
+
+export const buildReport = (
+  snapshot: ComplianceSnapshot,
+  clerk: ReadonlyMap<string, ClerkIdentity>,
+  now: Date,
+) => {
+  const identity = identityOf(snapshot, clerk);
+  const apiKeys = apiKeysOf(snapshot, now);
+
+  return {
+    generatedAt: now,
+    organization: snapshot.organization && {
+      id: snapshot.organization.id,
+      name: snapshot.organization.name,
+      handle: snapshot.organization.handle,
+      personal: snapshot.organization.personal,
+    },
+    checks: evaluateChecks(snapshot, identity, apiKeys, now),
+    identity,
+    access: {
+      customRoles: snapshot.customRoles.map((role) => ({
+        id: role.id,
+        name: role.name,
+        permissions: role.permissions,
+        members: role._count.memberships,
+      })),
+    },
+    credentials: {
+      apiKeys,
+      cliSessions: snapshot.cliSessions,
+      scimTokens: snapshot.scimTokens,
+    },
+    financial: {
+      policies: {
+        total: snapshot.policies.length,
+        enabled: snapshot.policies.filter((p) => p.enabled).length,
+      },
+    },
+    logging: {
+      auditRetentionDays: snapshot.governance?.auditRetentionDays ?? null,
+      streams: streamStats(snapshot),
+    },
+  };
+};
+
+export type ComplianceReport = ReturnType<typeof buildReport>;
+
+export const CSV_HEADER = [
+  "record",
+  "id",
+  "name",
+  "status",
+  "detail",
+  "environment",
+  "scopes",
+  "created_at",
+  "last_used_at",
+  "expires_at",
+  "age_days",
+  "ip_restricted",
+] as const;
+
+export const csvRows = (report: ComplianceReport) => [
+  ...report.checks.map((check) => [
+    "check",
+    check.id,
+    check.title,
+    check.status,
+    check.detail,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+  ]),
+  ...report.credentials.apiKeys.map((key) => [
+    "api_key",
+    key.id,
+    key.name,
+    null,
+    null,
+    key.environment,
+    key.scopes.join(" "),
+    key.createdAt,
+    key.lastUsedAt,
+    key.expiresAt,
+    key.ageDays,
+    key.ipRestricted,
+  ]),
+];

@@ -1,11 +1,15 @@
-import { requireResourceKey } from "@auth/api-key";
+import { requireApiKeyScope, requireResourceKey } from "@auth/api-key";
+import type { EnvironmentScope } from "@auth/environment";
+import type { Permission } from "@auth/permissions";
 import { getAgent } from "@controllers/agents/repository";
 import { getApiListing } from "@controllers/api-listings/repository";
+import { UpdateApiKeySchema } from "@controllers/developer/schema";
 import {
   invalidBody,
   notFound,
   parseBody,
-  requireUserId,
+  requireScope,
+  withAudit,
 } from "@controllers/shared";
 import {
   getPolicy,
@@ -21,6 +25,7 @@ import {
   deleteResourceKey,
   listResourceKeys,
   revokeResourceKey,
+  updateResourceKey,
 } from "./repository";
 import { CreateResourceKeySchema } from "./schema";
 
@@ -30,85 +35,184 @@ const what = (kind: ResourceKind) =>
 const withOwnedResource =
   (
     kind: ResourceKind,
+    permission: Permission,
     run: (
       id: string,
-      userId: string,
+      scope: EnvironmentScope,
       request: Parameters<RouteHandler>[0],
       reply: Parameters<RouteHandler>[1],
     ) => Promise<unknown>,
   ): RouteHandler =>
   async (request, reply) => {
-    const userId = requireUserId(request, reply);
-    if (!userId) {
+    const scope = await requireScope(request, reply, permission);
+    if (!scope) {
       return reply;
     }
 
     const { id } = request.params as { id: string };
 
-    if (!(await ownsResource(kind, userId, id))) {
+    if (!(await ownsResource(kind, scope, id))) {
       return notFound(reply, what(kind));
     }
 
-    return run(id, userId, request, reply);
+    return run(id, scope, request, reply);
   };
 
+const resourceRef = (kind: ResourceKind, id: string) => ({
+  [kind === "listing" ? "listingId" : "agentId"]: id,
+});
+
 export const listResourceKeysHandler = (kind: ResourceKind): RouteHandler =>
-  withOwnedResource(kind, async (id, _userId, _request, reply) =>
-    reply.send({ items: await listResourceKeys(kind, id) }),
+  withOwnedResource(
+    kind,
+    "resources.read",
+    async (id, scope, _request, reply) =>
+      reply.send({ items: await listResourceKeys(scope, kind, id) }),
   );
 
 export const createResourceKeyHandler = (kind: ResourceKind): RouteHandler =>
-  withOwnedResource(kind, async (id, userId, request, reply) => {
-    const parsed = parseBody(CreateResourceKeySchema, request.body);
-    if (!parsed.success) {
-      return invalidBody(reply, parsed.issues);
-    }
+  withOwnedResource(
+    kind,
+    "resources.write",
+    async (id, scope, request, reply) => {
+      const parsed = parseBody(CreateResourceKeySchema, request.body);
+      if (!parsed.success) {
+        return invalidBody(reply, parsed.issues);
+      }
 
-    const { apiKey, plaintext } = await createResourceKey(
-      userId,
-      kind,
-      id,
-      parsed.data,
-    );
-    appLogger.info("API key created", {
-      userId,
-      apiKeyId: apiKey.id,
-      [kind === "listing" ? "listingId" : "agentId"]: id,
-    });
+      const { apiKey, plaintext } = await withAudit(
+        request,
+        scope,
+        (tx) =>
+          createResourceKey(scope, scope.userId, kind, id, parsed.data, tx),
+        (created) => ({
+          action: "api_key.created",
+          targetType: "api_key",
+          targetId: created.apiKey.id,
+          metadata: {
+            ...resourceRef(kind, id),
+          },
+        }),
+      );
+      appLogger.info("API key created", {
+        userId: scope.userId,
+        apiKeyId: apiKey.id,
+        ...resourceRef(kind, id),
+      });
 
-    return reply.code(201).send({ apiKey, plaintext });
-  });
+      return reply.code(201).send({ apiKey, plaintext });
+    },
+  );
 
 export const revokeResourceKeyHandler = (kind: ResourceKind): RouteHandler =>
-  withOwnedResource(kind, async (id, userId, request, reply) => {
-    const { keyId } = request.params as { keyId: string };
-    const revoked = await revokeResourceKey(kind, id, keyId);
+  withOwnedResource(
+    kind,
+    "resources.write",
+    async (id, scope, request, reply) => {
+      const { keyId } = request.params as { keyId: string };
+      const revoked = await withAudit(
+        request,
+        scope,
+        (tx) => revokeResourceKey(scope, kind, id, keyId, tx),
+        (row) =>
+          row && {
+            action: "api_key.revoked",
+            targetType: "api_key",
+            targetId: keyId,
+            metadata: resourceRef(kind, id),
+          },
+      );
 
-    if (revoked) {
-      appLogger.info("API key revoked", { userId, apiKeyId: keyId });
-      return reply.send(revoked);
-    }
+      if (revoked) {
+        appLogger.info("API key revoked", {
+          userId: scope.userId,
+          apiKeyId: keyId,
+        });
+        return reply.send(revoked);
+      }
 
-    return notFound(reply, "active key");
-  });
+      return notFound(reply, "active key");
+    },
+  );
+
+export const updateResourceKeyHandler = (kind: ResourceKind): RouteHandler =>
+  withOwnedResource(
+    kind,
+    "resources.write",
+    async (id, scope, request, reply) => {
+      const parsed = parseBody(UpdateApiKeySchema, request.body);
+      if (!parsed.success) {
+        return invalidBody(reply, parsed.issues);
+      }
+
+      const { keyId } = request.params as { keyId: string };
+      const updated = await withAudit(
+        request,
+        scope,
+        (tx) => updateResourceKey(scope, kind, id, keyId, parsed.data, tx),
+        (row) =>
+          row && {
+            action: "api_key.updated",
+            targetType: "api_key",
+            targetId: keyId,
+            metadata: { ...resourceRef(kind, id), ...parsed.data },
+          },
+      );
+      if (!updated) {
+        return notFound(reply, "key");
+      }
+
+      return reply.send(updated);
+    },
+  );
 
 export const deleteResourceKeyHandler = (kind: ResourceKind): RouteHandler =>
-  withOwnedResource(kind, async (id, _userId, request, reply) => {
-    const { keyId } = request.params as { keyId: string };
-    const deleted = await deleteResourceKey(kind, id, keyId);
+  withOwnedResource(
+    kind,
+    "resources.write",
+    async (id, scope, request, reply) => {
+      const { keyId } = request.params as { keyId: string };
+      const deleted = await withAudit(
+        request,
+        scope,
+        (tx) => deleteResourceKey(scope, kind, id, keyId, tx),
+        (found) =>
+          found
+            ? {
+                action: "api_key.deleted",
+                targetType: "api_key",
+                targetId: keyId,
+                metadata: resourceRef(kind, id),
+              }
+            : null,
+      );
 
-    return deleted ? reply.code(204).send() : notFound(reply, "key");
-  });
+      if (!deleted) {
+        return notFound(reply, "key");
+      }
+
+      return reply.code(204).send();
+    },
+  );
 
 export const getResourceHandler: RouteHandler = async (request, reply) => {
+  const apiKey = requireApiKeyScope(request, reply, "RESOURCE_READ");
+  if (!apiKey) {
+    return reply;
+  }
   const key = requireResourceKey(request, reply);
   if (!key) {
     return reply;
   }
 
+  const scope = {
+    orgId: apiKey.orgId,
+    environmentId: apiKey.environmentId,
+    environment: apiKey.environment,
+  };
   const [listing, agent] = await Promise.all([
-    key.kind === "listing" ? getApiListing(key.ownerId, key.id) : null,
-    key.kind === "agent" ? getAgent(key.ownerId, key.id) : null,
+    key.kind === "listing" ? getApiListing(scope, key.id) : null,
+    key.kind === "agent" ? getAgent(scope, key.id) : null,
   ]);
 
   if (!listing && !agent) {

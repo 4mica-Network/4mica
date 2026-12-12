@@ -53,7 +53,7 @@
   "wallet.pagination.previous": "Previous page",
   "wallet.pagination.next": "Next page",
   "wallet.empty.title": "Add your first wallet",
-  "wallet.empty.description": "A wallet is the address your agents pay from and your paywalls get paid to. Connect one you already own — it takes about thirty seconds.",
+  "wallet.empty.description": "Connect a wallet for your agents to pay from and get paid to.",
   "wallet.empty.filteredTitle": "No matching wallets",
   "wallet.empty.filteredDescription": "Try a different search or clear the filters.",
   "wallet.errors.labelRequired": "Give this wallet a name.",

@@ -38,7 +38,7 @@
   "customer.row.moreIdentities_one": "+{{count}} identity",
   "customer.row.moreIdentities_other": "+{{count}} identities",
   "customer.empty.title": "No customers yet",
-  "customer.empty.description": "Add a customer and attach the wallet they pay from to see everything that address has already spent with you.",
+  "customer.empty.description": "Add a customer and their wallet to see what they've spent.",
   "customer.empty.filteredTitle": "No customers match those filters",
   "customer.empty.filteredDescription": "Try a different search term, or clear the filters to see everyone.",
   "customer.errorState.title": "Couldn't load your customers",
@@ -183,7 +183,6 @@
   "customer.policy.discountPercent": "Percentage discount",
   "customer.policy.discountFixed": "Fixed discount",
   "customer.policy.minPayment": "Minimum payment",
-  "customer.policy.approvalThreshold": "Require approval above",
   "customer.policy.usageTitle": "Allowance used",
   "customer.policy.usageCount": "{{used}} of {{quota}}",
   "customer.policy.usageRemaining": "{{remaining}} left",
@@ -263,5 +262,11 @@
   "customer.remove.confirmTitle": "Remove this customer?",
   "customer.remove.confirmDescription": "You will be taken back to the customer list.",
   "customer.remove.confirm": "Remove",
-  "customer.credit.promotionalNegative": "Promotional credit cannot be negative. Use an adjustment to take credit back."
+  "customer.credit.promotionalNegative": "Promotional credit cannot be negative. Use an adjustment to take credit back.",
+  "customer.limits.token": "Token",
+  "customer.limits.tokenHint": "Limits count spend in this token only.",
+  "customer.limits.chooseToken": "Choose a token",
+  "customer.limits.tokenRequired": "Choose the token these limits are in.",
+  "customer.limits.allTokens": "All tokens (legacy)",
+  "customer.limits.allTokensHint": "These limits add up every token. Pick one token to make them precise."
 }

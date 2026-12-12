@@ -1,7 +1,10 @@
+import { prisma } from "@4mica/db";
 import { clearUserCache } from "@auth/user-store";
 import { cliRoutes } from "@routes/cli";
 import { developerRoutes } from "@routes/developer";
+import { organizationRoutes } from "@routes/organizations";
 import { walletRoutes } from "@routes/wallets";
+import { clearClerkUserCache } from "@services/clerk-users";
 import { hashSecret } from "@utils/secrets";
 import type { FastifyInstance } from "fastify";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -18,6 +21,8 @@ const { authenticateRequest, getUser, db } = vi.hoisted(() => ({
     users: [] as Record<string, unknown>[],
     requests: [] as Record<string, unknown>[],
     sessions: [] as Record<string, unknown>[],
+    orgs: [] as Record<string, unknown>[],
+    memberships: [] as Record<string, unknown>[],
   },
 }));
 
@@ -113,9 +118,89 @@ vi.mock("@4mica/db", () => {
   cliDeviceRequest.findUnique = vi.fn(withUser(cliDeviceRequest.findUnique));
   cliSession.findUnique = vi.fn(withUser(cliSession.findUnique));
 
+  const orgOf = (id: unknown) =>
+    db.orgs.find((org) => org.id === id && org.deletedAt === null) ?? null;
+
+  const decorate = (row: Row) => ({
+    ...row,
+    organization: orgOf(row.organizationId),
+    user: db.users.find((user) => user.id === row.userId) ?? null,
+  });
+
+  const membershipOf = (userId: unknown, organizationId: unknown) =>
+    db.memberships.find(
+      (row) => row.userId === userId && row.organizationId === organizationId,
+    );
+
   const prisma = {
     cliDeviceRequest,
-    cliSession,
+    cliSession: {
+      ...cliSession,
+      create: vi.fn(async (args: { data: Row }) =>
+        decorate(await cliSession.create(args)),
+      ),
+      findMany: vi.fn(async (args: { where: Row }) =>
+        (await cliSession.findMany(args)).map(decorate),
+      ),
+    },
+    organization: {
+      findFirst: vi.fn(async ({ where }: { where: Row }) => {
+        const { deletedAt: _deleted, ...rest } = where;
+        return (
+          db.orgs.find((org) => org.deletedAt === null && matches(org, rest)) ??
+          null
+        );
+      }),
+    },
+    membership: {
+      findFirst: vi.fn(
+        async ({
+          where,
+        }: {
+          where: { userId: string; organization: { id?: string } };
+        }) => {
+          const wanted = where.organization.id;
+          if (wanted === undefined) {
+            return {
+              role: "OWNER",
+              organization: { id: `org_${where.userId}`, personal: true },
+            };
+          }
+          const found = membershipOf(where.userId, wanted);
+          return found && orgOf(wanted)
+            ? {
+                role: found.role,
+                suspendedAt: found.suspendedAt ?? null,
+                organization: { id: wanted, personal: false },
+              }
+            : null;
+        },
+      ),
+      findMany: vi.fn(async ({ where }: { where: { userId: string } }) =>
+        db.memberships
+          .filter((row) => row.userId === where.userId)
+          .flatMap((row) => {
+            const org = orgOf(row.organizationId);
+            return org
+              ? [
+                  {
+                    role: row.role,
+                    organization: {
+                      ...org,
+                      avatarUrl: null,
+                      personal: false,
+                      createdAt: new Date(),
+                      _count: { memberships: 1 },
+                    },
+                  },
+                ]
+              : [];
+          }),
+      ),
+    },
+    auditLog: { create: vi.fn(async () => ({ id: "audit" })) },
+    securitySettings: { findUnique: vi.fn(async () => null) },
+    ssoConnection: { findMany: vi.fn(async () => []) },
     user: {
       findUnique: vi.fn(
         async ({ where }: { where: Row }) =>
@@ -142,8 +227,13 @@ vi.mock("@4mica/db", () => {
 
 const USER_ID = "019fce62-0000-7000-8000-000000000000";
 const SESSION_AUTH = { authorization: "Bearer clerk-session" };
+const ACME = "019fce62-0000-7000-8000-0000000000ac";
+const GLOBEX = "019fce62-0000-7000-8000-0000000000b0";
 
-const signedIn = () => ({
+const signedIn = (
+  fva?: [number, number],
+  claims: Record<string, unknown> = {},
+) => ({
   isAuthenticated: true,
   status: "signed-in",
   reason: null,
@@ -151,7 +241,12 @@ const signedIn = () => ({
     tokenType: "session_token",
     userId: "user_123",
     sessionId: "sess_123",
-    sessionClaims: { sub: "user_123", sid: "sess_123" },
+    sessionClaims: {
+      sub: "user_123",
+      sid: "sess_123",
+      ...(fva && { fva }),
+      ...claims,
+    },
   }),
 });
 
@@ -200,6 +295,17 @@ describe("cli sign-in", () => {
     db.requests.length = 0;
     db.sessions.length = 0;
     db.users.length = 0;
+    db.orgs.length = 0;
+    db.memberships.length = 0;
+    db.orgs.push(
+      { id: ACME, name: "Acme", handle: "acme", deletedAt: null },
+      { id: GLOBEX, name: "Globex", handle: "globex", deletedAt: null },
+    );
+    db.memberships.push({
+      userId: USER_ID,
+      organizationId: ACME,
+      role: "ADMIN",
+    });
     db.users.push({
       id: USER_ID,
       clerkUserId: "user_123",
@@ -218,6 +324,7 @@ describe("cli sign-in", () => {
       { plugin: cliRoutes },
       { plugin: walletRoutes },
       { plugin: developerRoutes },
+      { plugin: organizationRoutes },
     ]);
   });
 
@@ -360,6 +467,9 @@ describe("cli sign-in", () => {
         userId: USER_ID,
         clientName: "ada-laptop",
         scopes: ["account:read"],
+        organizationId: null,
+        mfaVerified: false,
+        clerkSsoConnectionId: null,
       });
 
       expect(redeemed).toBeNull();
@@ -732,6 +842,544 @@ describe("cli sign-in", () => {
       });
       expect(response.statusCode).toBe(404);
       expect(db.sessions[0].revokedAt).toBeNull();
+    });
+  });
+  describe("organization binding", () => {
+    const startFor = async (organization: string) =>
+      (
+        await post("/v1/cli/device/code", {
+          client_name: "ada-laptop",
+          organization,
+        })
+      ).json() as { device_code: string; user_code: string };
+
+    const approveIn = (userCode: string, organizationId?: string) =>
+      post(
+        "/me/cli/device/approve",
+        { userCode, ...(organizationId ? { organizationId } : {}) },
+        SESSION_AUTH,
+      );
+
+    const signInTo = async (organizationId: string) => {
+      const login = await startLogin();
+      await approveIn(login.user_code, organizationId);
+      return (await poll(login.device_code)).json().access_token as string;
+    };
+
+    const get = (url: string, headers: Record<string, string>) =>
+      app.inject({ method: "GET", url, headers });
+
+    it("binds a session to the organization the approver picks", async () => {
+      const login = await startLogin();
+      expect((await approveIn(login.user_code, ACME)).statusCode).toBe(204);
+      const token = (await poll(login.device_code)).json().access_token;
+
+      expect(db.sessions[0].organizationId).toBe(ACME);
+      const session = await get("/v1/cli/session", asCli(token));
+      expect(session.json().organization).toEqual({
+        id: ACME,
+        name: "Acme",
+        handle: "acme",
+      });
+    });
+
+    it("leaves a session unbound when no organization is picked", async () => {
+      const token = await signIn();
+
+      expect(db.sessions[0].organizationId).toBeNull();
+      const session = await get("/v1/cli/session", asCli(token));
+      expect(session.json().organization).toBeNull();
+    });
+
+    it("will not bind a session to an organization the approver is not in", async () => {
+      const login = await startLogin();
+
+      const response = await approveIn(login.user_code, GLOBEX);
+      expect(response.statusCode).toBe(404);
+      expect(db.requests[0].status).toBe("PENDING");
+    });
+
+    it("carries the organization the CLI asked for to the approval page and the session", async () => {
+      const login = await startFor("ACME");
+
+      const shown = await get(
+        `/me/cli/device?userCode=${login.user_code}`,
+        SESSION_AUTH,
+      );
+      expect(shown.json().organization).toEqual({
+        id: ACME,
+        name: "Acme",
+        handle: "acme",
+      });
+      expect(shown.json()).not.toHaveProperty("organizationId");
+
+      expect((await approveIn(login.user_code)).statusCode).toBe(204);
+      await poll(login.device_code);
+      expect(db.sessions[0].organizationId).toBe(ACME);
+    });
+
+    it("will not approve a requested organization for some other one", async () => {
+      const login = await startFor("acme");
+      db.memberships.push({
+        userId: USER_ID,
+        organizationId: GLOBEX,
+        role: "OWNER",
+      });
+
+      const response = await approveIn(login.user_code, GLOBEX);
+      expect(response.statusCode).toBe(400);
+      expect(response.json().error).toBe("organization_mismatch");
+    });
+
+    it("refuses an organization the CLI names that does not exist", async () => {
+      const response = await post("/v1/cli/device/code", {
+        organization: "nobody",
+      });
+
+      expect(response.statusCode).toBe(400);
+      expect(response.json().error).toBe("invalid_request");
+      expect(db.requests).toHaveLength(0);
+    });
+
+    it("acts in the bound organization, and only there", async () => {
+      const token = await signInTo(ACME);
+      const wallets = vi.mocked(prisma.wallet.findMany);
+      wallets.mockClear();
+
+      const implicit = await get("/me/wallets", asCli(token));
+      expect(implicit.statusCode).toBe(200);
+      expect(wallets.mock.calls[0]?.[0]?.where).toMatchObject({
+        organizationId: ACME,
+      });
+
+      const same = await get("/me/wallets", {
+        ...asCli(token),
+        "x-org-id": ACME,
+      });
+      expect(same.statusCode).toBe(200);
+
+      const personal = await get("/me/wallets", {
+        ...asCli(token),
+        "x-org-id": GLOBEX,
+      });
+      expect(personal.statusCode).toBe(404);
+    });
+
+    it("stops working in an organization the user has left", async () => {
+      const token = await signInTo(ACME);
+      db.memberships.length = 0;
+
+      const response = await get("/me/wallets", asCli(token));
+      expect(response.statusCode).toBe(404);
+    });
+
+    it("lists only the bound organization", async () => {
+      db.memberships.push({
+        userId: USER_ID,
+        organizationId: GLOBEX,
+        role: "OWNER",
+      });
+      const bound = await signInTo(ACME);
+      const unbound = await signIn();
+
+      const fromBound = await get("/me/organizations", asCli(bound));
+      expect(fromBound.statusCode).toBe(200);
+      expect(
+        fromBound.json().items.map((org: { id: string }) => org.id),
+      ).toEqual([ACME]);
+      expect(fromBound.json().defaultId).toBe(ACME);
+
+      const fromUnbound = await get("/me/organizations", asCli(unbound));
+      expect(fromUnbound.json().items).toHaveLength(2);
+
+      const fromDashboard = await get("/me/organizations", SESSION_AUTH);
+      expect(fromDashboard.json().items).toHaveLength(2);
+    });
+
+    it("needs account:read to list organizations", async () => {
+      const token = await signInTo(ACME);
+      db.sessions[0].scopes = ["wallets:read"];
+
+      const response = await get("/me/organizations", asCli(token));
+      expect(response.statusCode).toBe(403);
+    });
+
+    it("binds a CI token to an organization its maker belongs to", async () => {
+      const created = await post(
+        "/me/cli/sessions",
+        { name: "deploy", organizationId: ACME },
+        SESSION_AUTH,
+      );
+      expect(created.statusCode).toBe(201);
+      expect(created.json().session.organization).toMatchObject({ id: ACME });
+
+      const refused = await post(
+        "/me/cli/sessions",
+        { name: "deploy", organizationId: GLOBEX },
+        SESSION_AUTH,
+      );
+      expect(refused.statusCode).toBe(404);
+      expect(db.sessions).toHaveLength(1);
+    });
+
+    it("shows the bound organization in the account's session list", async () => {
+      await signInTo(ACME);
+
+      const listed = await get("/me/cli/sessions", SESSION_AUTH);
+      expect(listed.json()[0].organization).toMatchObject({
+        id: ACME,
+        handle: "acme",
+      });
+    });
+
+    describe("for organization admins", () => {
+      const inAcme = { ...SESSION_AUTH, "x-org-id": ACME };
+
+      it("lists the live sessions bound to the organization, with their users", async () => {
+        await signInTo(ACME);
+        await signIn();
+
+        const response = await get("/me/organization/cli-sessions", inAcme);
+        expect(response.statusCode).toBe(200);
+        expect(response.json().items).toHaveLength(1);
+        expect(response.json().items[0]).toMatchObject({
+          name: "ada-laptop",
+          organization: { id: ACME },
+          user: { id: USER_ID, email: "ada@example.com" },
+        });
+        expect(response.body).not.toContain("hashedToken");
+      });
+
+      it("revokes one, and records it", async () => {
+        const token = await signInTo(ACME);
+        const audit = vi.mocked(prisma.auditLog.create);
+        audit.mockClear();
+
+        const response = await post(
+          `/me/organization/cli-sessions/${db.sessions[0].id}/revoke`,
+          {},
+          inAcme,
+        );
+        expect(response.statusCode).toBe(204);
+        expect(audit).toHaveBeenCalledWith(
+          expect.objectContaining({
+            data: expect.objectContaining({
+              organizationId: ACME,
+              action: "cli_session.revoked",
+              targetType: "cli_session",
+              targetId: db.sessions[0].id,
+            }),
+          }),
+        );
+
+        const after = await get("/v1/cli/session", asCli(token));
+        expect(after.statusCode).toBe(401);
+      });
+
+      it("cannot reach a session bound to another organization", async () => {
+        await signIn();
+
+        const response = await post(
+          `/me/organization/cli-sessions/${db.sessions[0].id}/revoke`,
+          {},
+          inAcme,
+        );
+        expect(response.statusCode).toBe(404);
+        expect(db.sessions[0].revokedAt).toBeNull();
+      });
+
+      it("are the only ones who can", async () => {
+        await signInTo(ACME);
+        db.memberships[0].role = "DEVELOPER";
+
+        const listed = await get("/me/organization/cli-sessions", inAcme);
+        expect(listed.statusCode).toBe(403);
+
+        const revoked = await post(
+          `/me/organization/cli-sessions/${db.sessions[0].id}/revoke`,
+          {},
+          inAcme,
+        );
+        expect(revoked.statusCode).toBe(403);
+        expect(db.sessions[0].revokedAt).toBeNull();
+      });
+
+      it("cannot do it with a CLI token", async () => {
+        const token = await signInTo(ACME);
+        authenticateRequest.mockResolvedValue(signedOut());
+
+        const response = await get("/me/organization/cli-sessions", {
+          ...asCli(token),
+          "x-org-id": ACME,
+        });
+        expect(response.statusCode).toBe(401);
+      });
+    });
+  });
+
+  describe("identity assurance", () => {
+    const MFA: [number, number] = [1, 1];
+    const NO_MFA: [number, number] = [1, -1];
+    const inAcme = (token: string) => ({ ...asCli(token), "x-org-id": ACME });
+
+    const policy = (over: Record<string, unknown>) =>
+      vi.mocked(prisma.securitySettings.findUnique).mockResolvedValue({
+        requireMfa: false,
+        sessionMaxAgeHours: null,
+        reauthWindowMinutes: 15,
+        ipAllowlist: [],
+        enforceIpAllowlistForApiKeys: false,
+        ...over,
+      } as never);
+
+    const browser = (fva: [number, number]) =>
+      authenticateRequest.mockResolvedValue(signedIn(fva));
+
+    const wallets = (headers: Record<string, string>) =>
+      app.inject({ method: "GET", url: "/me/wallets", headers });
+
+    const deviceToken = async (organizationId?: string) => {
+      const login = await startLogin();
+      const approved = await post(
+        "/me/cli/device/approve",
+        {
+          userCode: login.user_code,
+          ...(organizationId && { organizationId }),
+        },
+        SESSION_AUTH,
+      );
+      return {
+        approved,
+        token: (await poll(login.device_code)).json().access_token as
+          | string
+          | undefined,
+      };
+    };
+
+    beforeEach(() => {
+      clearClerkUserCache();
+      getUser.mockReset();
+    });
+
+    afterEach(() => {
+      vi.mocked(prisma.securitySettings.findUnique).mockResolvedValue(null);
+      vi.mocked(prisma.ssoConnection.findMany).mockResolvedValue([]);
+    });
+
+    it("records that the approving browser session used MFA", async () => {
+      browser(MFA);
+      await deviceToken();
+      browser(NO_MFA);
+      await deviceToken();
+
+      expect(db.sessions.map((row) => row.mfaVerified)).toEqual([true, false]);
+    });
+
+    it("records MFA on a CI token from the creating browser session", async () => {
+      browser(MFA);
+      await post("/me/cli/sessions", { name: "with-mfa" }, SESSION_AUTH);
+      browser(NO_MFA);
+      await post("/me/cli/sessions", { name: "without" }, SESSION_AUTH);
+
+      expect(db.sessions.map((row) => row.mfaVerified)).toEqual([true, false]);
+    });
+
+    it("lets an MFA-issued CLI session into an organization that requires MFA", async () => {
+      browser(MFA);
+      const { token } = await deviceToken();
+      policy({ requireMfa: true });
+
+      expect((await wallets(inAcme(token as string))).statusCode).toBe(200);
+    });
+
+    it("applies a newly required MFA to an existing CLI session at once", async () => {
+      browser(NO_MFA);
+      const { token } = await deviceToken();
+      expect((await wallets(inAcme(token as string))).statusCode).toBe(200);
+
+      policy({ requireMfa: true });
+      const refused = await wallets(inAcme(token as string));
+
+      expect(refused.statusCode).toBe(403);
+      expect(refused.json().error).toBe("mfa_required");
+    });
+
+    it("refuses a CLI session older than the organization's session lifetime", async () => {
+      browser(MFA);
+      const { token } = await deviceToken();
+      policy({ sessionMaxAgeHours: 8 });
+
+      vi.advanceTimersByTime(7 * 60 * 60 * 1000);
+      expect((await wallets(inAcme(token as string))).statusCode).toBe(200);
+
+      vi.advanceTimersByTime(2 * 60 * 60 * 1000);
+      const refused = await wallets(inAcme(token as string));
+      expect(refused.statusCode).toBe(401);
+      expect(refused.json().error).toBe("session_too_old");
+    });
+
+    const ssoBrowser = (connectionId: string) =>
+      authenticateRequest.mockResolvedValue(
+        signedIn(MFA, { sso_connection_id: connectionId }),
+      );
+
+    const enforceSso = (clerkConnectionId: string) =>
+      vi
+        .mocked(prisma.ssoConnection.findMany)
+        .mockResolvedValue([
+          { clerkConnectionId, domain: { domain: "example.com" } },
+        ] as never);
+
+    const onEnforcedDomain = (samlConnectionIds: string[] = []) =>
+      getUser.mockResolvedValue({
+        primaryEmailAddressId: "idn_1",
+        emailAddresses: [{ id: "idn_1", emailAddress: "ada@example.com" }],
+        samlAccounts: samlConnectionIds.map((id) => ({
+          active: true,
+          samlConnection: { id },
+        })),
+      });
+
+    it("records the SSO connection of the approving browser session", async () => {
+      ssoBrowser("samlc_1");
+      await deviceToken();
+      await post("/me/cli/sessions", { name: "ci" }, SESSION_AUTH);
+      browser(MFA);
+      await deviceToken();
+
+      expect(db.sessions.map((row) => row.clerkSsoConnectionId)).toEqual([
+        "samlc_1",
+        "samlc_1",
+        null,
+      ]);
+    });
+
+    it("refuses a CLI session approved from a password session even with a linked SAML account", async () => {
+      browser(MFA);
+      const { token } = await deviceToken();
+      enforceSso("samlc_1");
+      onEnforcedDomain(["samlc_1"]);
+
+      const refused = await wallets(inAcme(token as string));
+      expect(refused.statusCode).toBe(403);
+      expect(refused.json().error).toBe("sso_required");
+    });
+
+    it("lets a CLI session approved from an SSO session through", async () => {
+      ssoBrowser("samlc_1");
+      const { token } = await deviceToken();
+      enforceSso("samlc_1");
+      onEnforcedDomain();
+
+      expect((await wallets(inAcme(token as string))).statusCode).toBe(200);
+    });
+
+    it("refuses an existing CLI token once single sign-on becomes mandatory", async () => {
+      browser(MFA);
+      const { token } = await deviceToken();
+      onEnforcedDomain(["samlc_1"]);
+      expect((await wallets(inAcme(token as string))).statusCode).toBe(200);
+
+      enforceSso("samlc_1");
+      const refused = await wallets(inAcme(token as string));
+      expect(refused.statusCode).toBe(403);
+      expect(refused.json().error).toBe("sso_required");
+    });
+
+    it("refuses CLI sessions issued through a connection that was replaced", async () => {
+      ssoBrowser("samlc_1");
+      const { token } = await deviceToken();
+      onEnforcedDomain(["samlc_1", "samlc_2"]);
+      enforceSso("samlc_1");
+      expect((await wallets(inAcme(token as string))).statusCode).toBe(200);
+
+      enforceSso("samlc_2");
+      const refused = await wallets(inAcme(token as string));
+      expect(refused.statusCode).toBe(403);
+      expect(refused.json().error).toBe("sso_required");
+    });
+
+    it("refuses to bind a device sign-in when the approving session lacks the organization's MFA", async () => {
+      policy({ requireMfa: true });
+      browser(NO_MFA);
+
+      const { approved, token } = await deviceToken(ACME);
+
+      expect(approved.statusCode).toBe(403);
+      expect(approved.json().error).toBe("mfa_required");
+      expect(token).toBeUndefined();
+      expect(db.requests[0].status).toBe("PENDING");
+      expect(db.sessions).toHaveLength(0);
+
+      browser(MFA);
+      const retried = await deviceToken(ACME);
+      expect(retried.approved.statusCode).toBe(204);
+      expect(db.sessions[0]).toMatchObject({
+        organizationId: ACME,
+        mfaVerified: true,
+      });
+    });
+
+    it("refuses to bind a CI token when the creating session does not meet the organization's policy", async () => {
+      policy({ requireMfa: true });
+      browser(NO_MFA);
+      const noMfa = await post(
+        "/me/cli/sessions",
+        { name: "deploy", organizationId: ACME },
+        SESSION_AUTH,
+      );
+      expect(noMfa.statusCode).toBe(403);
+      expect(noMfa.json().error).toBe("mfa_required");
+
+      policy({ sessionMaxAgeHours: 1 });
+      browser([120, 0]);
+      const stale = await post(
+        "/me/cli/sessions",
+        { name: "deploy", organizationId: ACME },
+        SESSION_AUTH,
+      );
+      expect(stale.statusCode).toBe(401);
+      expect(stale.json().error).toBe("session_too_old");
+
+      policy({ ipAllowlist: ["192.0.2.0/24"] });
+      browser(MFA);
+      const elsewhere = await post(
+        "/me/cli/sessions",
+        { name: "deploy", organizationId: ACME },
+        SESSION_AUTH,
+      );
+      expect(elsewhere.statusCode).toBe(403);
+      expect(elsewhere.json().error).toBe("ip_not_allowed");
+
+      expect(db.sessions).toHaveLength(0);
+    });
+
+    it("refuses to bind a sign-in for a suspended member", async () => {
+      browser(MFA);
+      db.memberships[0].suspendedAt = new Date();
+
+      const { approved } = await deviceToken(ACME);
+
+      expect(approved.statusCode).toBe(403);
+      expect(approved.json().error).toBe("member_suspended");
+      expect(db.sessions).toHaveLength(0);
+    });
+
+    it("refuses to bind a sign-in when single sign-on is enforced and was not used", async () => {
+      browser(MFA);
+      vi.mocked(prisma.ssoConnection.findMany).mockResolvedValue([
+        { clerkConnectionId: "samlc_1", domain: { domain: "example.com" } },
+      ] as never);
+      getUser.mockResolvedValue({
+        primaryEmailAddressId: "idn_1",
+        emailAddresses: [{ id: "idn_1", emailAddress: "ada@example.com" }],
+        samlAccounts: [],
+      });
+
+      const { approved } = await deviceToken(ACME);
+
+      expect(approved.statusCode).toBe(403);
+      expect(approved.json().error).toBe("sso_required");
     });
   });
 });

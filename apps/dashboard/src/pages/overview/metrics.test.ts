@@ -2,6 +2,7 @@ import type { WalletBalance } from "@stores/balance/type";
 import type { MonthlyBucket, RankedEntry } from "@stores/payment/type";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+  amountsComparable,
   collateralRows,
   formatAmount,
   formatBalance,
@@ -208,9 +209,24 @@ describe("collateralRows", () => {
 });
 
 describe("rankBy", () => {
+  const usdc = { network: "BASE", assetAddress: "0xusdc" };
   const entries: RankedEntry[] = [
-    { id: "1", name: "Few big", slug: "a", settledCount: 2, amount: "9" },
-    { id: "2", name: "Many small", slug: "b", settledCount: 40, amount: "4" },
+    {
+      id: "1",
+      name: "Few big",
+      slug: "a",
+      settledCount: 2,
+      amount: "9",
+      ...usdc,
+    },
+    {
+      id: "2",
+      name: "Many small",
+      slug: "b",
+      settledCount: 40,
+      amount: "4",
+      ...usdc,
+    },
   ];
 
   it("ranks by volume", () => {
@@ -225,5 +241,28 @@ describe("rankBy", () => {
 
     expect(ranked.map((entry) => entry.id)).toEqual(["2", "1"]);
     expect(ranked[0].value).toBe(40);
+  });
+
+  it("ranks by count when the entries are not all in one asset", () => {
+    const mixed: RankedEntry[] = [
+      { ...entries[0], amount: "100", assetAddress: "0xusdc" },
+      { ...entries[1], amount: "2", network: "BASE", assetAddress: null },
+    ];
+
+    expect(amountsComparable(mixed)).toBe(false);
+    expect(rankBy(mixed, "amount").map((entry) => entry.id)).toEqual([
+      "2",
+      "1",
+    ]);
+  });
+
+  it("ranks by count when an entry spans several assets", () => {
+    const spanning: RankedEntry[] = [
+      { ...entries[0], amount: null, network: null, assetAddress: null },
+      entries[1],
+    ];
+
+    expect(amountsComparable(spanning)).toBe(false);
+    expect(rankBy(spanning, "amount")[0].id).toBe("2");
   });
 });

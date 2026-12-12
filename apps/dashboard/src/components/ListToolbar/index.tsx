@@ -161,21 +161,23 @@ function SelectionBar({
         </button>
       </div>
 
-      <button
-        type="button"
-        className="flex shrink-0 items-center gap-1.5 rounded-md px-2.5 py-1.5 text-ink-muted text-xs transition-colors hover:bg-danger/10 hover:text-danger disabled:pointer-events-none disabled:opacity-50"
-        disabled={isDeleting}
-        aria-busy={isDeleting}
-        onClick={onBatchDelete}
-        data-testid={`${testIdPrefix}-batch-delete`}
-      >
-        {isDeleting ? (
-          <Spinner size="sm" />
-        ) : (
-          <Trash2 aria-hidden="true" className="h-3.5 w-3.5" />
-        )}
-        {t(`${ns}.toolbar.deleteSelected`)}
-      </button>
+      <div className="flex shrink-0 items-center gap-1">
+        <button
+          type="button"
+          className="flex shrink-0 items-center gap-1.5 rounded-md px-2.5 py-1.5 text-ink-muted text-xs transition-colors hover:bg-danger/10 hover:text-danger disabled:pointer-events-none disabled:opacity-50"
+          disabled={isDeleting}
+          aria-busy={isDeleting}
+          onClick={onBatchDelete}
+          data-testid={`${testIdPrefix}-batch-delete`}
+        >
+          {isDeleting ? (
+            <Spinner size="sm" />
+          ) : (
+            <Trash2 aria-hidden="true" className="h-3.5 w-3.5" />
+          )}
+          {t(`${ns}.toolbar.deleteSelected`)}
+        </button>
+      </div>
     </div>
   );
 }

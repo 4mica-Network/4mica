@@ -7,6 +7,7 @@ import { selectPaymentSummary } from "@stores/payment";
 import { selectBusiness, selectUser } from "@stores/user/selector";
 import { selectWallets } from "@stores/wallet";
 import { useTranslation } from "react-i18next";
+import { useWorkspaceMode } from "@/hooks/useWorkspaceMode";
 
 export interface ChecklistItem {
   id: string;
@@ -31,6 +32,7 @@ export function useChecklist(): {
   const agents = useAppSelector(selectAgents);
   const summary = useAppSelector(selectPaymentSummary);
   const user = useAppSelector(selectUser);
+  const { personal } = useWorkspaceMode();
 
   const canReceive = wallets.some(
     (wallet) =>
@@ -38,7 +40,7 @@ export function useChecklist(): {
       (wallet.role === "RECIPIENT" || wallet.role === "BOTH"),
   );
 
-  const items: ChecklistItem[] = [
+  const all: ChecklistItem[] = [
     {
       id: "wallet",
       title: t("checklist.wallet"),
@@ -99,6 +101,7 @@ export function useChecklist(): {
       pending: business?.kybStatus === "PENDING",
     },
   ];
+  const items = personal ? all : all.filter((item) => item.id !== "profile");
 
   return {
     items,

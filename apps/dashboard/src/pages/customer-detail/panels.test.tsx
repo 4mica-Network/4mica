@@ -38,7 +38,7 @@ vi.mock("react-router-dom", async (importOriginal) => ({
 
 const { AccessPanel } = await import("./AccessPanel");
 const { IdentitiesPanel } = await import("./IdentitiesPanel");
-const { LimitsPanel } = await import("./LimitsPanel");
+const { LimitsPanel, validateLimits } = await import("./LimitsPanel");
 const { PolicyPanel } = await import("./PolicyPanel");
 const { CreditPanel } = await import("./CreditPanel");
 const { CouponsPanel } = await import("./CouponsPanel");
@@ -68,7 +68,6 @@ const customer = (over: Partial<Customer> = {}): Customer => ({
   discountPercent: null,
   discountFixed: null,
   minPaymentAmount: null,
-  approvalThreshold: null,
   identities: [
     {
       id: "identity_1",
@@ -319,6 +318,34 @@ describe("LimitsPanel", () => {
     ).toBeInTheDocument();
   });
 
+  it("marks limits without a token as the legacy all-tokens kind", () => {
+    renderPanel();
+    expect(screen.getByTestId("customer-limit-legacy-tag")).toBeInTheDocument();
+  });
+
+  it("names the token the limits are in", () => {
+    renderPanel({ limitNetwork: "BASE_SEPOLIA", limitAssetAddress: null });
+    expect(screen.getByTestId("customer-limit-token-tag")).toHaveTextContent(
+      "Base Sepolia",
+    );
+    expect(screen.queryByTestId("customer-limit-legacy-tag")).toBeNull();
+  });
+
+  it("requires a token before saving daily or monthly limits", () => {
+    expect(
+      validateLimits(
+        { dailyLimit: "5", monthlyLimit: "", token: "" },
+        (key) => key,
+      ),
+    ).toEqual({ token: "customer.limits.tokenRequired" });
+    expect(
+      validateLimits(
+        { dailyLimit: "5", monthlyLimit: "", token: "BASE_SEPOLIA:" },
+        (key) => key,
+      ),
+    ).toEqual({});
+  });
+
   it("omits a limit card the customer does not have", () => {
     renderPanel({ dailyLimit: null });
 
@@ -442,21 +469,20 @@ describe("PolicyPanel", () => {
     ).toBeDisabled();
   });
 
-  it("sends the discounts and thresholds the owner typed", () => {
+  it("sends the discounts and minimum the owner typed", () => {
     renderPanel();
 
     type("policy-discount-percent", "10");
     type("policy-discount-fixed", "0.50");
     type("policy-min-payment", "0.01");
-    type("policy-approval", "100");
     fireEvent.click(screen.getByRole("button", { name: "settings.update" }));
 
     expect(lastAction()?.payload.data).toMatchObject({
       discountPercent: "10",
       discountFixed: "0.50",
       minPaymentAmount: "0.01",
-      approvalThreshold: "100",
     });
+    expect(lastAction()?.payload.data).not.toHaveProperty("approvalThreshold");
   });
 
   it("sends nulls rather than empty strings for untouched fields", () => {
@@ -468,7 +494,6 @@ describe("PolicyPanel", () => {
     expect(lastAction()?.payload.data).toMatchObject({
       discountFixed: null,
       minPaymentAmount: null,
-      approvalThreshold: null,
       freeQuotaUnit: null,
     });
   });

@@ -30,8 +30,13 @@ const hexBlob = v.pipe(
   v.transform((value) => (value.startsWith("0x") ? value : `0x${value}`)),
 );
 
+const reqId = v.pipe(
+  hex32,
+  v.transform((value) => `0x${BigInt(value).toString(16)}`),
+);
+
 export const ReportPaymentSchema = v.object({
-  reqId: hex32,
+  reqId,
   payerAddress: address,
   recipientAddress: address,
   network: PaymentNetworkSchema,

@@ -38,27 +38,27 @@ describe("sidebar identity", () => {
     useUser.mockReturnValue({ user: null });
   });
 
-  it.each([
-    ["the app", "/"],
-    ["settings", "/settings/profile"],
-  ])("shows the user's name in %s", (_where, path) => {
-    renderAt(path, { name: "Ada Lovelace" } as User);
+  it("shows the user's name in the app", () => {
+    renderAt("/", { name: "Ada Lovelace" } as User);
 
     expect(screen.getByText("Ada Lovelace")).toBeInTheDocument();
     expect(screen.queryByText("4Mica Workspace")).toBeNull();
   });
 
-  it.each([
-    ["the app", "/"],
-    ["settings", "/settings/profile"],
-  ])("falls back to New user when the name is blank in %s", (_where, path) => {
-    renderAt(path, { name: "", email: null } as unknown as User);
+  it("leaves the user's name out of settings", () => {
+    renderAt("/settings/profile", { name: "Ada Lovelace" } as User);
+
+    expect(screen.queryByText("Ada Lovelace")).toBeNull();
+  });
+
+  it("falls back to New user when the name is blank", () => {
+    renderAt("/", { name: "", email: null } as unknown as User);
 
     expect(screen.getByText("New user")).toBeInTheDocument();
   });
 
   it("prefers an email over the placeholder", () => {
-    renderAt("/settings/profile", {
+    renderAt("/", {
       name: "   ",
       email: "ada@example.com",
     } as User);

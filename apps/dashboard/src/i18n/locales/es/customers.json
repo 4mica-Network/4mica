@@ -41,7 +41,7 @@
   "customer.row.moreIdentities_other": "+{{count}} identidades",
   "customer.row.moreIdentities_many": "+{{count}} identidades",
   "customer.empty.title": "Aún no hay clientes",
-  "customer.empty.description": "Añada un cliente y vincule la billetera desde la que paga para ver todo lo que esa dirección ya ha gastado con usted.",
+  "customer.empty.description": "Añada un cliente y su billetera para ver lo que ha gastado.",
   "customer.empty.filteredTitle": "Ningún cliente coincide con esos filtros",
   "customer.empty.filteredDescription": "Pruebe con otro término de búsqueda o borre los filtros para ver a todos.",
   "customer.errorState.title": "No se pudieron cargar sus clientes",
@@ -190,7 +190,6 @@
   "customer.policy.discountPercent": "Descuento porcentual",
   "customer.policy.discountFixed": "Descuento fijo",
   "customer.policy.minPayment": "Pago mínimo",
-  "customer.policy.approvalThreshold": "Exigir aprobación por encima de",
   "customer.policy.usageTitle": "Cuota utilizada",
   "customer.policy.usageCount": "{{used}} de {{quota}}",
   "customer.policy.usageRemaining": "Quedan {{remaining}}",
@@ -271,5 +270,11 @@
   "customer.remove.confirmTitle": "¿Quitar este cliente?",
   "customer.remove.confirmDescription": "Volverá a la lista de clientes.",
   "customer.remove.confirm": "Quitar",
-  "customer.credit.promotionalNegative": "El crédito promocional no puede ser negativo. Use un ajuste para retirar crédito."
+  "customer.credit.promotionalNegative": "El crédito promocional no puede ser negativo. Use un ajuste para retirar crédito.",
+  "customer.limits.token": "Token",
+  "customer.limits.tokenHint": "Los límites solo cuentan el gasto en este token.",
+  "customer.limits.chooseToken": "Elija un token",
+  "customer.limits.tokenRequired": "Elija el token de estos límites.",
+  "customer.limits.allTokens": "Todos los tokens (antiguo)",
+  "customer.limits.allTokensHint": "Estos límites suman todos los tokens. Elija uno para que sean precisos."
 }

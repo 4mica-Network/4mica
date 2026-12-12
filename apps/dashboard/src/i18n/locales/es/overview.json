@@ -16,7 +16,7 @@
   "overview.empty.description": "Publique una API y reciba su primer pago; la lista de tareas de la esquina le guía paso a paso. Los ingresos y las tendencias aparecerán aquí en cuanto se mueva dinero.",
   "overview.kpi.available": "Garantía disponible",
   "overview.kpi.locked": "Bloqueada",
-  "overview.kpi.lockedHint": "Respalda las garantías que ha emitido hasta que se liquide el ciclo",
+  "overview.kpi.lockedHint": "Respalda sus garantías abiertas",
   "overview.kpi.earned": "Total ingresado",
   "overview.kpi.spent": "Total gastado",
   "overview.kpi.acrossWallets_one": "en {{count}} billetera",
@@ -57,5 +57,12 @@
   "overview.leaders.sort.amount": "Volumen",
   "overview.leaders.sort.settledCount": "Pagos",
   "overview.leaders.listingsEmpty": "Ninguna API ha recibido un pago liquidado en este periodo.",
-  "overview.leaders.agentsEmpty": "Ningún agente ha pagado nada en este periodo."
+  "overview.leaders.agentsEmpty": "Ningún agente ha pagado nada en este periodo.",
+  "overview.setup.title": "Configura tu organización",
+  "overview.setup.progress": "{{done}} de {{total}} completados",
+  "overview.setup.dismiss": "Descartar",
+  "overview.setup.statusDone": "Completado",
+  "overview.setup.statusTodo": "Pendiente",
+  "overview.setup.invite.title": "Invita a tu equipo",
+  "overview.setup.invite.hint": "Añade a las personas con las que trabajas y elige sus roles."
 }

@@ -1,8 +1,10 @@
+import type { ApiKeyScope } from "@4mica/db";
 import {
   futureTimestamp,
   publicHttpsUrl,
   singleLine,
 } from "@controllers/schema-primitives";
+import { IpAllowlistSchema } from "@controllers/security/schema";
 import { isKnownEvent } from "@utils/webhook-events";
 import * as v from "valibot";
 
@@ -27,14 +29,46 @@ const eventList = v.pipe(
 
 const webhookUrl = publicHttpsUrl(2048);
 
+export const DEFAULT_API_KEY_SCOPES = [
+  "PAYMENTS_WRITE",
+  "CUSTOMERS_READ",
+  "RESOURCE_READ",
+] as const satisfies readonly ApiKeyScope[];
+
+export const API_KEY_SCOPES = DEFAULT_API_KEY_SCOPES;
+
+export const apiKeyScopes = v.pipe(
+  v.array(v.picklist(API_KEY_SCOPES)),
+  v.minLength(1, "select at least one scope"),
+  v.transform((scopes): ApiKeyScope[] => [...new Set(scopes)]),
+);
+
+export const keyIpAllowlist = v.optional(IpAllowlistSchema);
+
 export const CreateApiKeySchema = v.object({
   name,
+  scopes: v.optional(apiKeyScopes),
   expiresAt: v.optional(v.nullable(futureTimestamp)),
+  ipAllowlist: keyIpAllowlist,
 });
 
-export const UpdateApiKeySchema = v.object({
-  name,
+export const RotateApiKeySchema = v.object({
+  expireOldInHours: v.optional(
+    v.pipe(v.number(), v.integer(), v.minValue(0), v.maxValue(168)),
+    0,
+  ),
 });
+
+export const UpdateApiKeySchema = v.pipe(
+  v.object({
+    name: v.optional(name),
+    ipAllowlist: keyIpAllowlist,
+  }),
+  v.check(
+    (data) => data.name !== undefined || data.ipAllowlist !== undefined,
+    "send a name or an ipAllowlist",
+  ),
+);
 
 export const CreateWebhookSchema = v.object({
   url: webhookUrl,

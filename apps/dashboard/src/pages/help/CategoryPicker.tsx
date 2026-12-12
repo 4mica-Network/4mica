@@ -34,7 +34,7 @@ export function CategoryPicker() {
         <Button
           type="button"
           size="sm"
-          intent="outline"
+          intent="invert"
           loading={isLoading}
           onClick={() => dispatch(fetchConfig())}
         >
