@@ -1,0 +1,6 @@
+{
+  "name": "@4mica/sdk-python",
+  "version": "2.2.0",
+  "private": true,
+  "description": "Version source for sdk-4mica on PyPI. Changesets bumps it here and `pnpm version-packages` copies it into pyproject.toml; see packages/release."
+}

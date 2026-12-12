@@ -187,8 +187,10 @@ Box A with a checkout of its own (`WEB_DEPLOY_PATH`), so there is no shared
 working tree for the group to protect — putting it in `deploy-<env>` would only
 make a web deploy wait on an unrelated `be` deploy.
 
-The non-deploy workflows follow the same rule. `release.yml` (SDK publish) and
-`facilitator-release.yml` (GHCR image push) are dispatch-only.
+The non-deploy workflows follow the same rule. `release.yml` (every package:
+npm, PyPI, crates.io and the facilitator image, which it builds through
+`facilitator-release.yml`) is dispatch-only, and `facilitator-release.yml` can
+also be dispatched alone for an image that is not a release.
 `facilitator-ci.yml` is the one exception and keeps its `pull_request` trigger —
 it only runs Rust checks and publishes nothing, so it validates a PR *before* a
 merge rather than reacting to one.

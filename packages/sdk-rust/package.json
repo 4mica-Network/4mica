@@ -1,0 +1,6 @@
+{
+  "name": "@4mica/sdk-rust",
+  "version": "2.3.0",
+  "private": true,
+  "description": "Version source for sdk-4mica on crates.io. Changesets bumps it here and `pnpm version-packages` copies it into Cargo.toml; see packages/release."
+}

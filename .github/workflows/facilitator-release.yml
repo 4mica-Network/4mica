@@ -1,10 +1,16 @@
 name: Facilitator release image
 
 on:
+  workflow_call:
+    inputs:
+      version:
+        description: Release version, e.g. 2.2.0. Tags the image :2.2.0 and :2.2.
+        type: string
+        required: true
   workflow_dispatch:
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: facilitator-image-${{ github.ref }}-${{ inputs.version || 'manual' }}
   cancel-in-progress: false
 
 env:
@@ -32,20 +38,15 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      # Keeps publishing to the pre-monorepo image name so existing
-      # deployments (compose defaults to facilitator-4mica:latest) keep working.
-      # main -> :main, facilitator-v1.2.3 -> :1.2.3 and :1.2, every build -> :sha-<full sha>
-      #
-      # These read `github.ref`, which for a manual run is whatever ref you pick
-      # in the "Run workflow" dropdown — so publishing a version tag means
-      # dispatching against the `facilitator-v*` tag, not a branch.
       - name: Derive image tags
         id: meta
         uses: docker/metadata-action@v5
         with:
           images: ${{ env.REGISTRY }}/4mica-network/facilitator-4mica
           tags: |
-            type=ref,event=branch
+            type=semver,pattern={{version}},value=v${{ inputs.version }},enable=${{ inputs.version != '' }}
+            type=semver,pattern={{major}}.{{minor}},value=v${{ inputs.version }},enable=${{ inputs.version != '' }}
+            type=ref,event=branch,enable=${{ inputs.version == '' }}
             type=match,pattern=facilitator-v(\d+\.\d+\.\d+),group=1
             type=match,pattern=facilitator-v(\d+\.\d+)\.\d+,group=1
             type=sha,format=long
