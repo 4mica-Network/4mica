@@ -5,6 +5,8 @@ import {
   selectIsDeveloperLoading,
 } from "@stores/developer";
 import { useAppDispatch, useAppSelector } from "@stores/hooks";
+import { selectCan } from "@stores/organization/selector";
+import { PERMISSION } from "@stores/organization/type";
 import { useEffect } from "react";
 import { RetryState } from "@/components/LoadFailure";
 import { PageSpinner } from "@/components/PageSpinner";
@@ -21,6 +23,7 @@ export function DeveloperSettings() {
   const hasLoaded = useAppSelector(selectHasLoadedDeveloper);
   const error = useAppSelector(selectDeveloperError);
   const { secret, reveal, clear } = useEphemeralSecret();
+  const canWrite = useAppSelector(selectCan(PERMISSION.RESOURCES_WRITE));
 
   useEffect(() => {
     dispatch(fetchDeveloper());
@@ -41,9 +44,9 @@ export function DeveloperSettings() {
       ) : (
         <>
           <RevealedSecretBanner secret={secret} onDismiss={clear} />
-          <ApiKeysCard onReveal={reveal} />
+          {canWrite && <ApiKeysCard onReveal={reveal} />}
           <CliSessionsCard onReveal={reveal} />
-          <WebhooksCard onReveal={reveal} />
+          {canWrite && <WebhooksCard onReveal={reveal} />}
         </>
       )}
     </SettingsPage>

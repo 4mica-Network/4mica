@@ -8,7 +8,12 @@ import { Link } from "react-router-dom";
 import { LayoutMotionProvider } from "@/components/MotionProvider";
 import { usePrivacy } from "@/hooks/usePrivacy";
 import { currentLocale } from "@/i18n/locale";
-import { formatAmount, type RankKey, rankBy } from "./metrics";
+import {
+  amountsComparable,
+  formatAmount,
+  type RankKey,
+  rankBy,
+} from "./metrics";
 import { Panel } from "./Panel";
 
 type Source = "listings" | "agents";
@@ -36,10 +41,13 @@ export function Leaderboard({
   const [source, setSource] = useState<Source>(
     listings.length === 0 && agents.length > 0 ? "agents" : "listings",
   );
-  const [sort, setSort] = useState<RankKey>("amount");
+  const [wanted, setSort] = useState<RankKey>("amount");
 
   const style = SOURCES[source];
-  const ranked = rankBy(source === "listings" ? listings : agents, sort);
+  const entries = source === "listings" ? listings : agents;
+  const byAmount = amountsComparable(entries);
+  const sort: RankKey = byAmount ? wanted : "settledCount";
+  const ranked = rankBy(entries, sort);
   const peak = Math.max(...ranked.map((entry) => entry.value), 0);
   const total = ranked.reduce((sum, entry) => sum + entry.value, 0);
 
@@ -70,12 +78,13 @@ export function Leaderboard({
         <span>{t("overview.leaders.rank")}</span>
         <button
           type="button"
+          disabled={!byAmount}
           onClick={() =>
             setSort((current) =>
               current === "amount" ? "settledCount" : "amount",
             )
           }
-          className="inline-flex min-h-6 items-center gap-1 rounded-md px-1.5 py-0.5 transition-colors hover:bg-overlay/5 hover:text-ink-body focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-overlay/60"
+          className="inline-flex min-h-6 items-center gap-1 rounded-md px-1.5 py-0.5 transition-colors hover:bg-overlay/5 hover:text-ink-body focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-overlay/60 disabled:pointer-events-none"
           aria-label={t("overview.leaders.sortBy", {
             key: t(`overview.leaders.sort.${sort}`),
           })}

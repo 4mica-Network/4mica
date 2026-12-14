@@ -93,6 +93,8 @@ export interface Customer {
   dailyLimit: string | null;
   monthlyLimit: string | null;
   limitCurrency: string;
+  limitNetwork?: PaymentNetwork | null;
+  limitAssetAddress?: string | null;
   freeQuotaUnit: CustomerQuotaUnit | null;
   freeQuota: string | null;
   freeQuotaPeriod: CustomerQuotaPeriod | null;
@@ -102,7 +104,6 @@ export interface Customer {
   discountPercent: string | null;
   discountFixed: string | null;
   minPaymentAmount: string | null;
-  approvalThreshold: string | null;
   identities: CustomerIdentity[];
   totalSpend: SpendBucket[];
   recentSpend: SpendBucket[];

@@ -68,8 +68,8 @@ on the dashboard.
 ### Check a payer before serving: `app.resolveCustomer()`
 
 Applies the customer rules you set in the dashboard (block or suspend, free allowance, coupons,
-discounts, credit, minimum amount, daily and monthly limits, approval threshold) to one payer and
-one gross amount. It is read-only, so it is safe to call on every request: a coupon use and the
+discounts, credit, minimum amount, daily and monthly limits) to one payer and one gross
+amount. It is read-only, so it is safe to call on every request: a coupon use and the
 credit it draws are only consumed when you report the payment as settled (see below).
 
 ```ts
@@ -83,9 +83,6 @@ const decision = await app.resolveCustomer({
 if (!decision.allowed) {
   // decision.deniedReason: "customer_blocked" | "customer_suspended" | "identity_blocked"
   //   | "below_minimum" | "daily_limit_exceeded" | "monthly_limit_exceeded"
-}
-if (decision.needsApproval) {
-  // hold the request for manual approval
 }
 console.log(decision.gross, decision.payable, decision.creditApplied);
 ```

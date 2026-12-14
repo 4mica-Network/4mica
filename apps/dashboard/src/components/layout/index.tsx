@@ -85,12 +85,14 @@ export function CardHeader({
 }
 
 export function SectionCard({
+  id,
   title,
   description,
   action,
   children,
   "data-testid": testId,
 }: {
+  id?: string;
   title: string;
   description?: string;
   action?: ReactNode;
@@ -98,7 +100,11 @@ export function SectionCard({
   "data-testid"?: string;
 }) {
   return (
-    <Card className="flex flex-col gap-5" data-testid={testId}>
+    <Card
+      id={id}
+      className="flex scroll-mt-6 flex-col gap-5"
+      data-testid={testId}
+    >
       <SectionHeader title={title} description={description} action={action} />
       {children}
     </Card>

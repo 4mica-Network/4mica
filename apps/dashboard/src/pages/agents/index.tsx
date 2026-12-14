@@ -16,6 +16,8 @@ import {
 } from "@stores/agent";
 import type { Agent } from "@stores/agent/type";
 import { useAppDispatch, useAppSelector } from "@stores/hooks";
+import { selectCan } from "@stores/organization/selector";
+import { PERMISSION } from "@stores/organization/type";
 import { Bot, Plus, TriangleAlert } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -45,6 +47,7 @@ export function Agents() {
   const [isCreateOpen, setIsCreateOpen] = useState(false);
   const [deleting, setDeleting] = useState<Agent | null>(null);
   const [isBatchDeleteOpen, setIsBatchDeleteOpen] = useState(false);
+  const canWrite = useAppSelector(selectCan(PERMISSION.RESOURCES_WRITE));
 
   useEffect(() => {
     dispatch(fetchAgents());
@@ -80,19 +83,21 @@ export function Agents() {
           </p>
         </div>
 
-        <Button
-          type="button"
-          intent="invert"
-          size="sm"
-          className="btn-no-lift shrink-0"
-          onClick={() => setIsCreateOpen(true)}
-          data-testid="agent-create-button"
-        >
-          <span className="flex items-center gap-1.5 text-sm">
-            <Plus className="h-4 w-4" />
-            {t("agent.create.cta")}
-          </span>
-        </Button>
+        {canWrite && (
+          <Button
+            type="button"
+            intent="invert"
+            size="sm"
+            className="btn-no-lift shrink-0"
+            onClick={() => setIsCreateOpen(true)}
+            data-testid="agent-create-button"
+          >
+            <span className="flex items-center gap-1.5 text-sm">
+              <Plus className="h-4 w-4" />
+              {t("agent.create.cta")}
+            </span>
+          </Button>
+        )}
       </div>
 
       <div className="flex min-h-0 flex-1 flex-col gap-4">
@@ -129,7 +134,7 @@ export function Agents() {
                 : t("agent.empty.description")
             }
             action={
-              hasFilters ? undefined : (
+              hasFilters || !canWrite ? undefined : (
                 <Button
                   type="button"
                   intent="invert"

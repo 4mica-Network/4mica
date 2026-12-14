@@ -25,6 +25,7 @@ export type ComboBoxProps = {
   className?: string;
   placeholder?: string;
   searchPlaceholder?: string;
+  searchable?: boolean;
   disabled?: boolean;
   "data-testid"?: string;
 };
@@ -43,6 +44,7 @@ export const ComboBox = ({
   className,
   placeholder = "Select options",
   searchPlaceholder = "Search...",
+  searchable = true,
   disabled = false,
   "data-testid": dataTestId,
 }: ComboBoxProps) => {
@@ -157,14 +159,16 @@ export const ComboBox = ({
           className="flex flex-col gap-2.5 p-2.5 text-sm"
           {...(dataTestId ? { "data-testid": `${dataTestId}-panel` } : {})}
         >
-          <InputField
-            type="search"
-            aria-label={searchPlaceholder}
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder={searchPlaceholder}
-            {...(dataTestId ? { "data-testid": `${dataTestId}-search` } : {})}
-          />
+          {searchable && (
+            <InputField
+              type="search"
+              aria-label={searchPlaceholder}
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder={searchPlaceholder}
+              {...(dataTestId ? { "data-testid": `${dataTestId}-search` } : {})}
+            />
+          )}
 
           <fieldset
             className="m-0 flex max-h-50 min-w-0 flex-col overflow-y-auto overflow-x-hidden border-0 p-0"

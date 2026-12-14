@@ -72,10 +72,10 @@ export const userResponseSchema = {
 export const businessResponseSchema = {
   type: "object",
   nullable: true,
-  required: ["id", "ownerId"],
+  required: ["id", "organizationId"],
   properties: {
     id: str,
-    ownerId: str,
+    organizationId: str,
     legalName: str,
     tradingName: nullStr,
     businessType: {
@@ -133,6 +133,15 @@ export const apiKeyResponseSchema = {
     name: str,
     prefix: str,
     last4: str,
+    environment: { type: "string", enum: ["SANDBOX", "PRODUCTION"] },
+    scopes: {
+      type: "array",
+      items: {
+        type: "string",
+        enum: ["PAYMENTS_WRITE", "CUSTOMERS_READ", "RESOURCE_READ"],
+      },
+    },
+    ipAllowlist: { type: "array", items: str },
     lastUsedAt: nullDate,
     expiresAt: nullDate,
     revokedAt: nullDate,
@@ -238,13 +247,22 @@ const paymentNetworkEnum = {
 
 export const walletResponseSchema = {
   type: "object",
-  required: ["id", "label", "address", "network", "role", "status"],
+  required: [
+    "id",
+    "label",
+    "address",
+    "network",
+    "environment",
+    "role",
+    "status",
+  ],
   properties: {
     id: str,
     label: str,
     description: nullStr,
     address: str,
     network: paymentNetworkEnum,
+    environment: { type: "string", enum: ["SANDBOX", "PRODUCTION"] },
     role: { type: "string", enum: ["PAYER", "RECIPIENT", "BOTH"] },
     status: { type: "string", enum: ["ACTIVE", "PAUSED", "RETIRED"] },
     isDefault: bool,
@@ -477,13 +495,23 @@ const monthlyBucketSchema = {
 
 const rankedEntrySchema = {
   type: "object",
-  required: ["id", "name", "slug", "settledCount", "amount"],
+  required: [
+    "id",
+    "name",
+    "slug",
+    "settledCount",
+    "amount",
+    "network",
+    "assetAddress",
+  ],
   properties: {
     id: str,
     name: str,
     slug: str,
     settledCount: int,
-    amount: str,
+    amount: nullStr,
+    network: nullStr,
+    assetAddress: nullStr,
   },
 } as const;
 
@@ -561,6 +589,8 @@ export const customerResponseSchema = {
     dailyLimit: nullStr,
     monthlyLimit: nullStr,
     limitCurrency: str,
+    limitNetwork: nullStr,
+    limitAssetAddress: nullStr,
     freeQuotaUnit: {
       type: "string",
       nullable: true,
@@ -578,7 +608,6 @@ export const customerResponseSchema = {
     discountPercent: nullStr,
     discountFixed: nullStr,
     minPaymentAmount: nullStr,
-    approvalThreshold: nullStr,
     identities: { type: "array", items: customerIdentityResponseSchema },
     totalSpend: spendBuckets,
     recentSpend: spendBuckets,
@@ -662,7 +691,7 @@ export const customerCouponListResponseSchema = {
 
 export const customerResolveResponseSchema = {
   type: "object",
-  required: ["allowed", "gross", "payable", "needsApproval"],
+  required: ["allowed", "gross", "payable"],
   properties: {
     customerId: nullStr,
     allowed: bool,
@@ -679,7 +708,6 @@ export const customerResolveResponseSchema = {
         null,
       ],
     },
-    needsApproval: bool,
     gross: str,
     quotaApplied: str,
     couponApplied: str,
@@ -804,7 +832,12 @@ export const errorResponseSchema = {
   properties: {
     error: str,
     message: str,
+    permission: str,
+    scope: str,
     requestId: str,
+    domain: str,
+    ip: str,
+    reauthWithinMinutes: int,
     issues: {
       type: "array",
       items: {

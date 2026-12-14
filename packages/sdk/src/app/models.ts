@@ -122,7 +122,6 @@ export interface CustomerResolution {
   customerId: string | null;
   allowed: boolean;
   deniedReason: CustomerDeniedReason | null;
-  needsApproval: boolean;
   gross: string;
   quotaApplied: string;
   couponApplied: string;

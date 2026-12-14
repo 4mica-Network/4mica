@@ -32,7 +32,6 @@ export interface PricingInput {
   discountPercent: string | null;
   discountFixed: string | null;
   creditBalance: string;
-  approvalThreshold: string | null;
   dailyLimit?: string | null;
   dailySpent?: string | null;
   monthlyLimit?: string | null;
@@ -43,7 +42,6 @@ export interface PricingInput {
 export interface PricingResult {
   allowed: boolean;
   deniedReason: DeniedReason | null;
-  needsApproval: boolean;
   gross: string;
   quotaApplied: string;
   couponApplied: string;
@@ -100,7 +98,6 @@ const overLimit = (
 const denied = (reason: DeniedReason, gross: bigint): PricingResult => ({
   allowed: false,
   deniedReason: reason,
-  needsApproval: false,
   gross: formatAmount(gross),
   quotaApplied: "0",
   couponApplied: "0",
@@ -198,14 +195,9 @@ export const priceFor = (input: PricingInput): PricingResult => {
     return denied("monthly_limit_exceeded", gross);
   }
 
-  const needsApproval =
-    input.approvalThreshold !== null &&
-    gross > parseAmount(input.approvalThreshold);
-
   return {
     allowed: true,
     deniedReason: null,
-    needsApproval,
     gross: formatAmount(gross),
     quotaApplied: formatAmount(quotaApplied),
     couponApplied: formatAmount(couponApplied),

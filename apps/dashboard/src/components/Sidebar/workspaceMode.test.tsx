@@ -1,0 +1,383 @@
+import { INITIAL_STATE as BANNER_INITIAL_STATE } from "@stores/banner/reducer";
+import { INITIAL_STATE as ORGANIZATION_INITIAL_STATE } from "@stores/organization/reducer";
+import type {
+  OrganizationSummary,
+  Permission,
+} from "@stores/organization/type";
+import { INITIAL_STATE as USER_INITIAL_STATE } from "@stores/user/reducer";
+import type { User } from "@stores/user/type";
+import { fireEvent, render, screen, within } from "@testing-library/react";
+import { Provider } from "react-redux";
+import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { createStore } from "redux";
+import { describe, expect, it, vi } from "vitest";
+import "@/i18n";
+
+vi.mock("@clerk/clerk-react", () => ({
+  useUser: () => ({ user: null }),
+  useClerk: () => ({ signOut: vi.fn() }),
+}));
+
+const { Sidebar } = await import("./index");
+const { WorkspaceGuard } = await import("@/components/WorkspaceGuard");
+const { SettingsLayout } = await import("@/components/SettingsLayout");
+const { SettingsIndex } = await import("@/components/WorkspaceGuard");
+
+const ALL: Permission[] = [
+  "org.update",
+  "members.manage",
+  "audit.read",
+  "finance.read",
+  "finance.manage",
+  "security.manage",
+  "compliance.read",
+  "business.manage",
+];
+
+const organization = (
+  over: Partial<OrganizationSummary> = {},
+): OrganizationSummary => ({
+  id: "personal",
+  handle: "ada",
+  name: "Ada Lovelace",
+  avatarUrl: null,
+  personal: true,
+  role: "OWNER",
+  permissions: ALL,
+  memberCount: 1,
+  createdAt: "2026-11-01T00:00:00.000Z",
+  ...over,
+});
+
+const ACME = organization({
+  id: "acme",
+  handle: "acme",
+  name: "Acme",
+  personal: false,
+  memberCount: 3,
+});
+
+const storeFor = (organizations: OrganizationSummary[], activeId: string) => {
+  const state = {
+    user: {
+      ...USER_INITIAL_STATE,
+      user: { name: "Ada Lovelace" } as User,
+    },
+    banner: BANNER_INITIAL_STATE,
+    developer: {},
+    organization: {
+      ...ORGANIZATION_INITIAL_STATE,
+      items: organizations,
+      defaultId: "personal",
+      activeId,
+      status: "loaded" as const,
+    },
+    environment: { environment: "sandbox" as const },
+  };
+  return createStore(() => state);
+};
+
+const renderSidebar = (
+  store: ReturnType<typeof storeFor>,
+  path = "/payments",
+) =>
+  render(
+    <Provider store={store}>
+      <MemoryRouter initialEntries={[path]}>
+        <Routes>
+          <Route path="*" element={<Sidebar collapsed={false} />} />
+        </Routes>
+      </MemoryRouter>
+    </Provider>,
+  );
+
+const openMenu = (name: RegExp) =>
+  fireEvent.click(screen.getByRole("button", { name }));
+
+const navLabels = () =>
+  within(screen.getByRole("navigation"))
+    .getAllByRole("link")
+    .map((link) => link.textContent);
+
+describe("sidebar in a personal workspace", () => {
+  it("has a single finance entry", () => {
+    renderSidebar(storeFor([organization()], "personal"));
+
+    expect(navLabels()).toContain("Spending limits");
+    expect(navLabels()).not.toContain("Policies & budgets");
+  });
+
+  it("names the personal workspace in the header", () => {
+    renderSidebar(storeFor([organization(), ACME], "personal"));
+
+    expect(screen.getByTestId("active-organization")).toHaveTextContent(
+      "Ada Lovelace",
+    );
+  });
+
+  it("offers only the personal settings in the header menu", () => {
+    renderSidebar(storeFor([organization(), ACME], "personal"));
+    openMenu(/Ada Lovelace menu/);
+
+    const items = screen.getAllByRole("menuitem");
+    expect(items.map((item) => item.textContent)).toEqual(["Settings"]);
+    expect(items[0]).toHaveAttribute("href", "/settings/profile");
+    expect(screen.queryByTestId("organization-switcher")).toBeNull();
+    expect(screen.queryByText("Create organization")).toBeNull();
+  });
+
+  it("hides team and enterprise settings", () => {
+    renderSidebar(storeFor([organization()], "personal"), "/settings/profile");
+
+    expect(navLabels()).toEqual([
+      "Profile",
+      "General",
+      "Business",
+      "Notifications",
+      "Plans",
+      "Compliance",
+      "Developer",
+    ]);
+  });
+});
+
+describe("sidebar in an organization", () => {
+  it("shows the team finance entries", () => {
+    renderSidebar(storeFor([organization(), ACME], "acme"));
+
+    expect(navLabels()).toEqual(
+      expect.arrayContaining(["Policies & budgets", "Alerts"]),
+    );
+  });
+
+  it("names the organization in the header and offers its settings", () => {
+    renderSidebar(storeFor([organization(), ACME], "acme"));
+
+    expect(screen.getByTestId("active-organization")).toHaveTextContent("Acme");
+    openMenu(/Acme menu/);
+
+    expect(
+      screen.getByRole("menuitem", { name: "Organization settings" }),
+    ).toHaveAttribute("href", "/settings/general");
+    expect(
+      screen.getByRole("menuitem", { name: "Invite people" }),
+    ).toHaveAttribute("href", "/settings/team?invite=1");
+    expect(
+      screen.getByRole("menuitem", { name: "Leave organization" }),
+    ).toHaveAttribute("href", "/settings/general");
+  });
+
+  it("does not offer invitations without members.manage", () => {
+    const viewer = {
+      ...ACME,
+      role: "VIEWER" as const,
+      permissions: ["finance.read" as const],
+    };
+    renderSidebar(storeFor([organization(), viewer], "acme"));
+    openMenu(/Acme menu/);
+
+    expect(
+      screen.queryByRole("menuitem", { name: "Invite people" }),
+    ).toBeNull();
+    expect(
+      screen.getByRole("menuitem", { name: "Organization settings" }),
+    ).toHaveAttribute("href", "/settings/general");
+  });
+
+  it("leaves the workspace name out of the settings sidebar", () => {
+    renderSidebar(storeFor([organization(), ACME], "acme"), "/settings/team");
+
+    expect(screen.queryByTestId("active-organization")).toBeNull();
+  });
+
+  it("groups settings and lists each security page under Security", () => {
+    renderSidebar(storeFor([organization(), ACME], "acme"), "/settings/team");
+
+    expect(screen.getByText("Organization")).toBeInTheDocument();
+    expect(screen.getByText("Security")).toBeInTheDocument();
+    expect(screen.queryByText("Your account")).not.toBeInTheDocument();
+    expect(navLabels()).toEqual([
+      "General",
+      "Team",
+      "Business",
+      "Plans",
+      "Compliance",
+      "Developer",
+      "Security policies",
+      "Domains & SSO",
+      "Roles",
+      "Provisioning",
+      "Audit log",
+      "Audit streaming",
+      "Security checkup",
+      "Governance",
+    ]);
+    expect(screen.getByRole("link", { name: "Audit log" })).toHaveAttribute(
+      "href",
+      "/settings/audit-log",
+    );
+  });
+
+  it("hides security and compliance from a developer", () => {
+    const developer = { ...ACME, role: "DEVELOPER" as const };
+    renderSidebar(
+      storeFor([organization(), developer], "acme"),
+      "/settings/team",
+    );
+
+    expect(navLabels()).not.toContain("Security policies");
+    expect(screen.queryByText("Security")).toBeNull();
+  });
+
+  it("hides business details from someone who cannot manage them", () => {
+    const viewer = {
+      ...ACME,
+      role: "VIEWER" as const,
+      permissions: ["finance.read" as const],
+    };
+    renderSidebar(storeFor([organization(), viewer], "acme"), "/settings/team");
+
+    expect(navLabels()).not.toContain("Business");
+    expect(navLabels()).not.toContain("Compliance");
+  });
+});
+
+function Where({ label }: { label: string }) {
+  return <p data-testid="where">{label}</p>;
+}
+
+const renderRoute = (store: ReturnType<typeof storeFor>, path: string) =>
+  render(
+    <Provider store={store}>
+      <MemoryRouter initialEntries={[path]}>
+        <Routes>
+          <Route path="/" element={<Where label="overview" />} />
+          <Route path="settings" element={<SettingsLayout />}>
+            <Route index element={<SettingsIndex />} />
+            {["team", "audit-log", "general", "profile", "compliance"].map(
+              (page) => (
+                <Route
+                  key={page}
+                  path={page}
+                  element={
+                    <WorkspaceGuard path={`/settings/${page}`}>
+                      <Where label={page} />
+                    </WorkspaceGuard>
+                  }
+                />
+              ),
+            )}
+          </Route>
+        </Routes>
+      </MemoryRouter>
+    </Provider>,
+  );
+
+describe("deep links", () => {
+  it.each([
+    "/settings/team",
+    "/settings/audit-log",
+  ])("sends a personal workspace from %s to its first settings page", (path) => {
+    renderRoute(storeFor([organization()], "personal"), path);
+
+    expect(screen.getByTestId("where")).toHaveTextContent("profile");
+  });
+
+  it("sends a developer from a manager-only settings page to General", () => {
+    const developer = { ...ACME, role: "DEVELOPER" as const };
+    renderRoute(
+      storeFor([organization(), developer], "acme"),
+      "/settings/audit-log",
+    );
+
+    expect(screen.getByTestId("where")).toHaveTextContent("general");
+  });
+
+  it("sends someone without the page's permission to their first settings page", () => {
+    const developer = {
+      ...ACME,
+      role: "DEVELOPER" as const,
+      permissions: ["resources.read" as const, "resources.write" as const],
+    };
+    renderRoute(
+      storeFor([organization(), developer], "acme"),
+      "/settings/compliance",
+    );
+
+    expect(screen.getByTestId("where")).toHaveTextContent("general");
+  });
+
+  it("lets a manager open a permission-gated settings page", () => {
+    renderRoute(
+      storeFor([organization(), ACME], "acme"),
+      "/settings/compliance",
+    );
+
+    expect(screen.getByTestId("where")).toHaveTextContent("compliance");
+  });
+
+  it("keeps the personal settings reachable", () => {
+    renderRoute(storeFor([organization()], "personal"), "/settings/general");
+
+    expect(screen.getByTestId("where")).toHaveTextContent("general");
+  });
+
+  it("opens team pages inside an organization", () => {
+    renderRoute(storeFor([organization(), ACME], "acme"), "/settings/team");
+
+    expect(screen.getByTestId("where")).toHaveTextContent("team");
+  });
+
+  it("opens a security page without tabs", () => {
+    renderRoute(
+      storeFor([organization(), ACME], "acme"),
+      "/settings/audit-log",
+    );
+
+    expect(screen.queryByRole("navigation")).toBeNull();
+    expect(screen.getByTestId("where")).toHaveTextContent("audit-log");
+  });
+});
+
+describe("opening settings", () => {
+  it("lands on the organization's General page in a team, not the profile", () => {
+    renderRoute(storeFor([organization(), ACME], "acme"), "/settings");
+
+    expect(screen.getByTestId("where")).toHaveTextContent("general");
+  });
+
+  it("lands on the profile in a personal workspace", () => {
+    renderRoute(storeFor([organization(), ACME], "personal"), "/settings");
+
+    expect(screen.getByTestId("where")).toHaveTextContent("profile");
+  });
+
+  it("opens org General from the sidebar header in a team", () => {
+    render(
+      <Provider store={storeFor([organization(), ACME], "acme")}>
+        <MemoryRouter initialEntries={["/payments"]}>
+          <Routes>
+            <Route path="payments" element={<Sidebar collapsed={false} />} />
+            <Route path="settings" element={<SettingsLayout />}>
+              <Route index element={<SettingsIndex />} />
+              {["general", "profile"].map((page) => (
+                <Route
+                  key={page}
+                  path={page}
+                  element={<Where label={page} />}
+                />
+              ))}
+            </Route>
+          </Routes>
+        </MemoryRouter>
+      </Provider>,
+    );
+
+    openMenu(/Acme menu/);
+    fireEvent.click(
+      screen.getByRole("menuitem", { name: "Organization settings" }),
+    );
+
+    expect(screen.getByTestId("where")).toHaveTextContent("general");
+  });
+});

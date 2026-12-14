@@ -163,3 +163,21 @@ test("uses custom placeholders", async ({ page }) => {
     page.getByRole("searchbox", { name: "Filter regions…" }),
   ).toBeVisible();
 });
+
+test("can leave out the search field and name the selection", async ({
+  page,
+}) => {
+  await openStory(page, `${STORY}--without-search`);
+  const trigger = page.locator("button[aria-haspopup='dialog']");
+
+  await expect(trigger).toHaveText("Create payments, Read resources");
+  await trigger.click();
+
+  await expect(page.getByRole("searchbox")).toHaveCount(0);
+  await expect(page.getByRole("checkbox")).toHaveCount(3);
+
+  await page.getByRole("checkbox", { name: "Resolve customers" }).click();
+  await expect(trigger).toHaveText(
+    "Create payments, Resolve customers, Read resources",
+  );
+});

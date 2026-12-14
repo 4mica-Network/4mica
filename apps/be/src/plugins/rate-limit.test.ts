@@ -368,10 +368,13 @@ describe("rate limiting", () => {
   it("caps each API key on its own, whichever IP it arrives from", async () => {
     apiKeyFind.mockImplementation(async () => ({
       id: "key_1",
-      ownerId: "owner_1",
+      organizationId: "org_1",
+      environmentId: "env_1",
+      scopes: ["PAYMENTS_WRITE", "CUSTOMERS_READ", "RESOURCE_READ"],
       revokedAt: null,
       expiresAt: null,
-      owner: { banned: false, locked: false, deletedAt: null },
+      organization: { deletedAt: null },
+      environment: { kind: "SANDBOX" },
     }));
 
     const app = await loadApp({ apiKey: "2" });

@@ -1,5 +1,8 @@
 import type { AuthIdentity } from "@4mica/auth";
 import { prisma } from "@4mica/db";
+import { isUniqueViolation } from "@utils/prisma-errors";
+import { environmentsCreate } from "./environment";
+import type { Tenant } from "./tenant";
 
 const USER_FIELDS = {
   id: true,
@@ -65,6 +68,19 @@ export const upsertUser = (
         : {}),
       ...(identity.name !== null ? { name: identity.name } : {}),
       ...(identity.avatarUrl !== null ? { avatarUrl: identity.avatarUrl } : {}),
+      memberships: {
+        create: {
+          role: "OWNER",
+          organization: {
+            create: {
+              personal: true,
+              handle: username,
+              ...(identity.name !== null ? { name: identity.name } : {}),
+              environments: environmentsCreate(),
+            },
+          },
+        },
+      },
     },
     update: {
       ...profileGaps(identity, existing, withEmail),
@@ -79,12 +95,24 @@ export const findApiKeyByHash = (hashedKey: string) =>
     where: { hashedKey },
     select: {
       id: true,
-      ownerId: true,
+      prefix: true,
+      organizationId: true,
       listingId: true,
       agentId: true,
       revokedAt: true,
       expiresAt: true,
-      owner: { select: { banned: true, locked: true, deletedAt: true } },
+      environmentId: true,
+      scopes: true,
+      ipAllowlist: true,
+      organization: {
+        select: {
+          deletedAt: true,
+          securitySettings: {
+            select: { ipAllowlist: true, enforceIpAllowlistForApiKeys: true },
+          },
+        },
+      },
+      environment: { select: { kind: true } },
       listing: { select: { deletedAt: true } },
       agent: { select: { deletedAt: true } },
     },
@@ -92,6 +120,123 @@ export const findApiKeyByHash = (hashedKey: string) =>
 
 export const touchApiKey = (id: string) =>
   prisma.apiKey.update({ where: { id }, data: { lastUsedAt: new Date() } });
+
+const MEMBERSHIP_SELECT = {
+  role: true,
+  suspendedAt: true,
+  customRole: {
+    select: { id: true, permissions: true, deletedAt: true },
+  },
+  organization: { select: { id: true, personal: true } },
+} as const;
+
+const toTenant = (
+  userId: string,
+  row: {
+    role: Tenant["role"];
+    suspendedAt?: Date | null;
+    customRole?: {
+      id: string;
+      permissions: string[];
+      deletedAt: Date | null;
+    } | null;
+    organization: { id: string; personal: boolean };
+  },
+): Tenant => ({
+  orgId: row.organization.id,
+  userId,
+  role: row.role,
+  personal: row.organization.personal,
+  custom:
+    row.customRole && row.customRole.deletedAt === null
+      ? {
+          id: row.customRole.id,
+          permissions: row.customRole.permissions,
+        }
+      : null,
+  suspended: Boolean(row.suspendedAt),
+});
+
+export const findMembership = async (
+  userId: string,
+  orgId: string | null,
+): Promise<Tenant | null> => {
+  const row = await prisma.membership.findFirst({
+    where: {
+      userId,
+      organization:
+        orgId === null
+          ? {
+              deletedAt: null,
+              OR: [
+                { defaultFor: { some: { id: userId } } },
+                { personal: true },
+              ],
+            }
+          : { id: orgId, deletedAt: null },
+    },
+    orderBy: { organization: { personal: "asc" } },
+    select: MEMBERSHIP_SELECT,
+  });
+
+  return row ? toTenant(userId, row) : null;
+};
+
+export const ensurePersonalOrganization = async (
+  userId: string,
+): Promise<Tenant | null> => {
+  const user = await prisma.user.findUnique({
+    where: { id: userId },
+    select: { username: true, name: true },
+  });
+  if (!user) {
+    return null;
+  }
+
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      return await prisma.$transaction(async (tx) => {
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`personal-org:${userId}`}, 0))`;
+        const existing = await tx.membership.findFirst({
+          where: {
+            userId,
+            organization: { personal: true, deletedAt: null },
+          },
+          select: MEMBERSHIP_SELECT,
+        });
+        if (existing) {
+          return toTenant(userId, existing);
+        }
+        const handleTaken =
+          user.username !== null &&
+          (await tx.organization.findUnique({
+            where: { handle: user.username },
+            select: { id: true },
+          })) !== null;
+        const created = await tx.membership.create({
+          data: {
+            role: "OWNER",
+            user: { connect: { id: userId } },
+            organization: {
+              create: {
+                personal: true,
+                handle: handleTaken ? null : user.username,
+                name: user.name,
+                environments: environmentsCreate(),
+              },
+            },
+          },
+          select: MEMBERSHIP_SELECT,
+        });
+        return toTenant(userId, created);
+      });
+    } catch (error) {
+      if (attempt > 0 || !isUniqueViolation(error)) {
+        throw error;
+      }
+    }
+  }
+};
 
 export const findCliSessionByHash = (hashedToken: string) =>
   prisma.cliSession.findUnique({
@@ -101,6 +246,9 @@ export const findCliSessionByHash = (hashedToken: string) =>
       kind: true,
       name: true,
       scopes: true,
+      organizationId: true,
+      mfaVerified: true,
+      clerkSsoConnectionId: true,
       revokedAt: true,
       expiresAt: true,
       lastUsedAt: true,

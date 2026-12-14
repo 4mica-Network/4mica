@@ -1,154 +1,244 @@
-import { Button, Card, EmptyState, InputField, Tag } from "@4mica/ui";
+import { Button, EmptyState, Tag } from "@4mica/ui";
 import {
-  createApiKey,
   deleteApiKey,
   developerPendingKeys,
+  renameApiKey,
   revokeApiKey,
+  rotateApiKey,
   selectApiKeys,
-  selectDeveloperError,
-  selectDeveloperIssues,
   selectIsDeveloperPending,
 } from "@stores/developer";
 import type { ApiKey, RevealSecret } from "@stores/developer/type";
 import { useAppDispatch, useAppSelector } from "@stores/hooks";
+import { selectCan } from "@stores/organization/selector";
+import { PERMISSION } from "@stores/organization/type";
 import { formatDate } from "@utils/format";
-import { KeyRound, Trash2 } from "lucide-react";
+import { Ban, KeyRound, Plus, RotateCw, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { ConfirmAction } from "@/components/ConfirmAction";
-import { SettingsSection } from "@/components/layout";
-import { Spinner } from "@/components/Spinner";
-import { useOnSuccess } from "@/hooks/useOnSuccess";
+import { ConfirmDialog } from "@/components/ConfirmDialog";
+import { FieldRow, Select } from "@/components/form";
+import { IpAllowlistEditor } from "@/components/IpAllowlistField/IpAllowlistEditor";
+import { ListCard, ListItem } from "@/components/ListCard";
+import { SectionCard } from "@/components/layout";
+import { WriteRestricted } from "@/components/Organization/WriteRestricted";
+import { RowActionsMenu } from "@/components/RowActionsMenu";
+import { CreateApiKeyModal } from "./CreateApiKeyModal";
 
-function ApiKeyRow({ apiKey }: { apiKey: ApiKey }) {
+type Confirming = "rotate" | "revoke" | "delete" | null;
+
+export const GRACE_HOURS = [0, 1, 24, 72, 168] as const;
+
+function ApiKeyRow({
+  apiKey,
+  onReveal,
+}: {
+  apiKey: ApiKey;
+  onReveal: RevealSecret;
+}) {
   const { t } = useTranslation();
   const dispatch = useAppDispatch();
   const isPending = useAppSelector(
     selectIsDeveloperPending(developerPendingKeys.apiKey(apiKey.id)),
   );
+  const [confirming, setConfirming] = useState<Confirming>(null);
+  const [grace, setGrace] = useState("24");
   const isRevoked = Boolean(apiKey.revokedAt);
 
   return (
-    <Card className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-      <div className="min-w-0">
-        <div className="flex items-center gap-2">
-          <span className="truncate font-medium text-ink-strong text-sm">
-            {apiKey.name}
-          </span>
-          {isRevoked && (
+    <>
+      <ListItem
+        data-testid={`api-key-${apiKey.id}`}
+        title={apiKey.name}
+        tag={
+          isRevoked && (
             <Tag size="sm" variant="error">
               {t("developer.keys.revoked")}
             </Tag>
-          )}
-        </div>
-        <p className="mt-0.5 font-mono text-ink-muted text-xs">
-          {apiKey.prefix}…{apiKey.last4}
-        </p>
-        <p className="mt-0.5 text-ink-subtle text-xs">
-          {t("developer.keys.created")} {formatDate(apiKey.createdAt)} ·{" "}
-          {t("developer.keys.lastUsed")} {formatDate(apiKey.lastUsedAt)}
-        </p>
-      </div>
+          )
+        }
+        hint={
+          <>
+            <code className="font-mono">
+              {apiKey.prefix}…{apiKey.last4}
+            </code>
+            {" · "}
+            {apiKey.lastUsedAt
+              ? t("developer.lastUsedOn", {
+                  date: formatDate(apiKey.lastUsedAt),
+                })
+              : t("developer.neverUsed")}
+            {apiKey.expiresAt &&
+              !isRevoked &&
+              ` · ${t("developer.keys.expires", { date: formatDate(apiKey.expiresAt) })}`}
+          </>
+        }
+        actions={
+          <>
+            {!isRevoked && (
+              <IpAllowlistEditor
+                id={`api-key-ip-${apiKey.id}`}
+                keyName={apiKey.name}
+                value={apiKey.ipAllowlist}
+                disabled={isPending}
+                onSave={(ipAllowlist) =>
+                  dispatch(renameApiKey({ id: apiKey.id, ipAllowlist }))
+                }
+              />
+            )}
+            <RowActionsMenu
+              label={t("developer.actionsFor", { name: apiKey.name })}
+              disabled={isPending}
+              width="w-44"
+              data-testid={`api-key-menu-${apiKey.id}`}
+            >
+              {!isRevoked && (
+                <RowActionsMenu.Item
+                  icon={RotateCw}
+                  onSelect={() => setConfirming("rotate")}
+                  data-testid={`api-key-rotate-${apiKey.id}`}
+                >
+                  {t("developer.keys.rotate")}
+                </RowActionsMenu.Item>
+              )}
+              {!isRevoked && (
+                <RowActionsMenu.Item
+                  icon={Ban}
+                  onSelect={() => setConfirming("revoke")}
+                >
+                  {t("developer.keys.revoke")}
+                </RowActionsMenu.Item>
+              )}
+              <RowActionsMenu.Item
+                icon={Trash2}
+                tone="danger"
+                onSelect={() => setConfirming("delete")}
+              >
+                {t("developer.keys.delete")}
+              </RowActionsMenu.Item>
+            </RowActionsMenu>
+          </>
+        }
+      />
 
-      <div className="flex shrink-0 items-center gap-2">
-        {isPending && <Spinner size="sm" className="text-ink-subtle" />}
-        {!isRevoked && (
-          <ConfirmAction
-            title={t("developer.keys.revokeConfirm", { name: apiKey.name })}
-            description={t("developer.keys.revokeConsequence")}
-            confirmLabel={t("developer.keys.revoke")}
-            onConfirm={() => dispatch(revokeApiKey({ id: apiKey.id }))}
-          >
-            <Button type="button" size="sm" intent="soft" disabled={isPending}>
-              {t("developer.keys.revoke")}
-            </Button>
-          </ConfirmAction>
-        )}
-        <ConfirmAction
-          title={t("developer.keys.deleteConfirm", { name: apiKey.name })}
-          onConfirm={() => dispatch(deleteApiKey({ id: apiKey.id }))}
+      <ConfirmDialog
+        isOpen={confirming === "rotate"}
+        title={t("developer.keys.rotateConfirm", { name: apiKey.name })}
+        confirmLabel={t("developer.keys.rotate")}
+        isPending={isPending}
+        onConfirm={() => {
+          dispatch(
+            rotateApiKey(
+              { id: apiKey.id, expireOldInHours: Number(grace) },
+              onReveal,
+            ),
+          );
+          setConfirming(null);
+        }}
+        onClose={() => setConfirming(null)}
+        data-testid={`api-key-rotate-confirm-${apiKey.id}`}
+      >
+        <p>{t("developer.keys.rotateConsequence")}</p>
+        <FieldRow
+          title={t("developer.keys.grace")}
+          htmlFor={`api-key-grace-${apiKey.id}`}
         >
-          <Button
-            type="button"
-            size="sm"
-            intent="ghost"
-            aria-label={t("developer.keys.delete")}
-            disabled={isPending}
-          >
-            <Trash2 className="h-4 w-4" />
-          </Button>
-        </ConfirmAction>
-      </div>
-    </Card>
+          <Select
+            id={`api-key-grace-${apiKey.id}`}
+            value={grace}
+            options={GRACE_HOURS.map((hours) => ({
+              value: String(hours),
+              title:
+                hours === 0
+                  ? t("developer.keys.graceNone")
+                  : t("developer.keys.graceHours", { count: hours }),
+            }))}
+            onChange={setGrace}
+          />
+        </FieldRow>
+      </ConfirmDialog>
+
+      <ConfirmDialog
+        isOpen={confirming === "revoke"}
+        title={t("developer.keys.revokeConfirm", { name: apiKey.name })}
+        confirmLabel={t("developer.keys.revoke")}
+        isPending={isPending}
+        onConfirm={() => {
+          dispatch(revokeApiKey({ id: apiKey.id }));
+          setConfirming(null);
+        }}
+        onClose={() => setConfirming(null)}
+      >
+        <p>{t("developer.keys.revokeConsequence")}</p>
+      </ConfirmDialog>
+
+      <ConfirmDialog
+        isOpen={confirming === "delete"}
+        title={t("developer.keys.deleteConfirm", { name: apiKey.name })}
+        confirmLabel={t("confirm.delete")}
+        isPending={isPending}
+        onConfirm={() => {
+          dispatch(deleteApiKey({ id: apiKey.id }));
+          setConfirming(null);
+        }}
+        onClose={() => setConfirming(null)}
+      >
+        <p>{t("confirm.irreversible")}</p>
+      </ConfirmDialog>
+    </>
   );
 }
 
 export function ApiKeysCard({ onReveal }: { onReveal: RevealSecret }) {
   const { t } = useTranslation();
-  const dispatch = useAppDispatch();
   const apiKeys = useAppSelector(selectApiKeys);
-  const issues = useAppSelector(selectDeveloperIssues);
-  const error = useAppSelector(selectDeveloperError);
-  const isCreating = useAppSelector(selectIsDeveloperPending("createApiKey"));
-  const [name, setName] = useState("");
-
-  useOnSuccess(isCreating, error !== null, () => setName(""));
-
-  const create = () => {
-    const trimmed = name.trim();
-    if (!trimmed || isCreating) {
-      return;
-    }
-    dispatch(createApiKey({ name: trimmed }, onReveal));
-  };
+  const canManage = useAppSelector(selectCan(PERMISSION.RESOURCES_WRITE));
+  const [creating, setCreating] = useState(false);
 
   return (
-    <SettingsSection
+    <SectionCard
       title={t("developer.keys.title")}
       description={t("developer.keys.description")}
-    >
-      <Card>
-        <form
-          className="flex flex-col gap-3 sm:flex-row sm:items-start"
-          onSubmit={(e) => {
-            e.preventDefault();
-            create();
-          }}
-        >
-          <div className="flex-1">
-            <InputField
-              id="api-key-name"
-              aria-label={t("developer.keys.nameLabel")}
-              value={name}
-              placeholder={t("developer.keys.namePlaceholder")}
-              error={issues.name}
-              maxLength={120}
-              onChange={(e) => setName(e.target.value)}
-            />
-          </div>
+      action={
+        canManage && (
           <Button
-            type="submit"
-            size="sm"
+            type="button"
             intent="invert"
-            className="btn-no-lift min-w-28 shrink-0 whitespace-nowrap border border-transparent py-2.5 text-sm leading-5"
-            loading={isCreating}
-            disabled={!name.trim()}
+            size="sm"
+            className="btn-no-lift"
+            icon={<Plus aria-hidden="true" className="h-4 w-4" />}
+            onClick={() => setCreating(true)}
+            data-testid="api-key-create"
           >
             {t("developer.keys.create")}
           </Button>
-        </form>
-      </Card>
+        )
+      }
+    >
+      <WriteRestricted>
+        {apiKeys.length === 0 ? (
+          <EmptyState
+            variant="plain"
+            size="sm"
+            icon={<KeyRound className="h-5 w-5" />}
+            title={t("developer.keys.emptyTitle")}
+            description={t("developer.keys.emptyDescription")}
+            data-testid="api-keys"
+          />
+        ) : (
+          <ListCard data-testid="api-keys-list">
+            {apiKeys.map((apiKey) => (
+              <ApiKeyRow key={apiKey.id} apiKey={apiKey} onReveal={onReveal} />
+            ))}
+          </ListCard>
+        )}
+      </WriteRestricted>
 
-      {apiKeys.length === 0 ? (
-        <EmptyState
-          icon={<KeyRound size={20} />}
-          title={t("developer.keys.emptyTitle")}
-          description={t("developer.keys.emptyDescription")}
-          data-testid="api-keys"
-        />
-      ) : (
-        apiKeys.map((apiKey) => <ApiKeyRow key={apiKey.id} apiKey={apiKey} />)
-      )}
-    </SettingsSection>
+      <CreateApiKeyModal
+        isOpen={creating}
+        onClose={() => setCreating(false)}
+        onReveal={onReveal}
+      />
+    </SectionCard>
   );
 }

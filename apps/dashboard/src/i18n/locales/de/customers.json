@@ -38,7 +38,7 @@
   "customer.row.moreIdentities_one": "+{{count}} Identität",
   "customer.row.moreIdentities_other": "+{{count}} Identitäten",
   "customer.empty.title": "Noch keine Kunden",
-  "customer.empty.description": "Fügen Sie einen Kunden hinzu und verknüpfen Sie die Wallet, von der aus er zahlt, um alles zu sehen, was diese Adresse bereits bei Ihnen ausgegeben hat.",
+  "customer.empty.description": "Fügen Sie einen Kunden und seine Wallet hinzu, um seine Ausgaben zu sehen.",
   "customer.empty.filteredTitle": "Keine Kunden entsprechen diesen Filtern",
   "customer.empty.filteredDescription": "Versuchen Sie einen anderen Suchbegriff oder setzen Sie die Filter zurück, um alle anzuzeigen.",
   "customer.errorState.title": "Ihre Kunden konnten nicht geladen werden",
@@ -183,7 +183,6 @@
   "customer.policy.discountPercent": "Prozentualer Rabatt",
   "customer.policy.discountFixed": "Fester Rabatt",
   "customer.policy.minPayment": "Mindestzahlung",
-  "customer.policy.approvalThreshold": "Genehmigung erforderlich ab",
   "customer.policy.usageTitle": "Genutztes Kontingent",
   "customer.policy.usageCount": "{{used}} von {{quota}}",
   "customer.policy.usageRemaining": "{{remaining}} übrig",
@@ -263,5 +262,11 @@
   "customer.remove.confirmTitle": "Diesen Kunden entfernen?",
   "customer.remove.confirmDescription": "Sie werden zur Kundenliste zurückgeleitet.",
   "customer.remove.confirm": "Entfernen",
-  "customer.credit.promotionalNegative": "Aktionsguthaben darf nicht negativ sein. Verwenden Sie eine Korrektur, um Guthaben zurückzunehmen."
+  "customer.credit.promotionalNegative": "Aktionsguthaben darf nicht negativ sein. Verwenden Sie eine Korrektur, um Guthaben zurückzunehmen.",
+  "customer.limits.token": "Token",
+  "customer.limits.tokenHint": "Limits zählen nur Ausgaben in diesem Token.",
+  "customer.limits.chooseToken": "Token wählen",
+  "customer.limits.tokenRequired": "Wähle das Token, in dem diese Limits gelten.",
+  "customer.limits.allTokens": "Alle Tokens (alt)",
+  "customer.limits.allTokensHint": "Diese Limits summieren alle Tokens. Wähle ein Token, um sie genau zu machen."
 }

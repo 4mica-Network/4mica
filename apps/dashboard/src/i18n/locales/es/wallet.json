@@ -53,7 +53,7 @@
   "wallet.pagination.previous": "Página anterior",
   "wallet.pagination.next": "Página siguiente",
   "wallet.empty.title": "Añada su primera billetera",
-  "wallet.empty.description": "Una billetera es la dirección desde la que pagan sus agentes y a la que se pagan sus muros de pago. Conecte una que ya tenga; tarda unos treinta segundos.",
+  "wallet.empty.description": "Conecte una billetera para que sus agentes paguen y reciban pagos.",
   "wallet.empty.filteredTitle": "No hay billeteras que coincidan",
   "wallet.empty.filteredDescription": "Pruebe con otra búsqueda o borre los filtros.",
   "wallet.errors.labelRequired": "Asigne un nombre a esta billetera.",

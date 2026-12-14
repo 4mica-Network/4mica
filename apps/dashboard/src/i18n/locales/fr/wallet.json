@@ -53,7 +53,7 @@
   "wallet.pagination.previous": "Page précédente",
   "wallet.pagination.next": "Page suivante",
   "wallet.empty.title": "Ajoutez votre premier portefeuille",
-  "wallet.empty.description": "Un portefeuille est l’adresse depuis laquelle vos agents paient et sur laquelle vos paywalls sont payés. Connectez-en un que vous possédez déjà — cela prend une trentaine de secondes.",
+  "wallet.empty.description": "Connectez un portefeuille pour que vos agents paient et soient payés.",
   "wallet.empty.filteredTitle": "Aucun portefeuille correspondant",
   "wallet.empty.filteredDescription": "Essayez une autre recherche ou effacez les filtres.",
   "wallet.errors.labelRequired": "Donnez un nom à ce portefeuille.",

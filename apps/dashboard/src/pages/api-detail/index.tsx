@@ -18,6 +18,7 @@ import { useParams } from "react-router-dom";
 import { BackBar } from "@/components/BackBar";
 import { LoadFailure } from "@/components/LoadFailure";
 import { SettingsSection } from "@/components/layout";
+import { WriteRestricted } from "@/components/Organization/WriteRestricted";
 import { PageSpinner } from "@/components/PageSpinner";
 import { FaqEditor } from "@/components/Resource/FaqEditor";
 import { PolicyForm } from "@/components/Resource/PolicyForm";
@@ -95,35 +96,37 @@ export function ApiDetail() {
           {listing.name}
         </h1>
 
-        <DetailsForm listing={listing} />
+        <WriteRestricted>
+          <DetailsForm listing={listing} />
 
-        <ToggleSection
-          checked={policyEnabled}
-          description={t("appDetail.policyLead")}
-          id="policy-enabled"
-          isSaving={isSavingPolicy}
-          onToggle={(checked) =>
-            dispatch(savePolicy(resource, { policyEnabled: checked }))
-          }
-          title={t("appDetail.tabs.policy")}
-        >
-          <PolicyForm resource={resource} />
-        </ToggleSection>
+          <ToggleSection
+            checked={policyEnabled}
+            description={t("appDetail.policyLead")}
+            id="policy-enabled"
+            isSaving={isSavingPolicy}
+            onToggle={(checked) =>
+              dispatch(savePolicy(resource, { policyEnabled: checked }))
+            }
+            title={t("appDetail.tabs.policy")}
+          >
+            <PolicyForm resource={resource} />
+          </ToggleSection>
 
-        <ToggleSection
-          checked={faqEnabled}
-          description={t("appDetail.faq.lead")}
-          id="faq-enabled"
-          isSaving={isSavingPolicy}
-          onToggle={(checked) =>
-            dispatch(savePolicy(resource, { faqEnabled: checked }))
-          }
-          title={t("appDetail.faq.title")}
-        >
-          <FaqEditor resource={resource} />
-        </ToggleSection>
+          <ToggleSection
+            checked={faqEnabled}
+            description={t("appDetail.faq.lead")}
+            id="faq-enabled"
+            isSaving={isSavingPolicy}
+            onToggle={(checked) =>
+              dispatch(savePolicy(resource, { faqEnabled: checked }))
+            }
+            title={t("appDetail.faq.title")}
+          >
+            <FaqEditor resource={resource} />
+          </ToggleSection>
 
-        <SecretKeysSection resource={resource} />
+          <SecretKeysSection resource={resource} />
+        </WriteRestricted>
 
         <SettingsSection
           description={t("appDetail.reviewsLead")}

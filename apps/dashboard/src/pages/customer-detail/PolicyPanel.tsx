@@ -118,7 +118,6 @@ export function PolicyPanel({ customer }: { customer: Customer }) {
       discountPercent: customer.discountPercent ?? "",
       discountFixed: customer.discountFixed ?? "",
       minPaymentAmount: customer.minPaymentAmount ?? "",
-      approvalThreshold: customer.approvalThreshold ?? "",
     }),
     [customer],
   );
@@ -143,7 +142,6 @@ export function PolicyPanel({ customer }: { customer: Customer }) {
           discountPercent: blankToNull(draft.draft.discountPercent),
           discountFixed: blankToNull(draft.draft.discountFixed),
           minPaymentAmount: blankToNull(draft.draft.minPaymentAmount),
-          approvalThreshold: blankToNull(draft.draft.approvalThreshold),
         },
       }),
     );
@@ -180,7 +178,6 @@ export function PolicyPanel({ customer }: { customer: Customer }) {
         : t("validation.percent"),
     discountFixed: decimalError(draft.draft.discountFixed),
     minPaymentAmount: decimalError(draft.draft.minPaymentAmount),
-    approvalThreshold: decimalError(draft.draft.approvalThreshold),
   };
   const isInvalid = hasErrors(errors);
 
@@ -286,20 +283,6 @@ export function PolicyPanel({ customer }: { customer: Customer }) {
             onChange={(value) => draft.set("minPaymentAmount", value)}
             placeholder="0.01"
             error={errors.minPaymentAmount ?? issues.minPaymentAmount}
-          />
-        </FieldRow>
-
-        <FieldRow
-          title={t("customer.policy.approvalThreshold")}
-          htmlFor="policy-approval"
-        >
-          <TextInput
-            id="policy-approval"
-            inputMode="decimal"
-            value={draft.draft.approvalThreshold}
-            onChange={(value) => draft.set("approvalThreshold", value)}
-            placeholder="100"
-            error={errors.approvalThreshold ?? issues.approvalThreshold}
           />
         </FieldRow>
       </div>

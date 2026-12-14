@@ -14,7 +14,6 @@ const base: PricingInput = {
   discountPercent: null,
   discountFixed: null,
   creditBalance: "0",
-  approvalThreshold: null,
 };
 
 const price = (over: Partial<PricingInput> = {}) =>
@@ -28,7 +27,6 @@ describe("refusals", () => {
       allowed: true,
       deniedReason: null,
       payable: "1",
-      needsApproval: false,
     });
   });
 
@@ -287,40 +285,6 @@ describe("discounts and credit", () => {
   });
 });
 
-describe("approval", () => {
-  it("flags a call above the threshold but still allows it", () => {
-    const result = price({ amount: "150", approvalThreshold: "100" });
-
-    expect(result).toMatchObject({ allowed: true, needsApproval: true });
-  });
-
-  it("does not flag a call at the threshold", () => {
-    expect(
-      price({ amount: "100", approvalThreshold: "100" }).needsApproval,
-    ).toBe(false);
-  });
-
-  it("measures approval on the gross, not what is left to pay", () => {
-    const result = price({
-      amount: "150",
-      approvalThreshold: "100",
-      creditBalance: "150",
-    });
-
-    expect(result).toMatchObject({ payable: "0", needsApproval: true });
-  });
-
-  it("never flags approval on a refusal", () => {
-    expect(
-      price({
-        amount: "150",
-        approvalThreshold: "100",
-        status: "BLOCKED",
-      }).needsApproval,
-    ).toBe(false);
-  });
-});
-
 describe("the whole chain", () => {
   it("applies allowance, coupon, discounts and credit in order", () => {
     const result = price({
@@ -337,13 +301,11 @@ describe("the whole chain", () => {
       discountPercent: "50",
       discountFixed: "6",
       creditBalance: "10",
-      approvalThreshold: "50",
     });
 
     expect(result).toEqual({
       allowed: true,
       deniedReason: null,
-      needsApproval: true,
       gross: "100",
       quotaApplied: "20",
       couponApplied: "8",

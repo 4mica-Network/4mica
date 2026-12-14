@@ -48,7 +48,7 @@ export function LoadFailure({
   return (
     <div className="flex flex-col items-start gap-4 py-10">
       <p className="text-ink-muted text-sm">{notFoundLabel}</p>
-      <Button asChild intent="outline" size="sm">
+      <Button asChild intent="invert" size="sm">
         <Link to={backTo}>{backLabel}</Link>
       </Button>
     </div>

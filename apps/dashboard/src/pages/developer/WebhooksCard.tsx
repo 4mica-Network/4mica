@@ -1,11 +1,8 @@
-import { Button, Card, EmptyState, Switch, Tag } from "@4mica/ui";
+import { Button, EmptyState, Modal, Switch } from "@4mica/ui";
 import {
-  createWebhook,
   deleteWebhook,
   developerPendingKeys,
   rotateWebhookSecret,
-  selectDeveloperError,
-  selectDeveloperIssues,
   selectIsDeveloperPending,
   selectWebhookEvents,
   selectWebhooks,
@@ -13,14 +10,97 @@ import {
 } from "@stores/developer";
 import type { RevealSecret, Webhook } from "@stores/developer/type";
 import { useAppDispatch, useAppSelector } from "@stores/hooks";
-import { Trash2, Webhook as WebhookIcon } from "lucide-react";
+import { selectCan } from "@stores/organization/selector";
+import { PERMISSION } from "@stores/organization/type";
+import {
+  ListChecks,
+  Plus,
+  RotateCw,
+  Trash2,
+  Webhook as WebhookIcon,
+} from "lucide-react";
 import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { ConfirmAction } from "@/components/ConfirmAction";
-import { ComboBox, FieldRow, TextInput } from "@/components/form";
-import { SettingsSection } from "@/components/layout";
-import { Spinner } from "@/components/Spinner";
-import { useOnSuccess } from "@/hooks/useOnSuccess";
+import { ConfirmDialog } from "@/components/ConfirmDialog";
+import { ComboBox, FieldRow } from "@/components/form";
+import { ListCard, ListItem } from "@/components/ListCard";
+import { SectionCard } from "@/components/layout";
+import { WriteRestricted } from "@/components/Organization/WriteRestricted";
+import { RowActionsMenu } from "@/components/RowActionsMenu";
+import { CreateWebhookModal } from "./CreateWebhookModal";
+
+type Open = "events" | "rotate" | "delete" | null;
+
+function EventsModal({
+  webhook,
+  isOpen,
+  onClose,
+}: {
+  webhook: Webhook;
+  isOpen: boolean;
+  onClose: () => void;
+}) {
+  const { t } = useTranslation();
+  const dispatch = useAppDispatch();
+  const events = useAppSelector(selectWebhookEvents);
+  const [selected, setSelected] = useState<Array<string | number>>(
+    webhook.events,
+  );
+  const options = useMemo(
+    () => events.map((e) => ({ title: e.slug, value: e.slug })),
+    [events],
+  );
+
+  return (
+    <Modal
+      closeLabel={t("modal.close")}
+      isOpen={isOpen}
+      onClose={onClose}
+      title={t("developer.webhooks.editEvents")}
+      description={webhook.url}
+      size="md"
+      data-testid={`webhook-events-modal-${webhook.id}`}
+      footer={
+        <div className="flex w-full items-center justify-end gap-2">
+          <Button intent="ghost" size="sm" onClick={onClose}>
+            {t("confirm.cancel")}
+          </Button>
+          <Button
+            intent="invert"
+            size="sm"
+            className="btn-no-lift min-w-20 text-sm"
+            disabled={selected.length === 0}
+            onClick={() => {
+              dispatch(
+                updateWebhook({
+                  id: webhook.id,
+                  data: { events: selected.map(String) },
+                }),
+              );
+              onClose();
+            }}
+            data-testid={`webhook-events-save-${webhook.id}`}
+          >
+            {t("developer.webhooks.done")}
+          </Button>
+        </div>
+      }
+    >
+      <FieldRow
+        title={t("developer.webhooks.events")}
+        description={t("developer.webhooks.eventsHint")}
+      >
+        <ComboBox
+          data-testid={`webhook-events-${webhook.id}`}
+          options={options}
+          selectedValues={selected}
+          placeholder={t("developer.webhooks.selectEvents")}
+          onChange={setSelected}
+        />
+      </FieldRow>
+    </Modal>
+  );
+}
 
 function WebhookRow({
   webhook,
@@ -31,279 +111,156 @@ function WebhookRow({
 }) {
   const { t } = useTranslation();
   const dispatch = useAppDispatch();
-  const events = useAppSelector(selectWebhookEvents);
   const isPending = useAppSelector(
     selectIsDeveloperPending(developerPendingKeys.webhook(webhook.id)),
   );
-  const [expanded, setExpanded] = useState(false);
-
-  const options = useMemo(
-    () => events.map((e) => ({ title: e.slug, value: e.slug })),
-    [events],
-  );
-
+  const [open, setOpen] = useState<Open>(null);
+  const close = () => setOpen(null);
   const enabled = webhook.status === "ENABLED";
 
   return (
-    <Card className="flex flex-col gap-3">
-      <div className="flex items-start justify-between gap-4">
-        <div className="min-w-0">
-          <p className="truncate font-medium text-ink-strong text-sm">
-            {webhook.url}
-          </p>
-          {webhook.description && (
-            <p className="mt-0.5 truncate text-ink-muted text-xs">
-              {webhook.description}
-            </p>
-          )}
-          <p className="mt-1 font-mono text-ink-subtle text-xs">
-            {webhook.secretPrefix}…
-          </p>
-        </div>
-
-        <div className="flex shrink-0 items-center gap-2">
-          {isPending && <Spinner size="sm" className="text-ink-subtle" />}
-          <Tag size="sm" variant={enabled ? "success" : "neutral"}>
-            {enabled
-              ? t("developer.webhooks.enabled")
-              : t("developer.webhooks.disabled")}
-          </Tag>
-          <Switch
-            data-testid={`webhook-${webhook.id}`}
-            aria-label={t("developer.webhooks.toggle", { url: webhook.url })}
-            initialState={enabled}
-            disabled={isPending}
-            onToggle={(next) =>
-              dispatch(
-                updateWebhook({
-                  id: webhook.id,
-                  data: { status: next ? "ENABLED" : "DISABLED" },
-                }),
-              )
-            }
-          />
-        </div>
-      </div>
-
-      <div className="flex flex-wrap gap-1.5">
-        {webhook.events.map((slug) => (
-          <Tag key={slug} size="sm" variant="default">
-            {slug}
-          </Tag>
-        ))}
-      </div>
-
-      {expanded && (
-        <div className="border-overlay/10 border-t pt-3">
-          <FieldRow
-            title={t("developer.webhooks.events")}
-            description={t("developer.webhooks.eventsHint")}
-          >
-            <ComboBox
-              data-testid={`webhook-events-${webhook.id}`}
-              options={options}
-              selectedValues={webhook.events}
-              placeholder={t("developer.webhooks.selectEvents")}
+    <>
+      <ListItem
+        data-testid={`webhook-row-${webhook.id}`}
+        title={webhook.url}
+        hint={t("developer.webhooks.eventCount", {
+          count: webhook.events.length,
+        })}
+        actions={
+          <>
+            <Switch
+              data-testid={`webhook-${webhook.id}`}
+              aria-label={t("developer.webhooks.toggle", { url: webhook.url })}
+              initialState={enabled}
               disabled={isPending}
-              onChange={(selected) => {
-                if (selected.length === 0) {
-                  return;
-                }
+              onToggle={(next) =>
                 dispatch(
                   updateWebhook({
                     id: webhook.id,
-                    data: { events: selected.map(String) },
+                    data: { status: next ? "ENABLED" : "DISABLED" },
                   }),
-                );
-              }}
+                )
+              }
             />
-          </FieldRow>
-        </div>
+            <RowActionsMenu
+              label={t("developer.actionsFor", { name: webhook.url })}
+              disabled={isPending}
+              width="w-48"
+              data-testid={`webhook-menu-${webhook.id}`}
+            >
+              <RowActionsMenu.Item
+                icon={ListChecks}
+                onSelect={() => setOpen("events")}
+              >
+                {t("developer.webhooks.editEvents")}
+              </RowActionsMenu.Item>
+              <RowActionsMenu.Item
+                icon={RotateCw}
+                onSelect={() => setOpen("rotate")}
+              >
+                {t("developer.webhooks.rotate")}
+              </RowActionsMenu.Item>
+              <RowActionsMenu.Item
+                icon={Trash2}
+                tone="danger"
+                onSelect={() => setOpen("delete")}
+              >
+                {t("confirm.delete")}
+              </RowActionsMenu.Item>
+            </RowActionsMenu>
+          </>
+        }
+      />
+
+      {open === "events" && (
+        <EventsModal webhook={webhook} isOpen onClose={close} />
       )}
 
-      <div className="flex items-center justify-between gap-2">
-        <Button
-          type="button"
-          size="sm"
-          intent="ghost"
-          onClick={() => setExpanded((v) => !v)}
-        >
-          {expanded
-            ? t("developer.webhooks.done")
-            : t("developer.webhooks.editEvents")}
-        </Button>
+      <ConfirmDialog
+        isOpen={open === "rotate"}
+        title={t("developer.webhooks.rotateConfirm")}
+        confirmLabel={t("developer.webhooks.rotate")}
+        isPending={isPending}
+        onConfirm={() => {
+          dispatch(rotateWebhookSecret({ id: webhook.id }, onReveal));
+          close();
+        }}
+        onClose={close}
+      >
+        <p>{t("developer.webhooks.rotateConsequence")}</p>
+      </ConfirmDialog>
 
-        <div className="flex items-center gap-2">
-          <ConfirmAction
-            title={t("developer.webhooks.rotateConfirm")}
-            description={t("developer.webhooks.rotateConsequence")}
-            confirmLabel={t("developer.webhooks.rotate")}
-            onConfirm={() =>
-              dispatch(rotateWebhookSecret({ id: webhook.id }, onReveal))
-            }
-          >
-            <Button type="button" size="sm" intent="soft" disabled={isPending}>
-              {t("developer.webhooks.rotate")}
-            </Button>
-          </ConfirmAction>
-          <ConfirmAction
-            title={t("developer.webhooks.deleteConfirm", { url: webhook.url })}
-            onConfirm={() => dispatch(deleteWebhook({ id: webhook.id }))}
-          >
-            <Button
-              type="button"
-              size="sm"
-              intent="ghost"
-              aria-label={t("developer.webhooks.delete", { url: webhook.url })}
-              disabled={isPending}
-            >
-              <Trash2 aria-hidden="true" className="h-4 w-4" />
-            </Button>
-          </ConfirmAction>
-        </div>
-      </div>
-    </Card>
+      <ConfirmDialog
+        isOpen={open === "delete"}
+        title={t("developer.webhooks.deleteConfirm", { url: webhook.url })}
+        confirmLabel={t("confirm.delete")}
+        isPending={isPending}
+        onConfirm={() => {
+          dispatch(deleteWebhook({ id: webhook.id }));
+          close();
+        }}
+        onClose={close}
+      >
+        <p>{t("confirm.irreversible")}</p>
+      </ConfirmDialog>
+    </>
   );
 }
 
 export function WebhooksCard({ onReveal }: { onReveal: RevealSecret }) {
   const { t } = useTranslation();
-  const dispatch = useAppDispatch();
   const webhooks = useAppSelector(selectWebhooks);
-  const events = useAppSelector(selectWebhookEvents);
-  const issues = useAppSelector(selectDeveloperIssues);
-  const error = useAppSelector(selectDeveloperError);
-  const isCreating = useAppSelector(selectIsDeveloperPending("createWebhook"));
-
-  const [url, setUrl] = useState("");
-  const [description, setDescription] = useState("");
-  const [selected, setSelected] = useState<Array<string | number>>([]);
-
-  const options = useMemo(
-    () => events.map((e) => ({ title: e.slug, value: e.slug })),
-    [events],
-  );
-
-  const trimmedUrl = url.trim();
-  const urlError =
-    trimmedUrl === ""
-      ? undefined
-      : !trimmedUrl.startsWith("https://")
-        ? t("validation.httpsUrl")
-        : trimmedUrl.length > 2048
-          ? t("validation.tooLong", { max: 2048 })
-          : undefined;
-  const canSubmit =
-    trimmedUrl.length > 0 && urlError === undefined && selected.length > 0;
-
-  useOnSuccess(isCreating, error !== null, () => {
-    setUrl("");
-    setDescription("");
-    setSelected([]);
-  });
-
-  const create = () => {
-    if (!canSubmit || isCreating) {
-      return;
-    }
-    dispatch(
-      createWebhook(
-        {
-          url: trimmedUrl,
-          description: description.trim() || null,
-          events: selected.map(String),
-        },
-        onReveal,
-      ),
-    );
-  };
+  const canWrite = useAppSelector(selectCan(PERMISSION.RESOURCES_WRITE));
+  const [creating, setCreating] = useState(false);
 
   return (
-    <SettingsSection
+    <SectionCard
       title={t("developer.webhooks.title")}
       description={t("developer.webhooks.description")}
+      action={
+        canWrite && (
+          <Button
+            type="button"
+            intent="invert"
+            size="sm"
+            className="btn-no-lift"
+            icon={<Plus aria-hidden="true" className="h-4 w-4" />}
+            onClick={() => setCreating(true)}
+            data-testid="webhook-create"
+          >
+            {t("developer.webhooks.create")}
+          </Button>
+        )
+      }
     >
-      <Card>
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            create();
-          }}
-        >
-          <FieldRow
-            title={t("developer.webhooks.url")}
-            description={t("developer.webhooks.urlHint")}
-            htmlFor="webhook-url"
-          >
-            <TextInput
-              type="url"
-              inputMode="url"
-              value={url}
-              placeholder="https://api.example.com/4mica/webhooks"
-              error={urlError ?? issues.url}
-              maxLength={2048}
-              onChange={setUrl}
-            />
-          </FieldRow>
+      <WriteRestricted>
+        {webhooks.length === 0 ? (
+          <EmptyState
+            variant="plain"
+            size="sm"
+            icon={<WebhookIcon className="h-5 w-5" />}
+            title={t("developer.webhooks.emptyTitle")}
+            description={t("developer.webhooks.emptyDescription")}
+            data-testid="webhooks"
+          />
+        ) : (
+          <ListCard data-testid="webhooks-list">
+            {webhooks.map((webhook) => (
+              <WebhookRow
+                key={webhook.id}
+                webhook={webhook}
+                onReveal={onReveal}
+              />
+            ))}
+          </ListCard>
+        )}
+      </WriteRestricted>
 
-          <FieldRow
-            title={t("developer.webhooks.descriptionLabel")}
-            description={t("developer.webhooks.descriptionHint")}
-            htmlFor="webhook-description"
-          >
-            <TextInput
-              value={description}
-              error={issues.description}
-              maxLength={255}
-              onChange={setDescription}
-            />
-          </FieldRow>
-
-          <FieldRow
-            title={t("developer.webhooks.events")}
-            description={t("developer.webhooks.eventsHint")}
-          >
-            <ComboBox
-              data-testid="webhook-new-events"
-              options={options}
-              selectedValues={selected}
-              placeholder={t("developer.webhooks.selectEvents")}
-              onChange={setSelected}
-            />
-            {issues.events && (
-              <p className="mt-2 text-danger text-xs" role="alert">
-                {issues.events}
-              </p>
-            )}
-          </FieldRow>
-
-          <div className="-mx-6 mt-5 flex items-center justify-end gap-2 border-overlay/10 border-t px-6 pt-4">
-            <Button
-              type="submit"
-              size="sm"
-              intent="invert"
-              className="btn-no-lift min-w-28 shrink-0 whitespace-nowrap border border-transparent py-2.5 text-sm leading-5"
-              loading={isCreating}
-              disabled={!canSubmit}
-            >
-              {t("developer.webhooks.create")}
-            </Button>
-          </div>
-        </form>
-      </Card>
-
-      {webhooks.length === 0 ? (
-        <EmptyState
-          icon={<WebhookIcon size={20} />}
-          title={t("developer.webhooks.emptyTitle")}
-          description={t("developer.webhooks.emptyDescription")}
-          data-testid="webhooks"
-        />
-      ) : (
-        webhooks.map((webhook) => (
-          <WebhookRow key={webhook.id} webhook={webhook} onReveal={onReveal} />
-        ))
-      )}
-    </SettingsSection>
+      <CreateWebhookModal
+        isOpen={creating}
+        onClose={() => setCreating(false)}
+        onReveal={onReveal}
+      />
+    </SectionCard>
   );
 }

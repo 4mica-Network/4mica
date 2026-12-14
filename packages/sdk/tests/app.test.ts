@@ -35,7 +35,6 @@ const resolution = {
   customerId: null,
   allowed: true,
   deniedReason: null,
-  needsApproval: false,
   gross: "0.01",
   quotaApplied: "0",
   couponApplied: "0",

@@ -85,7 +85,9 @@ export interface RankedEntry {
   name: string;
   slug: string;
   settledCount: number;
-  amount: string;
+  amount: string | null;
+  network: string | null;
+  assetAddress: string | null;
 }
 
 export interface PaymentStats {

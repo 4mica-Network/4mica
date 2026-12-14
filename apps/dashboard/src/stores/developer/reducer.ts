@@ -24,6 +24,20 @@ export const INITIAL_STATE: DeveloperState = {
   validationIssues: {},
 };
 
+const HOUR_MS = 60 * 60 * 1000;
+
+const replacedKey = (key: ApiKey, hours: number, at: string): ApiKey => {
+  if (hours === 0) {
+    return { ...key, revokedAt: at };
+  }
+  const graceEnds = new Date(new Date(at).getTime() + hours * HOUR_MS);
+  const expiresAt =
+    key.expiresAt && new Date(key.expiresAt) < graceEnds
+      ? key.expiresAt
+      : graceEnds.toISOString();
+  return { ...key, expiresAt };
+};
+
 interface DeveloperAction {
   type: string;
   payload?: unknown;
@@ -70,6 +84,7 @@ export default function developerReducer(
     case actionTypes.CREATE_API_KEY_REQUESTED:
     case actionTypes.RENAME_API_KEY_REQUESTED:
     case actionTypes.REVOKE_API_KEY_REQUESTED:
+    case actionTypes.ROTATE_API_KEY_REQUESTED:
     case actionTypes.DELETE_API_KEY_REQUESTED:
     case actionTypes.CREATE_WEBHOOK_REQUESTED:
     case actionTypes.UPDATE_WEBHOOK_REQUESTED:
@@ -100,6 +115,25 @@ export default function developerReducer(
         apiKeys: replaceById(state.apiKeys, action.payload as ApiKey),
         pending: setPending(state.pending, action.meta?.pendingKey, false),
       };
+
+    case actionTypes.ROTATE_API_KEY_SUCCEEDED: {
+      const { id, expireOldInHours, apiKey, at } = action.payload as {
+        id: string;
+        expireOldInHours: number;
+        apiKey: ApiKey;
+        at: string;
+      };
+      return {
+        ...state,
+        apiKeys: [
+          apiKey,
+          ...state.apiKeys.map((key) =>
+            key.id === id ? replacedKey(key, expireOldInHours, at) : key,
+          ),
+        ],
+        pending: setPending(state.pending, action.meta?.pendingKey, false),
+      };
+    }
 
     case actionTypes.DELETE_API_KEY_SUCCEEDED: {
       const { id } = action.payload as { id: string };

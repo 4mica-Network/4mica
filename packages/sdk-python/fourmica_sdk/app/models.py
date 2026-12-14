@@ -111,7 +111,6 @@ class CustomerResolution(TypedDict):
     customerId: str | None
     allowed: bool
     deniedReason: CustomerDeniedReason | None
-    needsApproval: bool
     gross: str
     quotaApplied: str
     couponApplied: str

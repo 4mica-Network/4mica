@@ -53,7 +53,7 @@
   "wallet.pagination.previous": "Vorherige Seite",
   "wallet.pagination.next": "Nächste Seite",
   "wallet.empty.title": "Fügen Sie Ihre erste Wallet hinzu",
-  "wallet.empty.description": "Eine Wallet ist die Adresse, von der Ihre Agents zahlen und an die Ihre Paywalls ausgezahlt werden. Verbinden Sie eine Wallet, die Sie bereits besitzen – das dauert etwa dreißig Sekunden.",
+  "wallet.empty.description": "Verbinden Sie eine Wallet, von der Ihre Agents zahlen und an die sie bezahlt werden.",
   "wallet.empty.filteredTitle": "Keine passenden Wallets",
   "wallet.empty.filteredDescription": "Versuchen Sie eine andere Suche oder setzen Sie die Filter zurück.",
   "wallet.errors.labelRequired": "Geben Sie dieser Wallet einen Namen.",

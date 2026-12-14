@@ -1,4 +1,12 @@
+import { type Prisma, prisma } from "@4mica/db";
+import { type EnvironmentScope, resolveEnvironment } from "@auth/environment";
+import { can, type Permission } from "@auth/permissions";
+import { enforceAccessPolicy } from "@auth/security";
+import { resolveTenant, type Tenant } from "@auth/tenant";
+import type { MandatoryAuditAction } from "@controllers/audit/classification";
+import { type AuditEntry, writeAudit } from "@controllers/audit/repository";
 import type { SellerWalletResult } from "@controllers/wallets/repository";
+import { appLogger } from "@logger/index";
 import type { FastifyReply, FastifyRequest } from "fastify";
 import * as v from "valibot";
 
@@ -28,6 +36,193 @@ export const requireUserId = (
   }
 
   return request.user.id;
+};
+
+const recordDenied = (
+  request: FastifyRequest,
+  orgId: string,
+  userId: string,
+  permission: string,
+) => {
+  void Promise.resolve()
+    .then(() =>
+      writeAudit(prisma, {
+        orgId,
+        actorUserId: userId,
+        action: "authz.denied",
+        metadata: {
+          permission,
+          method: request.method,
+          route: request.routeOptions.url ?? null,
+        },
+        ip: request.ip,
+      }),
+    )
+    .catch((error: unknown) => {
+      appLogger.warn("Could not record denied request", { error });
+    });
+};
+
+const deny = (
+  request: FastifyRequest,
+  reply: FastifyReply,
+  tenant: Tenant,
+  permission: Permission,
+) => {
+  recordDenied(request, tenant.orgId, tenant.userId, permission);
+  reply.code(403).send({
+    error: "forbidden",
+    message: "Your role in this organization does not allow that.",
+    permission,
+  });
+};
+
+const resolveAllowedTenant = async (
+  request: FastifyRequest,
+  reply: FastifyReply,
+): Promise<Tenant | null> => {
+  const userId = requireUserId(request, reply);
+  if (!userId) {
+    return null;
+  }
+
+  const tenant = await resolveTenant(request, userId);
+  if (!tenant) {
+    notFound(reply, "organization");
+    return null;
+  }
+
+  if (!(await enforceAccessPolicy(request, reply, tenant))) {
+    return null;
+  }
+
+  return tenant;
+};
+
+export const requireTenant = async (
+  request: FastifyRequest,
+  reply: FastifyReply,
+  permission: Permission,
+): Promise<Tenant | null> => {
+  const tenant = await resolveAllowedTenant(request, reply);
+  if (!tenant) {
+    return null;
+  }
+
+  if (!can(tenant, permission)) {
+    deny(request, reply, tenant, permission);
+    return null;
+  }
+
+  return tenant;
+};
+
+export const requireScope = async (
+  request: FastifyRequest,
+  reply: FastifyReply,
+  permission: Permission,
+): Promise<EnvironmentScope | null> => {
+  const tenant = await resolveAllowedTenant(request, reply);
+  if (!tenant) {
+    return null;
+  }
+
+  const scope = await resolveEnvironment(request, tenant);
+  if (!scope) {
+    notFound(reply, "environment");
+    return null;
+  }
+
+  if (!can(scope, permission)) {
+    deny(request, reply, scope, permission);
+    return null;
+  }
+
+  return scope;
+};
+
+type AuditInput = Omit<AuditEntry, "orgId" | "actorUserId" | "ip">;
+
+interface AuditActor {
+  orgId: string;
+  userId: string | null;
+  environment?: EnvironmentScope["environment"];
+}
+
+export type MandatoryAuditInput = AuditInput & {
+  action: MandatoryAuditAction;
+};
+
+type AuditFor<T> =
+  | MandatoryAuditInput
+  | ((result: T) => MandatoryAuditInput | null);
+
+const withEnvironment = <E extends AuditInput>(
+  actor: AuditActor,
+  entry: E,
+): E =>
+  actor.environment
+    ? {
+        ...entry,
+        metadata: {
+          environment: actor.environment,
+          ...(entry.metadata &&
+          typeof entry.metadata === "object" &&
+          !Array.isArray(entry.metadata)
+            ? (entry.metadata as Record<string, unknown>)
+            : entry.metadata === undefined
+              ? {}
+              : { value: entry.metadata }),
+        } as AuditEntry["metadata"],
+      }
+    : entry;
+
+export const withAudit = <T>(
+  request: FastifyRequest,
+  actor: AuditActor,
+  mutation: (tx: Prisma.TransactionClient) => Promise<T>,
+  entry: AuditFor<T>,
+  options?: { isolationLevel?: Prisma.TransactionIsolationLevel },
+): Promise<T> =>
+  prisma.$transaction(async (tx) => {
+    const result = await mutation(tx);
+    const resolved = typeof entry === "function" ? entry(result) : entry;
+    if (resolved) {
+      await writeAudit(tx, {
+        ...withEnvironment(actor, resolved),
+        orgId: actor.orgId,
+        actorUserId: actor.userId,
+        ip: request.ip,
+      });
+    }
+    return result;
+  }, options);
+
+export const recordAudit = (
+  request: FastifyRequest,
+  actor: AuditActor,
+  entry: MandatoryAuditInput,
+): Promise<void> => withAudit(request, actor, async () => undefined, entry);
+
+export const audit = async (
+  request: FastifyRequest,
+  actor: AuditActor,
+  entry: AuditInput,
+): Promise<void> => {
+  try {
+    await writeAudit(prisma, {
+      ...withEnvironment(actor, entry),
+      orgId: actor.orgId,
+      actorUserId: actor.userId,
+      ip: request.ip,
+    });
+  } catch (error) {
+    appLogger.error("Could not record audit entry", {
+      action: entry.action,
+      orgId: actor.orgId,
+      error,
+    });
+  }
 };
 
 export const notFound = (reply: FastifyReply, what: string) =>

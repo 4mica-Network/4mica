@@ -15,7 +15,7 @@
   "overview.empty.description": "Publish an API and take your first payment — the checklist in the corner walks you through it. Earnings and trends appear here as soon as money moves.",
   "overview.kpi.available": "Available collateral",
   "overview.kpi.locked": "Locked",
-  "overview.kpi.lockedHint": "Backs guarantees you have issued until the cycle settles",
+  "overview.kpi.lockedHint": "Backs your open guarantees",
   "overview.kpi.earned": "Total earned",
   "overview.kpi.spent": "Total spent",
   "overview.kpi.acrossWallets_one": "across {{count}} wallet",
@@ -53,5 +53,12 @@
   "overview.leaders.sort.amount": "Volume",
   "overview.leaders.sort.settledCount": "Payments",
   "overview.leaders.listingsEmpty": "No API has taken a settled payment in this period.",
-  "overview.leaders.agentsEmpty": "No agent has paid for anything in this period."
+  "overview.leaders.agentsEmpty": "No agent has paid for anything in this period.",
+  "overview.setup.title": "Set up your organization",
+  "overview.setup.progress": "{{done}} of {{total}} done",
+  "overview.setup.dismiss": "Dismiss",
+  "overview.setup.statusDone": "Done",
+  "overview.setup.statusTodo": "Not done yet",
+  "overview.setup.invite.title": "Invite your team",
+  "overview.setup.invite.hint": "Add the people you work with and pick their roles."
 }

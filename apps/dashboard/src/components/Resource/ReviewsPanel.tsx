@@ -105,7 +105,12 @@ function ReviewRow({
             variant="textarea"
           />
           <div className="flex gap-2">
-            <Button disabled={isPending} onClick={send} size="sm">
+            <Button
+              intent="invert"
+              disabled={isPending}
+              onClick={send}
+              size="sm"
+            >
               {t("appDetail.postReply")}
             </Button>
             <Button intent="ghost" onClick={() => setOpen(false)} size="sm">

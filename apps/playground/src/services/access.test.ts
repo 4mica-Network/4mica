@@ -20,7 +20,7 @@ const { getPublicAgent, listPublicAgents } = await import("./agents");
 const { listDirectory } = await import("./directory");
 const { PAYABLE_AGENT, PAYABLE_LISTING } = await import("./payable");
 
-const OWNER = "019fce62-0000-7000-8000-000000000001";
+const ORGANIZATION = "019fce62-0000-7000-8000-000000000001";
 
 const whereOf = (fn: ReturnType<typeof vi.fn>) =>
   (fn.mock.calls[0]?.[0] as { where: Record<string, unknown> }).where;
@@ -49,28 +49,28 @@ describe.each([
   },
 ])("$kind access", ({ model, complete, one, list }) => {
   it("lets a direct link reach only complete public or unlisted rows", async () => {
-    await one(OWNER, "by-link", false);
+    await one(ORGANIZATION, "by-link", false);
 
     expect(whereOf(model.findFirst)).toMatchObject({
-      ownerId: OWNER,
+      organizationId: ORGANIZATION,
       visibility: { in: ["PUBLIC", "UNLISTED"] },
       ...complete,
     });
   });
 
   it("lists only complete public rows on the profile", async () => {
-    await list(OWNER, false);
+    await list(ORGANIZATION, false);
 
     expect(whereOf(model.findMany)).toMatchObject({
-      ownerId: OWNER,
+      organizationId: ORGANIZATION,
       visibility: "PUBLIC",
       ...complete,
     });
   });
 
   it("shows the owner every row, complete or not", async () => {
-    await one(OWNER, "mine", true);
-    await list(OWNER, true);
+    await one(ORGANIZATION, "mine", true);
+    await list(ORGANIZATION, true);
 
     for (const where of [whereOf(model.findFirst), whereOf(model.findMany)]) {
       expect(where).not.toHaveProperty("visibility");

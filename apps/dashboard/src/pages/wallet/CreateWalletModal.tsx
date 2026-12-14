@@ -484,7 +484,7 @@ export function CreateWalletModal({
                         <Button
                           key={value}
                           type="button"
-                          intent={isCurrent ? "soft" : "outline"}
+                          intent={isCurrent ? "soft" : "invert"}
                           size="sm"
                           className="btn-no-lift"
                           disabled={isSwitching}
@@ -511,7 +511,7 @@ export function CreateWalletModal({
             ) : hasInjectedWallet() ? (
               <Button
                 type="button"
-                intent="outline"
+                intent="invert"
                 size="md"
                 block
                 onClick={handleConnect}

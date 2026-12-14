@@ -5,6 +5,7 @@ import {
   isWebUrl,
   PHONE_PATTERN,
 } from "@4mica/rules";
+import { isDateOnly, rangeStart } from "@utils/date-range";
 import { isPublicHostname } from "@utils/public-host";
 import * as v from "valibot";
 import { isAddress } from "viem";
@@ -71,6 +72,10 @@ export const publicHttpsUrl = (max: number) =>
       (value) => isPublicHostname(new URL(value).hostname),
       "must point to a public host, not a private or local address",
     ),
+    v.check((value) => {
+      const { username, password } = new URL(value);
+      return username === "" && password === "";
+    }, "must not contain credentials"),
   );
 
 export const email = (max: number) =>
@@ -158,3 +163,21 @@ export const batchDeleteSchema = (what: string) =>
       v.transform((ids) => [...new Set(ids)]),
     ),
   });
+
+const ISO_INSTANT =
+  /^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}(:\d{2}(\.\d{1,9})?)?(Z|[+-]\d{2}:\d{2}))?$/;
+
+const isRealInstant = (value: string): boolean => {
+  const date = rangeStart(value);
+  if (Number.isNaN(date.getTime())) {
+    return false;
+  }
+  return !isDateOnly(value) || date.toISOString().slice(0, 10) === value;
+};
+
+export const isoInstant = v.pipe(
+  v.string(),
+  v.trim(),
+  v.regex(ISO_INSTANT, "must be an ISO 8601 date or timestamp"),
+  v.check(isRealInstant, "must be a real date"),
+);

@@ -21,6 +21,8 @@ const key = (over: Partial<ApiKey> = {}): ApiKey => ({
   name: "Production",
   prefix: "4mica_sk_ab12",
   last4: "wxyz",
+  environment: "SANDBOX",
+  scopes: ["PAYMENTS_WRITE", "CUSTOMERS_READ", "RESOURCE_READ"],
   lastUsedAt: null,
   expiresAt: null,
   revokedAt: null,

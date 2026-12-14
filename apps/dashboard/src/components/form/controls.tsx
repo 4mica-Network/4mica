@@ -127,11 +127,9 @@ export function Select({ id, onChange, ...props }: SelectProps) {
 
 export function ComboBox({
   id,
+  selectedText,
   ...props
-}: Omit<
-  ComboBoxProps,
-  "selectedText" | "noResultsText" | "searchPlaceholder"
->) {
+}: Omit<ComboBoxProps, "noResultsText" | "searchPlaceholder">) {
   const { t } = useTranslation();
   const field = useFieldA11y();
   return (
@@ -145,7 +143,9 @@ export function ComboBox({
       aria-describedby={field.describedBy}
       searchPlaceholder={t("form.search")}
       noResultsText={t("form.noResults")}
-      selectedText={(count) => t("form.selectedCount", { count })}
+      selectedText={
+        selectedText ?? ((count) => t("form.selectedCount", { count }))
+      }
     />
   );
 }

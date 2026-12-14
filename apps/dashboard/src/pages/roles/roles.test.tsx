@@ -1,0 +1,173 @@
+import { INITIAL_STATE as ORGANIZATION_INITIAL_STATE } from "@stores/organization/reducer";
+import type {
+  OrganizationSummary,
+  Permission,
+} from "@stores/organization/type";
+import securityActionTypes from "@stores/security/actionTypes";
+import { INITIAL_STATE as SECURITY_INITIAL_STATE } from "@stores/security/reducer";
+import type { CustomRole } from "@stores/security/type";
+import { INITIAL_STATE as USER_INITIAL_STATE } from "@stores/user/reducer";
+import type { User } from "@stores/user/type";
+import { fireEvent, render, screen } from "@testing-library/react";
+import { Provider } from "react-redux";
+import { MemoryRouter } from "react-router-dom";
+import { createStore } from "redux";
+import { describe, expect, it, vi } from "vitest";
+import "@/i18n";
+import { RolesSettings } from "./index";
+import { onlyAssignable } from "./permissions";
+import { PermissionPicker } from "./RoleFormModal";
+
+const ASSIGNABLE: Permission[] = [
+  "members.manage",
+  "audit.read",
+  "finance.read",
+  "finance.manage",
+];
+
+const ROLE: CustomRole = {
+  id: "role_1",
+  name: "Auditor",
+  description: "Reads the books",
+  permissions: ["audit.read", "security.manage"],
+  memberCount: 3,
+  createdAt: "2026-11-01T00:00:00.000Z",
+  updatedAt: "2026-11-01T00:00:00.000Z",
+};
+
+let dispatched: { type: string; payload?: unknown }[] = [];
+
+const renderRoles = (permissions: Permission[]) => {
+  dispatched = [];
+  const organization: OrganizationSummary = {
+    id: "acme",
+    handle: "acme",
+    name: "Acme",
+    avatarUrl: null,
+    personal: false,
+    role: "OWNER",
+    permissions,
+    memberCount: 3,
+    createdAt: "2026-11-01T00:00:00.000Z",
+  };
+  const state = {
+    user: { ...USER_INITIAL_STATE, user: { id: "me", name: "Ada" } as User },
+    organization: {
+      ...ORGANIZATION_INITIAL_STATE,
+      items: [organization],
+      activeId: organization.id,
+      status: "loaded" as const,
+    },
+    security: {
+      ...SECURITY_INITIAL_STATE,
+      roles: { items: [ROLE], status: "loaded" as const, error: null },
+      assignablePermissions: ASSIGNABLE,
+    },
+  };
+  const store = createStore((current = state, action) => {
+    dispatched.push(action as { type: string });
+    return current;
+  });
+  render(
+    <Provider store={store}>
+      <MemoryRouter>
+        <RolesSettings />
+      </MemoryRouter>
+    </Provider>,
+  );
+};
+
+describe("permission picker", () => {
+  it("offers only the permissions the API says can be assigned", () => {
+    render(
+      <PermissionPicker
+        assignable={ASSIGNABLE}
+        selected={[]}
+        onChange={() => {}}
+      />,
+    );
+
+    fireEvent.click(screen.getByTestId("role-permissions-trigger"));
+    for (const permission of ASSIGNABLE) {
+      expect(
+        screen.getByTestId(`role-permissions-option-${permission}-checkbox`),
+      ).toBeInTheDocument();
+    }
+    expect(
+      screen.queryByTestId("role-permissions-option-security.manage-checkbox"),
+    ).toBeNull();
+  });
+
+  it("never returns a permission outside the assignable list", () => {
+    const onChange = vi.fn();
+    render(
+      <PermissionPicker
+        assignable={ASSIGNABLE}
+        selected={["security.manage" as Permission]}
+        onChange={onChange}
+      />,
+    );
+
+    fireEvent.click(screen.getByTestId("role-permissions-trigger"));
+    fireEvent.click(
+      screen.getByTestId("role-permissions-option-audit.read-checkbox"),
+    );
+    expect(onChange).toHaveBeenCalledWith(["audit.read"]);
+  });
+
+  it("keeps saved permissions within the assignable set", () => {
+    expect(onlyAssignable(ROLE.permissions, ASSIGNABLE)).toEqual([
+      "audit.read",
+    ]);
+  });
+});
+
+describe("custom roles page", () => {
+  it("lists roles with their member count and saves only assignable permissions", () => {
+    renderRoles(["members.manage", "roles.manage"]);
+
+    expect(screen.getByTestId("role-members-role_1-tag")).toHaveTextContent(
+      "3 members",
+    );
+    fireEvent.click(screen.getByTestId("role-edit-role_1"));
+    fireEvent.click(screen.getByTestId("role-modal-submit"));
+
+    expect(dispatched).toContainEqual(
+      expect.objectContaining({
+        type: securityActionTypes.SECURITY_OP_REQUESTED,
+        payload: {
+          op: "saveRole",
+          id: "role_1",
+          data: {
+            name: "Auditor",
+            description: "Reads the books",
+            permissions: ["audit.read"],
+          },
+        },
+      }),
+    );
+  });
+
+  it("warns that members fall back to Viewer before deleting", () => {
+    renderRoles(["members.manage", "roles.manage"]);
+
+    fireEvent.click(screen.getByTestId("role-delete-role_1"));
+    expect(screen.getByTestId("role-delete-dialog-panel")).toHaveTextContent(
+      "3 members have this role. They fall back to Viewer.",
+    );
+    fireEvent.click(screen.getByTestId("role-delete-dialog-confirm"));
+    expect(dispatched).toContainEqual(
+      expect.objectContaining({
+        payload: { op: "deleteRole", id: "role_1" },
+      }),
+    );
+  });
+
+  it("hides editing without roles.manage", () => {
+    renderRoles(["members.manage"]);
+
+    expect(screen.queryByTestId("roles-read-only")).toBeNull();
+    expect(screen.queryByTestId("role-new")).toBeNull();
+    expect(screen.queryByTestId("role-edit-role_1")).toBeNull();
+  });
+});
