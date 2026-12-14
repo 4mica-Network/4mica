@@ -1,5 +1,20 @@
 # @4mica/cli
 
+## 0.7.0
+
+### Minor Changes
+
+- 51cdf7b: `4mica fetch --mcp <url>` lists an MCP server's tools, and `4mica fetch --mcp
+<url> <tool> -d '<arguments>'` calls one, paying it in 4mica credit if it asks
+  (x402 over MCP), with the same `--max`, `--pay-to`, `--yes`, `--dry-run` and
+  `-o` as any other `fetch`.
+
+### Patch Changes
+
+- Updated dependencies [330091c]
+- Updated dependencies [51cdf7b]
+  - @4mica/sdk@2.4.0
+
 ## 0.6.0
 
 ### Minor Changes
