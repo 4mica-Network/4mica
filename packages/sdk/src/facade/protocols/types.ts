@@ -13,24 +13,38 @@ export interface PaymentTerms {
   offer: unknown;
 }
 
-/** A signed payment: the headers to add to the retried request. */
+/** A signed payment, for a `PaymentTransport` to attach. */
 export interface PaymentAttempt {
-  headers: Record<string, string>;
+  payment: unknown;
   /** The payment's request id. Pass it back to `pay` to sign a replacement with the same id. */
   reqId?: bigint;
 }
 
+/** A payment scheme over plain objects; a `PaymentTransport` carries them. */
 export interface PaymentProtocol {
   readonly name: string;
-  /** Empty when the 402 is not this protocol's. Receives a clone. */
-  terms(response: Response): Promise<PaymentTerms[]>;
+  /** The payment options in a payment request; empty when it is not this protocol's. */
+  terms(required: unknown): PaymentTerms[];
+  /** Signs a payment for `terms`, for the transport to send back. */
   pay(
     terms: PaymentTerms,
     client: Client,
     options?: { reqId?: bigint },
   ): Promise<PaymentAttempt>;
-  /** Whether the seller took the payment; `undefined` when it does not say. */
-  settled(response: Response): boolean | undefined;
-  /** The seller's reason for refusing a payment, read from its 402; `undefined` if it gives none. */
-  refusal?(response: Response): PaymentRefusal | undefined;
+  /** Whether the seller's report says it took the payment; `undefined` when it does not say. */
+  settled(report: unknown): boolean | undefined;
+  /** Why the seller refused a payment, from its report or the payment request it answered with; `undefined` if it gives no reason. */
+  refusal?(report: unknown, required: unknown): PaymentRefusal | undefined;
+}
+
+/** Where a payment request, a payment and the seller's report travel in one kind of call. */
+export interface PaymentTransport<Call, Answer> {
+  /** The payment request in `answer`; `undefined` when it does not ask to be paid. */
+  required(answer: Answer): Promise<unknown>;
+  /** Returns a copy of `call` with `payment` attached. */
+  attach(call: Call, payment: unknown): Call;
+  /** The seller's report on the payment, if `answer` carries one. */
+  report(answer: Answer): unknown;
+  /** Whether `answer` is a success (HTTP 2xx, a tool result that is not an error); with no report, a success counts as paid. */
+  delivered(answer: Answer): boolean;
 }

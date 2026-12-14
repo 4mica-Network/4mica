@@ -44,8 +44,7 @@ impl Network {
 
     pub fn facilitator_url(&self) -> Option<&'static str> {
         match self {
-            Self::Base => Some("https://payment.4mica.io/"),
-            Self::Ethereum => None,
+            Self::Base | Self::Ethereum => Some("https://payment.4mica.io/"),
             Self::BaseSepolia | Self::EthereumSepolia => Some("https://testnet.payment.4mica.io/"),
         }
     }
@@ -435,8 +434,8 @@ mod tests {
             Some("https://testnet.payment.4mica.io/")
         );
         assert_eq!(
-            facilitator(ClientBuilder::default().network(Network::Ethereum)),
-            None
+            facilitator(ClientBuilder::default().network(Network::Ethereum)).as_deref(),
+            Some("https://payment.4mica.io/")
         );
         assert_eq!(
             facilitator(

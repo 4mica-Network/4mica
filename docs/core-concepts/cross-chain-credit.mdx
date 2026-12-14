@@ -31,7 +31,7 @@ Every payment names its network with a <Tooltip headline="CAIP-2" tip="Chain Agn
 | Base | `eip155:8453` | Live, real funds |
 | Base Sepolia | `eip155:84532` | Live testnet |
 | Ethereum Sepolia | `eip155:11155111` | Live testnet |
-| Ethereum | `eip155:1` | Coming soon |
+| Ethereum | `eip155:1` | Live, real funds |
 
 See [supported networks](/getting-started/supported-networks) for endpoints.
 
@@ -100,7 +100,7 @@ A wallet that is a net creditor on Base and a net debtor on Base Sepolia claims 
 
 ## Facilitators
 
-A facilitator serves a fixed set of networks. There is one hosted facilitator for Base and one for both testnets; the testnet facilitator routes each request by its network id.
+A facilitator serves a fixed set of networks. There is one hosted facilitator for both mainnets and one for both testnets; each routes a request by its network id.
 
 Ask a facilitator what it serves with [`GET /supported`](/api-reference/facilitator/supported). The SDKs and the seller middleware pick the hosted facilitator for the network you name. See [facilitator](/core-concepts/facilitator).
 

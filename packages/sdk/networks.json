@@ -14,7 +14,7 @@
     "chainId": 1,
     "label": "Ethereum",
     "rpcUrl": "https://ethereum.api.4mica.io/",
-    "facilitatorUrl": null,
+    "facilitatorUrl": "https://payment.4mica.io/",
     "explorerUrl": "https://etherscan.io",
     "nativeSymbol": "ETH",
     "testnet": false

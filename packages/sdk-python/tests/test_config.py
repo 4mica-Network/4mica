@@ -109,7 +109,7 @@ def test_network_brings_its_hosted_facilitator():
     cfg = ConfigBuilder().network("base").wallet_private_key(KEY).build()
     assert cfg.facilitator_url == "https://payment.4mica.io/"
     cfg = ConfigBuilder().network("ethereum").wallet_private_key(KEY).build()
-    assert cfg.facilitator_url is None
+    assert cfg.facilitator_url == "https://payment.4mica.io/"
 
 
 def test_an_explicit_facilitator_wins_in_either_order():

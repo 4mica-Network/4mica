@@ -100,15 +100,16 @@ Amounts are decimal strings with their asset: `"5 USDC"` or `{"amount": "5", "as
 
 ## Networks
 
-4Mica is live on Base, Base Sepolia, and Ethereum Sepolia. Ethereum mainnet is coming soon. Select a network with the `network` argument of `FourMica.connect` or the `FOURMICA_NETWORK` environment variable; see [supported networks](/getting-started/supported-networks).
+4Mica is live on Base, Ethereum, Base Sepolia, and Ethereum Sepolia. Select a network with the `network` argument of `FourMica.connect` or the `FOURMICA_NETWORK` environment variable; see [supported networks](/getting-started/supported-networks).
 
 | Shorthand          | CAIP-2            | Core API URL                              | Hosted facilitator                   |
 | ------------------ | ----------------- | ----------------------------------------- | ------------------------------------ |
 | `base`             | `eip155:8453`     | `https://base.api.4mica.io/`             | `https://payment.4mica.io/`         |
+| `ethereum`         | `eip155:1`        | `https://ethereum.api.4mica.io/`         | `https://payment.4mica.io/`         |
 | `base-sepolia`     | `eip155:84532`    | `https://base.sepolia.api.4mica.io/`     | `https://testnet.payment.4mica.io/` |
 | `ethereum-sepolia` | `eip155:11155111` | `https://ethereum.sepolia.api.4mica.io/` | `https://testnet.payment.4mica.io/` |
 
-The default is `base` (`DEFAULT_NETWORK`), which is Base mainnet. Selecting a network also selects its hosted facilitator, so deposits and withdrawals go gasless by default on all three.
+The default is `base` (`DEFAULT_NETWORK`), which is Base mainnet. Selecting a network also selects its hosted facilitator, so deposits and withdrawals go gasless by default on all four.
 
 Read network details from the exported `NETWORKS` mapping:
 

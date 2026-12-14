@@ -155,7 +155,7 @@ describe("ConfigBuilder env prefixes and facilitator defaults", () => {
       .network("ethereum")
       .walletPrivateKey(KEY)
       .build();
-    expect(ethereum.facilitatorUrl).toBeUndefined();
+    expect(ethereum.facilitatorUrl).toBe("https://payment.4mica.io/");
 
     const fromEnv = new ConfigBuilder()
       .fromEnv({

@@ -96,27 +96,38 @@ async function broadcastHashes(
   }
 }
 
-/**
- * The terms an x402 payment header was signed for. v2 names them in
- * `accepted`; v1 carries only the network.
- */
-function paymentIn(headers: Headers, url: string): SentPayment | undefined {
+/** What a signed x402 payment pays: network, asset, amount and payee. v1 names only the network. */
+export function parseSignedPayment(
+  envelope: unknown,
+  url: string,
+): SentPayment {
+  const signed = (envelope ?? {}) as {
+    network?: unknown;
+    accepted?: Record<string, unknown>;
+  };
+  const terms = signed.accepted ?? {};
+  const text = (v: unknown) => (v === undefined ? undefined : String(v));
+  return {
+    url,
+    network: text(terms.network ?? signed.network),
+    asset: text(terms.asset),
+    amountRaw: text(terms.amount ?? terms.maxAmountRequired),
+    payTo: text(terms.payTo),
+  };
+}
+
+function parsePaymentHeader(
+  headers: Headers,
+  url: string,
+): SentPayment | undefined {
   const header =
     headers.get("PAYMENT-SIGNATURE") ?? headers.get("X-PAYMENT") ?? undefined;
   if (!header) return undefined;
   try {
-    const envelope = JSON.parse(
-      Buffer.from(header.trim(), "base64").toString("utf8"),
-    ) as { network?: unknown; accepted?: Record<string, unknown> };
-    const terms = envelope.accepted ?? {};
-    const text = (v: unknown) => (v === undefined ? undefined : String(v));
-    return {
+    return parseSignedPayment(
+      JSON.parse(Buffer.from(header.trim(), "base64").toString("utf8")),
       url,
-      network: text(terms.network ?? envelope.network),
-      asset: text(terms.asset),
-      amountRaw: text(terms.amount ?? terms.maxAmountRequired),
-      payTo: text(terms.payTo),
-    };
+    );
   } catch {
     return { url };
   }
@@ -207,7 +218,7 @@ export function installRequestTimeout(
     if (broadcasts.length > 0 && !anythingSent()) {
       beginSending("a transaction", []);
     }
-    const payment = paymentIn(
+    const payment = parsePaymentHeader(
       new Headers(
         init?.headers ?? (input instanceof Request ? input.headers : undefined),
       ),

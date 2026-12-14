@@ -71,7 +71,8 @@ const response = await client.fetch("https://api.example.com/data");
 | `client.deposit("5 USDC", options?)` | Deposits collateral, gasless where the network's facilitator can sponsor it. Resolves once core counts it, or after 60 seconds with `status: "pending"`. See [deposit results](#deposit-results). |
 | `client.balance()` / `client.balance("USDC")` | Collateral per asset: `total`, `locked`, and `available` as decimal strings, plus `raw` bigints. |
 | `client.fetch(input, init?)` | The global `fetch` signature. Pays a 4Mica 402 within the session's spend limits and retries once. |
-| `client.paymentFor(response)` | What `fetch` paid for a response, or `undefined`. |
+| `client.callTool(mcpClient, { name, arguments })` | Calls an MCP tool through an MCP client, such as the MCP SDK's `Client`, paying it like `fetch` when it asks over x402. For request options such as a timeout, pass `{ callTool: (call) => mcpClient.callTool(call, undefined, options) }` with MCP SDK 1.x, or `mcpClient.callTool(call, options)` with 2.x. |
+| `client.paymentFor(answer)` | What `fetch` or `callTool` paid for a response or tool result, or `undefined`. |
 | `client.withdraw("2 USDC")` | Requests a withdrawal. The grace period starts now. `{ to: "0x…" }` pays another address when it is finalized. |
 | `client.withdrawals()` | Pending withdrawal requests, each with `readyAt` and `ready`. `readyAt` counts the grace period stored with the request, which a later change to the Treasury's grace period does not move. |
 | `client.finalizeWithdrawal("USDC")` | Pays out a requested withdrawal once its grace period has ended. |
@@ -116,10 +117,9 @@ Select a network with the `network` option of `FourMica.connect` or the `FOURMIC
 | Shorthand          | CAIP-2            | Core API URL                             | Hosted facilitator                  |
 | ------------------ | ----------------- | ---------------------------------------- | ----------------------------------- |
 | `base`             | `eip155:8453`     | `https://base.api.4mica.io/`             | `https://payment.4mica.io/`         |
+| `ethereum`         | `eip155:1`        | `https://ethereum.api.4mica.io/`         | `https://payment.4mica.io/`         |
 | `base-sepolia`     | `eip155:84532`    | `https://base.sepolia.api.4mica.io/`     | `https://testnet.payment.4mica.io/` |
 | `ethereum-sepolia` | `eip155:11155111` | `https://ethereum.sepolia.api.4mica.io/` | `https://testnet.payment.4mica.io/` |
-
-Ethereum mainnet (`ethereum`, `eip155:1`) is coming soon. See [supported networks](/getting-started/supported-networks) for what is live.
 
 <Warning>
   The default network is Base mainnet (`DEFAULT_NETWORK` is `"base"`), which moves real funds.

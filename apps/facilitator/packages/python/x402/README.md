@@ -60,6 +60,7 @@ middleware = fastapi_payment_middleware_from_config(
 | Network          | CAIP-2            | Hosted facilitator                 |
 | ---------------- | ----------------- | ---------------------------------- |
 | Base mainnet     | `eip155:8453`     | `https://payment.4mica.io`         |
+| Ethereum mainnet | `eip155:1`        | `https://payment.4mica.io`         |
 | Base Sepolia     | `eip155:84532`    | `https://testnet.payment.4mica.io` |
 | Ethereum Sepolia | `eip155:11155111` | `https://testnet.payment.4mica.io` |
 

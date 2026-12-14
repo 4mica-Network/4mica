@@ -17,10 +17,15 @@ import type {
   SchemeNetworkServer,
 } from '@x402/core/types'
 
-// The hosted networks running the 2.0 protocol: Base Sepolia, Ethereum Sepolia
-// and Base mainnet. Another network still works when its scheme is registered
-// explicitly.
-export const SUPPORTED_NETWORKS: Network[] = ['eip155:84532', 'eip155:11155111', 'eip155:8453']
+// The hosted networks running the 2.0 protocol: Base Sepolia, Ethereum Sepolia,
+// Base mainnet and Ethereum mainnet. Another network still works when its
+// scheme is registered explicitly.
+export const SUPPORTED_NETWORKS: Network[] = [
+  'eip155:84532',
+  'eip155:11155111',
+  'eip155:8453',
+  'eip155:1',
+]
 
 /** The token a `Money` price resolves to, as core lists it for the network. */
 export interface DefaultAsset {
@@ -55,13 +60,12 @@ export interface FourMicaEvmSchemeOptions {
  */
 export class FourMicaEvmScheme implements SchemeNetworkServer {
   readonly scheme = '4mica-credit'
-  // No on-wire assetTransferMethod: a claim is a claim. The signed payment is
-  // verified before the handler runs and settled (guarantee issued) after it
-  // — the library's authorization flow.
+  // `authorization` settles after the handler, but verify doesn't check
+  // collateral, so a seller whose handler costs money can use `upfront`.
   readonly defaultAssetTransferMethod = SDK_DEFAULT_ASSET_TRANSFER_METHOD
   readonly paymentFlows: Readonly<Record<string, PaymentFlowConfig>> = {
     [SDK_DEFAULT_ASSET_TRANSFER_METHOD]: {
-      supported: ['authorization'],
+      supported: ['authorization', 'upfront'],
       default: 'authorization',
     },
   }

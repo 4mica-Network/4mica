@@ -41,7 +41,7 @@ WALLET
   withdrawals  list pending withdrawals and when each can be finalized
 
 PAY
-  fetch        request a url, paying it if it asks for payment
+  fetch        request a url or call an MCP tool, paying it if it asks for payment
   proxy        pay for every request to a url from a local address
   cycles       show the open settlement cycle for each asset
 
@@ -404,6 +404,39 @@ wants a checkpoint, or the payment carried a stale cycle or clock), `fetch`
 fixes it and pays once more, under the same request id, so the seller can
 redeem only one of the two.
 
+### MCP tools
+
+```bash
+4mica fetch --mcp https://seller.example/mcp                        # names, arguments, descriptions
+4mica fetch --mcp https://seller.example/mcp crawl -d @args.json --dry-run   # what does it charge?
+4mica fetch --mcp https://seller.example/mcp scrape -d '{"url":"https://example.com"}' --max "0.05 USDC"
+```
+
+With `--mcp`, `fetch` talks to an MCP server over Streamable HTTP instead of
+plain HTTP. Without a tool it lists what the server offers. With one it
+calls the tool, and if the tool asks to be paid, pays it in 4mica credit and
+calls it again.
+
+Paying works the same way as for a url:
+
+- `--max` caps what a call may cost, and `--pay-to` limits who gets paid.
+- On a network that may be real funds, you need `--max` or `--yes`.
+- `--dry-run` shows the price without paying.
+- If the seller doesn't confirm a payment, it's still reported, with
+  `settled: false`.
+
+Pass the tool's arguments to `-d` as a JSON object, either inline, as
+`@file`, or `-` to read from stdin. The tool's text is printed to stdout, or
+written to `-o`. `--json` prints the whole result instead, with what was paid
+under `payment`. The command exits with 1 if the tool returns an error. Use
+`-H` to send headers the server needs, such as `authorization`. `-X` does not
+apply to a tool.
+
+The tool list can't show prices, because a server only names its price when
+a tool is called. To see one without paying, use `--dry-run`, but note that
+it still calls the tool once. Slow tools, such as a crawl, may need a longer
+`--request-timeout` than the default 30 seconds.
+
 ### A paying proxy
 
 ```bash
@@ -414,6 +447,9 @@ cast block-number --rpc-url http://127.0.0.1:<port>/base
 `proxy` is `fetch` for tools that cannot pay: it listens on 127.0.0.1 and
 forwards each request to the upstream url, `/path` to `<upstream>/path`,
 paying the ones that answer 402 from this wallet, and passes the answer back.
+It pays HTTP 402s only: an MCP tool asks to be paid inside its answer, which
+comes back as HTTP 200, so the proxy passes it on unpaid. Use `fetch --mcp`
+for MCP tools.
 It prints its url on stdout (`--port 0`, the default, picks a free port) and
 a line per request on stderr. A request over `--max` or `--total` gets a 402
 with the error as JSON; one the upstream does not answer, a 502.

@@ -129,7 +129,7 @@ export const en = {
       {
         question: "Is 4Mica live on mainnet?",
         answer:
-          "Yes. Base (eip155:8453) is the production network, and Ethereum mainnet is coming soon. Base Sepolia (eip155:84532) and Ethereum Sepolia (eip155:11155111) are the test networks. We recommend building against Base Sepolia first and moving to mainnet once your flows are tested.",
+          "Yes. Base (eip155:8453) and Ethereum (eip155:1) are the production networks. Base Sepolia (eip155:84532) and Ethereum Sepolia (eip155:11155111) are the test networks. We recommend building against Base Sepolia first and moving to mainnet once your flows are tested.",
       },
       {
         question: "How can facilitators integrate 4Mica?",
@@ -374,7 +374,7 @@ const results = await client.settle();
       {
         icon: "ri-rocket-line",
         label: "Mainnet live",
-        desc: "Deposit, spend, and earn on Base today.",
+        desc: "Deposit, spend, and earn on Base and Ethereum today.",
       },
     ],
     scenarioLines: {
@@ -588,13 +588,13 @@ const results = await client.settle();
     testnetsLabel: "Testnets:",
     supportedNetworks: {
       base: "Base mainnet",
+      ethereum: "Ethereum mainnet",
       baseSepolia: "Base Sepolia",
       ethereumSepolia: "Ethereum Sepolia",
-      comingSoon: "Ethereum mainnet coming soon.",
     },
     facilitatorsLabel: "Hosted facilitators:",
     facilitators: {
-      mainnet: "payment.4mica.io for Base",
+      mainnet: "payment.4mica.io for both mainnets",
       testnet: "testnet.payment.4mica.io for both testnets",
     },
     cliNote:
@@ -936,10 +936,10 @@ const results = await client.settle();
           "Signed guarantee receipts and collateral-backed settlement keep every payment auditable and recoverable.",
       },
       {
-        title: "Live on Base",
+        title: "Live on Base and Ethereum",
         icon: "ri-links-line",
         description:
-          "Production runs on Base mainnet, with Base Sepolia and Ethereum Sepolia for testing. Ethereum mainnet is coming soon.",
+          "Production runs on Base mainnet and Ethereum mainnet, with Base Sepolia and Ethereum Sepolia for testing.",
       },
       {
         title: "Built for production",
@@ -967,7 +967,7 @@ const results = await client.settle();
       {
         label: "Status",
         icon: "ri-pulse-line",
-        value: "Live on Base mainnet",
+        value: "Live on Base and Ethereum mainnet",
       },
     ],
     roadmap: {

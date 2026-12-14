@@ -1,5 +1,14 @@
 # Changelog
 
+## 2.4.0 - 2026-12-14
+
+### Changed
+
+- Ethereum mainnet (`eip155:1`) is live. `Network::Ethereum.facilitator_url()`
+  is now `https://payment.4mica.io/`, as for `Network::Base`, so ERC-20
+  deposits, withdrawals and cycle payments on Ethereum go gasless by default.
+  Before, it was `None` and every action there was self-funded.
+
 ## 2.3.0 - 2026-12-10
 
 ### Migrating from 2.2

@@ -1,88 +1,58 @@
 import { isUtf8 } from "node:buffer";
 import { once } from "node:events";
 import { constants } from "node:fs";
-import { access, type FileHandle, open, stat } from "node:fs/promises";
+import {
+  access,
+  type FileHandle,
+  open,
+  stat,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { Readable, type Writable } from "node:stream";
 import type { ReadableStream } from "node:stream/web";
-import { Args, Flags } from "@oclif/core";
-import { readInput } from "../core/input.js";
+import type { CallToolResult } from "@modelcontextprotocol/client";
+import { Args, Flags, type Interfaces } from "@oclif/core";
+import {
+  argumentList,
+  callUnpaid,
+  connectMcp,
+  mcpError,
+  mcpUrl,
+  paymentRequestIn,
+  replaying,
+  toolArguments,
+} from "../core/mcp.js";
 import { sentPayments } from "../core/outcome.js";
+import {
+  bodyFrom,
+  headersFrom,
+  offersIn,
+  offersTable,
+  requireSpendConsent,
+  spendFlags,
+} from "../core/paying.js";
 import { withSession } from "../core/session.js";
-import { isKnownSafe, networkName } from "../core/settings.js";
+import { networkName } from "../core/settings.js";
 import { EXIT, usageError } from "../errors.js";
-import { address } from "../flags.js";
 import { NetworkCommand } from "../network-command.js";
 import { waiting } from "../ui/log.js";
 import { printable, table } from "../ui/output.js";
 
-const SCHEME = "4mica-credit";
-
-function headersFrom(lines: string[] = []): Headers {
-  const headers = new Headers();
-  for (const line of lines) {
-    const at = line.indexOf(":");
-    if (at < 1) {
-      throw usageError(`"${line}" is not a header`, {
-        code: "BAD_HEADER",
-        suggestions: ['write it as "name: value"'],
-      });
-    }
-    try {
-      headers.append(line.slice(0, at).trim(), line.slice(at + 1).trim());
-    } catch {
-      throw usageError(`"${line}" is not a header http allows`, {
-        code: "BAD_HEADER",
-      });
-    }
-  }
-  return headers;
-}
-
-/** curl's forms: a literal, `@file`, or `@-` (also plain `-`) for stdin. */
-async function bodyFrom(data?: string): Promise<string | undefined> {
-  if (data === undefined) return undefined;
-  if (data === "-") return readInput("-");
-  return data.startsWith("@") ? readInput(data.slice(1)) : data;
-}
-
-interface Offer {
-  network: string;
-  asset: string;
-  amountRaw: string;
-  payTo: string;
-}
-
-/**
- * What a 402 asks for in 4mica credit: in a header (x402 v2) or the body.
- *
- * shortcut: mirrors how the SDK reads a 402
- * (`packages/sdk/src/facade/protocols/x402.ts`), which it does not export.
- * Unlike the SDK it lists an offer it cannot fully parse; nothing is paid
- * on the strength of it, since the SDK reads the 402 again before paying.
- */
-async function offersIn(response: Response): Promise<Offer[]> {
+async function offersInResponse(response: Response) {
   const header = response.headers.get("PAYMENT-REQUIRED");
-  let required: { accepts?: unknown };
   try {
-    required = JSON.parse(
-      header
-        ? Buffer.from(header.trim(), "base64").toString("utf8")
-        : await response.text(),
+    return offersIn(
+      JSON.parse(
+        header
+          ? Buffer.from(header.trim(), "base64").toString("utf8")
+          : await response.text(),
+      ),
     );
   } catch {
     return [];
   }
-  if (!Array.isArray(required?.accepts)) return [];
-  return required.accepts
-    .filter((entry) => entry?.scheme === SCHEME)
-    .map((entry) => ({
-      network: printable(String(entry.network)),
-      asset: printable(String(entry.asset)),
-      amountRaw: printable(String(entry.amount ?? entry.maxAmountRequired)),
-      payTo: printable(String(entry.payTo)),
-    }));
 }
 
 /**
@@ -112,8 +82,13 @@ async function outputTarget(output?: string): Promise<string | undefined> {
   return output;
 }
 
+type FetchFlags = Interfaces.InferredFlags<
+  (typeof Fetch)["flags"] & (typeof Fetch)["baseFlags"]
+>;
+
 export default class Fetch extends NetworkCommand {
-  static summary = "request a url, paying it if it asks for payment";
+  static summary =
+    "request a url or call an MCP tool, paying it if it asks for payment";
   static description =
     "Makes an HTTP request. If the answer is 402 with a 4mica payment " +
     "request, signs a payment within --max and repeats the request once. " +
@@ -129,50 +104,40 @@ export default class Fetch extends NetworkCommand {
     "printed.\n\n" +
     "Exits 1 when the final answer is an HTTP error. A payment that was sent " +
     "for an answer that then failed is still reported, under payment, with " +
-    "settled: false: the seller holds it and may redeem it.";
+    "settled: false: the seller holds it and may redeem it.\n\n" +
+    "With --mcp the url is an MCP server, spoken to over Streamable HTTP. " +
+    "Without a tool, its tools are listed with their arguments (optional " +
+    "ones end in ?). With one, the tool is called with -d as its arguments " +
+    "and paid the same way; its text goes to stdout. A server names a " +
+    "tool's price only when it is called, so --dry-run is the way to see it.";
   static args = {
     url: Args.string({ description: "the url to request", required: true }),
+    tool: Args.string({
+      description:
+        "with --mcp, the tool to call; without it, the server's tools are listed",
+    }),
   };
   static flags = {
+    ...spendFlags,
+    mcp: Flags.boolean({
+      summary: "the url is an MCP server: list its tools, or call <tool>",
+    }),
     method: Flags.string({
       char: "X",
       helpValue: "<method>",
       summary: "http method; POST when --data is given, else GET",
     }),
-    header: Flags.string({
-      char: "H",
-      helpValue: '<"name: value">',
-      multiple: true,
-      multipleNonGreedy: true,
-      summary: "a request header; repeat for more",
-    }),
     data: Flags.string({
       char: "d",
       helpValue: "<data|@file|->",
-      summary: "request body: a literal, @file, or - for stdin",
+      summary:
+        "request body, or with --mcp the tool's arguments as a JSON object: a literal, @file, or - for stdin",
     }),
     output: Flags.string({
       char: "o",
       helpValue: "<file>",
       summary:
-        "write the response body to a file instead of stdout; - is stdout",
-    }),
-    max: Flags.string({
-      helpValue: '<"amount asset">',
-      multiple: true,
-      multipleNonGreedy: true,
-      summary:
-        'most to pay for the request, such as "0.50 USDC"; repeat per asset',
-    }),
-    "pay-to": address({
-      multiple: true,
-      multipleNonGreedy: true,
-      summary: "only pay this address; repeat for more",
-    }),
-    yes: Flags.boolean({
-      char: "y",
-      summary:
-        "on a network that may be real funds, pay up to 1 USDC without --max",
+        "write the response body, or a tool's text, to a file instead of stdout; - is stdout",
     }),
     // Not the shared flag: this dry run cannot promise that nothing is sent.
     "dry-run": Flags.boolean({
@@ -185,10 +150,25 @@ export default class Fetch extends NetworkCommand {
     "<%= config.bin %> <%= command.id %> https://api.example.com/report",
     "<%= config.bin %> <%= command.id %> https://api.example.com/report --dry-run",
     '<%= config.bin %> <%= command.id %> https://api.example.com/run -d @body.json -H "content-type: application/json" --max "0.50 USDC"',
+    "<%= config.bin %> <%= command.id %> --mcp https://seller.example/mcp",
+    '<%= config.bin %> <%= command.id %> --mcp https://seller.example/mcp scrape -d \'{"url":"https://example.com"}\' --max "0.05 USDC"',
   ];
 
   async run() {
     const { args, flags } = await this.parse(Fetch);
+    if (flags.mcp) {
+      return args.tool === undefined
+        ? this.listTools(args.url, flags)
+        : this.callTool(args.url, args.tool, flags);
+    }
+    if (args.tool !== undefined) {
+      throw usageError(`unexpected argument "${args.tool}"`, {
+        code: "UNEXPECTED_ARGUMENT",
+        suggestions: [
+          "to call a tool on an MCP server, add --mcp: `4mica fetch --mcp <url> <tool>`",
+        ],
+      });
+    }
     if (
       !URL.canParse(args.url) ||
       !/^https?:$/.test(new URL(args.url).protocol)
@@ -199,24 +179,7 @@ export default class Fetch extends NetworkCommand {
     }
     const output = await outputTarget(flags.output);
     const settings = await this.settings(flags);
-    if (
-      !flags["dry-run"] &&
-      !isKnownSafe(settings) &&
-      !flags.max &&
-      !flags.yes
-    ) {
-      throw usageError(
-        `${networkName(settings)} may be real funds: say how much this may pay`,
-        {
-          code: "MAX_REQUIRED",
-          suggestions: [
-            'pass --max, such as --max "0.50 USDC"',
-            "or --yes to allow up to 1 USDC per payment",
-            "or look first, paying nothing: --dry-run",
-          ],
-        },
-      );
-    }
+    requireSpendConsent(settings, flags);
     const body = await bodyFrom(flags.data);
     const method = (
       flags.method ?? (body === undefined ? "GET" : "POST")
@@ -243,7 +206,8 @@ export default class Fetch extends NetworkCommand {
     const first = await waiting(`Requesting ${args.url}`, () =>
       fetch(args.url, init),
     );
-    const offers = first.status === 402 ? await offersIn(first.clone()) : [];
+    const offers =
+      first.status === 402 ? await offersInResponse(first.clone()) : [];
 
     if (flags["dry-run"]) {
       if (first.status !== 402) {
@@ -259,12 +223,7 @@ export default class Fetch extends NetworkCommand {
           ...(await this.deliver(first, output)),
         };
       }
-      this.log(
-        table(
-          ["NETWORK", "ASSET", "BASE UNITS", "PAY TO"],
-          offers.map((o) => [o.network, o.asset, o.amountRaw, o.payTo]),
-        ),
-      );
+      this.log(offersTable(offers));
       this.note(
         offers.length === 0
           ? "HTTP 402, but with no 4mica payment option"
@@ -328,6 +287,203 @@ export default class Fetch extends NetworkCommand {
         fetch: replaying,
       },
     );
+  }
+
+  private async listTools(given: string, flags: FetchFlags) {
+    const used = [
+      flags.data !== undefined && "-d",
+      flags.output !== undefined && "-o",
+      flags["dry-run"] && "--dry-run",
+      flags.method !== undefined && "-X",
+    ].filter(Boolean);
+    if (used.length > 0) {
+      throw usageError(`${used.join(", ")} need a tool to call`, {
+        code: "TOOL_REQUIRED",
+        suggestions: ["name one: `4mica fetch --mcp <url> <tool>`"],
+      });
+    }
+    const url = mcpUrl(given);
+    const headers = headersFrom(flags.header);
+    // For the request timeout and proxy.
+    await this.settings(flags);
+    const timeout = flags["request-timeout"] * 1000;
+
+    const mcp = await waiting(`Connecting to ${url.origin}`, () =>
+      connectMcp(url, headers, this.config.version),
+    );
+    try {
+      const { tools } = await mcp
+        .listTools(undefined, { timeout })
+        .catch((error: unknown) => {
+          throw mcpError(error, url.origin, flags["request-timeout"]);
+        });
+      this.log(
+        table(
+          ["NAME", "ARGUMENTS", "DESCRIPTION"],
+          tools.map((tool) => [
+            printable(tool.name),
+            printable(argumentList(tool.inputSchema)),
+            printable((tool.description ?? "").split("\n")[0]),
+          ]),
+        ),
+      );
+      return {
+        tools: tools.map((tool) => ({
+          name: tool.name,
+          description: tool.description ?? null,
+          inputSchema: tool.inputSchema,
+        })),
+      };
+    } finally {
+      await mcp.close();
+    }
+  }
+
+  private async callTool(given: string, tool: string, flags: FetchFlags) {
+    if (flags.method !== undefined) {
+      throw usageError("-X does not apply to a tool call", {
+        code: "METHOD_NOT_ALLOWED",
+        suggestions: ["drop -X; a tool's arguments go in -d"],
+      });
+    }
+    const url = mcpUrl(given);
+    const toolArgs = await toolArguments(flags.data);
+    const output = await outputTarget(flags.output);
+    const headers = headersFrom(flags.header);
+    const settings = await this.settings(flags);
+    requireSpendConsent(settings, flags);
+    const timeoutSecs = flags["request-timeout"];
+
+    const mcp = await waiting(`Connecting to ${url.origin}`, () =>
+      connectMcp(url, headers, this.config.version),
+    );
+    try {
+      // Unpaid first, without core: most tools charge nothing.
+      const first = await waiting(`Calling ${tool}`, () =>
+        callUnpaid(mcp, url, tool, toolArgs, timeoutSecs),
+      );
+      const required = paymentRequestIn(first);
+      const offers = required ? offersIn(required) : [];
+
+      if (flags["dry-run"]) {
+        if (!required) {
+          this.note("this tool did not ask for payment and answered the call");
+          return {
+            dryRun: true,
+            offers: [],
+            ...(await this.deliverTool(first, null, output)),
+          };
+        }
+        this.log(offersTable(offers));
+        this.note(
+          offers.length === 0
+            ? "the tool asks for payment, but with no 4mica payment option"
+            : `the tool asks for payment: nothing was paid. You are on ${networkName(settings)}.`,
+        );
+        return { dryRun: true, offers };
+      }
+      if (!required || offers.length === 0) {
+        if (required) {
+          this.note(
+            "the tool asks for payment, but with no 4mica payment option; nothing was paid",
+          );
+        }
+        return this.deliverTool(first, null, output);
+      }
+
+      // shortcut: the unpaid answer is replayed so the tool runs once; drop it
+      // when the SDK connects to core only once a tool asks to be paid.
+      const call = { name: tool, arguments: toolArgs };
+      return await withSession(
+        settings,
+        async (client) => {
+          const answer = await waiting(`Paying ${tool}`, () =>
+            client
+              .callTool(
+                replaying(mcp, first, url.href, timeoutSecs * 1000),
+                call,
+              )
+              .catch((error: unknown) => {
+                if (paymentRequestIn(error)) return error;
+                throw error;
+              }),
+          );
+          const settled = client.paymentFor(answer as object);
+          const [sent] = sentPayments();
+          if (settled) {
+            this.note(
+              `paid ${settled.amount} ${settled.asset.symbol} to ${settled.payTo}`,
+            );
+          } else if (sent) {
+            this.warning(
+              `a payment${sent.amountRaw ? ` of ${sent.amountRaw} base units` : ""}` +
+                `${sent.payTo ? ` to ${sent.payTo}` : ""} was sent and not confirmed; ` +
+                "the seller may still redeem it. `4mica cycles` shows what is owed.",
+            );
+          } else {
+            this.note(
+              `the tool asks to be paid on ${[...new Set(offers.map((o) => o.network))].join(", ")}, ` +
+                `not on ${networkName(settings)}; nothing was paid`,
+            );
+          }
+          const payment = settled
+            ? { ...settled, settled: true }
+            : sent
+              ? { ...sent, settled: false }
+              : null;
+          return this.deliverTool(answer, payment, output);
+        },
+        { spend: { perPayment: flags.max, payTo: flags["pay-to"] } },
+      );
+    } finally {
+      await mcp.close();
+    }
+  }
+
+  /** The tool's text to stdout or `--output`; exit code 1 for a tool error. */
+  private async deliverTool(
+    answer: unknown,
+    payment: object | null,
+    output?: string,
+  ) {
+    // A JSON-RPC payment error: nothing was paid.
+    const result: CallToolResult =
+      "content" in (answer as object)
+        ? (answer as CallToolResult)
+        : {
+            isError: true,
+            content: [
+              {
+                type: "text",
+                text: printable(String((answer as Error).message)),
+              },
+            ],
+          };
+    if (result.isError) {
+      this.note("the tool answered with an error");
+      this.exitStatus(EXIT.failure);
+    }
+    const texts = result.content.filter((part) => part.type === "text");
+    if (output) {
+      const text = `${texts.map((part) => part.text).join("\n")}\n`;
+      await writeFile(output, text);
+      this.note(`${Buffer.byteLength(text)} bytes written to ${output}`);
+    } else {
+      for (const part of texts) this.log(printable(part.text));
+    }
+    const others = result.content.length - texts.length;
+    if (others > 0) {
+      this.note(
+        `and ${others} part${others === 1 ? "" : "s"} that ${others === 1 ? "is" : "are"} not text; --json shows ${others === 1 ? "it" : "them"}`,
+      );
+    }
+    return {
+      isError: result.isError === true,
+      content: result.content,
+      structuredContent: result.structuredContent ?? null,
+      payment,
+      ...(output ? { output } : {}),
+    };
   }
 
   /**
