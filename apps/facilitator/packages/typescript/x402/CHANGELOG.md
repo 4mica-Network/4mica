@@ -1,5 +1,25 @@
 # @4mica/x402
 
+## 2.4.0
+
+### Minor Changes
+
+- 330091c: Ethereum mainnet (`eip155:1`) joins Base Sepolia, Ethereum Sepolia and Base mainnet as a supported network. `SUPPORTED_NETWORKS` now lists it, so `paymentMiddlewareFromConfig` registers the 4mica scheme for it and `FourMicaEvmScheme.create` connects to its core up front, and `FACILITATOR_URLS` routes it to the mainnet facilitator, `https://payment.4mica.io`.
+
+  The Python package `4mica-x402` gets the same change to `SUPPORTED_NETWORKS` and `FACILITATOR_URLS` in 2.3.0.
+
+- a6c1b73: The server scheme supports the `upfront` payment flow next to `authorization`,
+  which stays the default. A resource server that sets
+  `extra.paymentFlow: 'upfront'` has the guarantee issued before its handler
+  runs, so a payer without the collateral is refused before the seller does any
+  work. A handler that then fails is the seller's to refund.
+
+### Patch Changes
+
+- Updated dependencies [330091c]
+- Updated dependencies [51cdf7b]
+  - @4mica/sdk@2.4.0
+
 ## 2.3.0
 
 ### Minor Changes

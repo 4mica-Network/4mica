@@ -1,5 +1,15 @@
 # Changelog
 
+## 2.3.0 - 2026-12-14
+
+### Changed
+
+- Ethereum mainnet (`eip155:1`) is live. The `ethereum` network now brings its
+  hosted facilitator, `https://payment.4mica.io/`, as `base` does, so ERC-20
+  deposits, withdrawals and cycle payments on Ethereum go gasless by default.
+  Before, `NETWORKS["ethereum"].facilitator_url` was `None` and every action
+  there was self-funded.
+
 ## 2.2.0 - 2026-12-10
 
 Contract ABIs are vendored from `4mica-core` `ed150a6` (2026-12-09).

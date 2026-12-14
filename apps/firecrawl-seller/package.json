@@ -1,6 +1,6 @@
 {
   "name": "@4mica/firecrawl-seller",
-  "version": "0.0.0",
+  "version": "0.0.1",
   "private": true,
   "type": "module",
   "description": "MCP server reselling Firecrawl over x402 with 4mica credit, through the API proxy",
