@@ -95,10 +95,8 @@ export const x402Protocol: PaymentProtocol = {
   pay: signX402,
   settled: (report) => (isRecord(report) ? report.success === true : undefined),
 
-  // A payment refused at settlement is described in the seller's report
-  // (`errorReason`, with core's details in `extra`). A payment refused at
-  // verification gets a new payment request whose `error` is the reason only.
   refusal(report, required) {
+    // HTTP sends the failed settlement, with core's details.
     if (isRecord(report) && report.success === false) {
       return {
         errorReason: String(report.errorReason ?? ""),
@@ -106,6 +104,10 @@ export const x402Protocol: PaymentProtocol = {
       };
     }
     const error = isRecord(required) ? required.error : undefined;
-    return typeof error === "string" ? { errorReason: error } : undefined;
+    if (typeof error !== "string") return undefined;
+    // MCP only sends "Payment settlement failed: <code>".
+    return {
+      errorReason: error.match(/invalid_4mica_credit_\w+/)?.[0] ?? error,
+    };
   },
 };

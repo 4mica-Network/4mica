@@ -430,6 +430,34 @@ describe("FourMica.callTool", () => {
     ).rejects.toBe(refusal);
   });
 
+  it("checkpoints and pays again when @x402/mcp refuses the payment at settlement", async () => {
+    const client = await FourMica.connect({
+      privateKey: KEY,
+      network: "base-sepolia",
+    });
+    const refusals = [
+      challenge({
+        ...required("10000"),
+        error:
+          "Payment settlement failed: invalid_4mica_credit_checkpoint_required",
+      }),
+    ];
+    const mcp = tool(
+      () => challenge(),
+      () => refusals.shift() ?? delivered(),
+    );
+    const result = await client.callTool(mcp, call);
+    expect(result.content).toEqual(delivered().content);
+    expect(clients[0].client.payment.checkpointActiveCycle).toHaveBeenCalled();
+    const [, refused, retried] = mcp.calls.map(
+      (c) =>
+        (c._meta?.["x402/payment"] as { payload: { payload: unknown } })
+          ?.payload.payload as { req_id?: string } | undefined,
+    );
+    expect(retried?.req_id).toBe(refused?.req_id);
+    expect(client.paymentFor(result)).toBeDefined();
+  });
+
   it("releases the amount when the tool asks again after being paid", async () => {
     const client = await FourMica.connect({
       privateKey: KEY,
