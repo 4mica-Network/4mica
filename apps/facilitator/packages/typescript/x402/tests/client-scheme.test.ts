@@ -124,6 +124,7 @@ describe('FourMicaEvmScheme', () => {
       'https://base.sepolia.api.4mica.io/',
       'https://ethereum.sepolia.api.4mica.io/',
       'https://base.api.4mica.io/',
+      'https://ethereum.api.4mica.io/',
     ])
   })
 

@@ -46,7 +46,7 @@ Node.js 18+ is required.
 | Shorthand          | CAIP-2            | Core API URL                             | Hosted facilitator                  |
 | ------------------ | ----------------- | ---------------------------------------- | ----------------------------------- |
 | `base`             | `eip155:8453`     | `https://base.api.4mica.io/`             | `https://payment.4mica.io/`         |
-| `ethereum`         | `eip155:1`        | `https://ethereum.api.4mica.io/`         | none yet (self-funded)              |
+| `ethereum`         | `eip155:1`        | `https://ethereum.api.4mica.io/`         | `https://payment.4mica.io/`         |
 | `base-sepolia`     | `eip155:84532`    | `https://base.sepolia.api.4mica.io/`     | `https://testnet.payment.4mica.io/` |
 | `ethereum-sepolia` | `eip155:11155111` | `https://ethereum.sepolia.api.4mica.io/` | `https://testnet.payment.4mica.io/` |
 

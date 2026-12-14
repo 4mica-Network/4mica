@@ -27,6 +27,7 @@ FACILITATOR_URLS: dict[str, str] = {
     "eip155:84532": TESTNET_FACILITATOR_URL,
     "eip155:11155111": TESTNET_FACILITATOR_URL,
     "eip155:8453": MAINNET_FACILITATOR_URL,
+    "eip155:1": MAINNET_FACILITATOR_URL,
 }
 """The hosted 4mica facilitator for each network it serves."""
 

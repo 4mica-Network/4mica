@@ -181,6 +181,7 @@ def test_hosted_clients_route_each_network_to_its_facilitator():
         "eip155:84532": "https://testnet.payment.4mica.io",
         "eip155:11155111": "https://testnet.payment.4mica.io",
         "eip155:8453": "https://payment.4mica.io",
+        "eip155:1": "https://payment.4mica.io",
     }
     networks = ["eip155:84532", "eip155:11155111", "eip155:8453", "eip155:1"]
 
@@ -191,5 +192,6 @@ def test_hosted_clients_route_each_network_to_its_facilitator():
         assert [client._url for client in clients] == [
             "https://testnet.payment.4mica.io",
             "https://testnet.payment.4mica.io",
+            "https://payment.4mica.io",
             "https://payment.4mica.io",
         ]
