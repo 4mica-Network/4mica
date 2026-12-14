@@ -32,11 +32,14 @@ SDK methods over hand-built payloads or signatures.
 ## Prerequisites (Informational Only)
 - A 4Mica signing key for the payer, with collateral deposited in 4mica core for the asset.
 - A recipient address for resource servers.
-- A supported CAIP-2 network string: `eip155:8453` (Base) or `eip155:84532` (Base Sepolia).
-- A facilitator URL: hosted at `https://testnet.payment.4mica.io/`, or self-run.
-- The core API for the network: `https://base.api.4mica.io/` (Base) or
-  `https://base.sepolia.api.4mica.io/` (Base Sepolia). `GET /core/tokens` lists the accepted assets;
-  `GET /core/public-params` carries the EIP-712 guarantee domain.
+- A supported CAIP-2 network string: `eip155:8453` (Base), `eip155:1` (Ethereum),
+  `eip155:84532` (Base Sepolia) or `eip155:11155111` (Ethereum Sepolia).
+- A facilitator URL: hosted at `https://payment.4mica.io/` for Base and Ethereum and at
+  `https://testnet.payment.4mica.io/` for both testnets, or self-run.
+- The core API for the network: `https://base.api.4mica.io/` (Base),
+  `https://ethereum.api.4mica.io/` (Ethereum), `https://base.sepolia.api.4mica.io/` (Base Sepolia)
+  or `https://ethereum.sepolia.api.4mica.io/` (Ethereum Sepolia). `GET /core/tokens` lists the
+  accepted assets; `GET /core/public-params` carries the EIP-712 guarantee domain.
 
 ## Client (Payer) Flow
 1. Configure a 4Mica SDK client with the wallet signing key and the network (`ConfigBuilder.network("base-sepolia")`, or the core API URL).
