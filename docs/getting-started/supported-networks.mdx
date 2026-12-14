@@ -3,7 +3,7 @@ title: "Supported networks"
 description: "The networks 4Mica is live on, their identifiers, endpoints, and accepted collateral."
 ---
 
-4Mica is live on Base mainnet and on two testnets, Base Sepolia and Ethereum Sepolia. Ethereum mainnet is coming soon.
+4Mica is live on two mainnets, Base and Ethereum, and on two testnets, Base Sepolia and Ethereum Sepolia.
 
 4Mica uses <Tooltip headline="CAIP-2" tip="Chain Agnostic Improvement Proposal 2: a standard format for identifying blockchain networks, such as eip155:8453 for Base.">CAIP-2</Tooltip> network IDs so buyers, sellers, SDKs, and facilitator calls all refer to the same chain.
 
@@ -12,9 +12,9 @@ description: "The networks 4Mica is live on, their identifiers, endpoints, and a
 | Network | Status | Network ID | SDK and CLI name | Funds |
 | --- | --- | --- | --- | --- |
 | Base | Live | `eip155:8453` | `base` | Real |
+| Ethereum | Live | `eip155:1` | `ethereum` | Real |
 | Base Sepolia | Live | `eip155:84532` | `base-sepolia` | Test tokens |
 | Ethereum Sepolia | Live | `eip155:11155111` | `ethereum-sepolia` | Test tokens |
-| Ethereum | Coming soon | `eip155:1` | `ethereum` | Real |
 
 Use the network ID in payment requirements and scheme registration. Use the SDK and CLI name in `FourMica.connect`, `FOURMICA_NETWORK` (`4MICA_NETWORK` in the Rust SDK), and `--network`; both also accept the network ID.
 
@@ -23,10 +23,11 @@ Use the network ID in payment requirements and scheme registration. Use the SDK 
 | Network | Core API URL | Hosted facilitator |
 | --- | --- | --- |
 | Base | `https://base.api.4mica.io/` | `https://payment.4mica.io/` |
+| Ethereum | `https://ethereum.api.4mica.io/` | `https://payment.4mica.io/` |
 | Base Sepolia | `https://base.sepolia.api.4mica.io/` | `https://testnet.payment.4mica.io/` |
 | Ethereum Sepolia | `https://ethereum.sepolia.api.4mica.io/` | `https://testnet.payment.4mica.io/` |
 
-The SDKs and the CLI fill in both URLs when you name a network, so you rarely type them. The hosted facilitator sponsors gas for ERC-20 deposits, withdrawals, and cycle payments on its networks. One testnet facilitator serves both testnets and routes each request by its network ID.
+The SDKs and the CLI fill in both URLs when you name a network, so you rarely type them. The hosted facilitator sponsors gas for ERC-20 deposits, withdrawals, and cycle payments on its networks. One mainnet facilitator serves both mainnets and one testnet facilitator serves both testnets; each routes a request by its network ID.
 
 Ask a facilitator which networks it serves with [`GET /supported`](/api-reference/facilitator/supported).
 
@@ -34,7 +35,7 @@ Ask a facilitator which networks it serves with [`GET /supported`](/api-referenc
 
 Core decides which tokens it accepts on each network. Ask it with [`GET /core/tokens`](/api-reference/operator/tokens) on the network's core API URL; that list is always current.
 
-On Base, core accepts USDC (`0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913`). Governance can add another stablecoin to a network later, and the token list then includes it.
+On Base, core accepts USDC (`0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913`). On Ethereum, it accepts USDC (`0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48`). Governance can add another stablecoin to a network later, and the token list then includes it.
 
 On the testnets, core accepts Aave's test tokens:
 
@@ -51,8 +52,7 @@ The token list holds ERC-20 tokens only. The Treasury also takes native ETH as c
 
 - **Build on Base Sepolia.** It is the default testnet in the CLI and the network the examples in these docs use.
 - **Use Ethereum Sepolia** when you need to test on Ethereum itself. It runs the same protocol version and uses the same testnet facilitator. Its withdrawal grace period is the `Treasury` default of 22 days, and its stablecoin pools have no yield strategy.
-- **Go live on Base.** Collateral, guarantees, and settlement there move real funds.
-- **Ethereum mainnet is coming soon.** The SDKs already know its name and network ID, but there is no hosted facilitator for it yet. Do not send funds there until this page lists it as live.
+- **Go live on Base or Ethereum.** Collateral, guarantees, and settlement there move real funds.
 
 <Warning>
   The SDKs default to Base mainnet when you name no network. Name the network explicitly in every

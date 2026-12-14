@@ -681,7 +681,7 @@ export const solutions: SolutionContent[] = [
       },
       {
         title: "Built for EVM networks",
-        desc: "Live on Base, with Base Sepolia and Ethereum Sepolia for testing. Ethereum mainnet is coming soon.",
+        desc: "Live on Base and Ethereum, with Base Sepolia and Ethereum Sepolia for testing.",
         icon: "ri-links-line",
       },
       {
@@ -706,7 +706,7 @@ export const solutions: SolutionContent[] = [
           },
           {
             title: "Support EVM networks",
-            desc: "Build on Base today with the same contracts and SDKs that will run on Ethereum mainnet.",
+            desc: "Build on Base or Ethereum mainnet with the same contracts and SDKs.",
             icon: "ri-links-line",
           },
         ],
@@ -778,7 +778,7 @@ export const solutions: SolutionContent[] = [
       {
         question: "Which chains can this support?",
         answer:
-          "4Mica is live on Base, and Ethereum mainnet is coming soon. Base Sepolia and Ethereum Sepolia are the test networks. The contracts are EVM contracts, so other EVM networks can follow.",
+          "4Mica is live on Base and Ethereum mainnet. Base Sepolia and Ethereum Sepolia are the test networks. The contracts are EVM contracts, so other EVM networks can follow.",
       },
     ],
   },

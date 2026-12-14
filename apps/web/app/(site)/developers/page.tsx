@@ -57,6 +57,10 @@ export default function DevelopersPage() {
             <a href={links.api.base} className={NETWORK_LINK}>
               {content.supportedNetworks.base}
             </a>
+            ,{" "}
+            <a href={links.api.ethereum} className={NETWORK_LINK}>
+              {content.supportedNetworks.ethereum}
+            </a>
             . {content.testnetsLabel}{" "}
             <a href={links.api.baseSepolia} className={NETWORK_LINK}>
               {content.supportedNetworks.baseSepolia}
@@ -65,7 +69,7 @@ export default function DevelopersPage() {
             <a href={links.api.ethereumSepolia} className={NETWORK_LINK}>
               {content.supportedNetworks.ethereumSepolia}
             </a>
-            . {content.supportedNetworks.comingSoon}
+            .
           </p>
           <p className="mt-2 font-light text-ink-muted text-md">
             {content.facilitatorsLabel}{" "}

@@ -200,16 +200,17 @@ request. For the wider model, read
 
 ## Hosted facilitators
 
-4Mica hosts one facilitator for mainnet and one shared by both testnets:
+4Mica hosts one facilitator shared by both mainnets and one shared by both testnets:
 
 | Network | Hosted facilitator |
 | --- | --- |
 | Base (mainnet) | `https://payment.4mica.io/` |
+| Ethereum (mainnet) | `https://payment.4mica.io/` |
 | Base Sepolia | `https://testnet.payment.4mica.io/` |
 | Ethereum Sepolia | `https://testnet.payment.4mica.io/` |
 
 The SDKs, the CLI, and the payment middleware select the right one from the
-network name. The testnet facilitator routes each request by its network ID.
+network name. Each routes a request by its network ID.
 See [supported networks](/getting-started/supported-networks).
 
 ## Running your own

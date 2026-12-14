@@ -17,10 +17,15 @@ import type {
   SchemeNetworkServer,
 } from '@x402/core/types'
 
-// The hosted networks running the 2.0 protocol: Base Sepolia, Ethereum Sepolia
-// and Base mainnet. Another network still works when its scheme is registered
-// explicitly.
-export const SUPPORTED_NETWORKS: Network[] = ['eip155:84532', 'eip155:11155111', 'eip155:8453']
+// The hosted networks running the 2.0 protocol: Base Sepolia, Ethereum Sepolia,
+// Base mainnet and Ethereum mainnet. Another network still works when its
+// scheme is registered explicitly.
+export const SUPPORTED_NETWORKS: Network[] = [
+  'eip155:84532',
+  'eip155:11155111',
+  'eip155:8453',
+  'eip155:1',
+]
 
 /** The token a `Money` price resolves to, as core lists it for the network. */
 export interface DefaultAsset {

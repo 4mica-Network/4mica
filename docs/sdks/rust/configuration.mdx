@@ -60,6 +60,7 @@ The builder starts on Base mainnet with Base's hosted facilitator. `network(...)
 | Call | Core API | Facilitator |
 | --- | --- | --- |
 | No `network` and no `rpc_url` | Base mainnet | `https://payment.4mica.io/` |
+| `network(Network::Ethereum)` | Ethereum mainnet | `https://payment.4mica.io/` |
 | `network(Network::BaseSepolia)` | Base Sepolia | `https://testnet.payment.4mica.io/` |
 | `network(Network::EthereumSepolia)` | Ethereum Sepolia | `https://testnet.payment.4mica.io/` |
 | `rpc_url(url)` | `url` | None, unless you call `facilitator_url` |

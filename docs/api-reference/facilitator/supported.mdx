@@ -7,7 +7,7 @@ description: "List schemes, networks, and x402 versions accepted by the facilita
 
 Check this endpoint before advertising a payment option or enabling a network. A configured network that failed to load is left out of the list until it recovers; [`GET /health`](/api-reference/facilitator/health) names it.
 
-Each hosted facilitator lists its own networks. The examples call the testnet facilitator, which serves Base Sepolia and Ethereum Sepolia. `https://payment.4mica.io/supported` lists Base mainnet (`eip155:8453`).
+Each hosted facilitator lists its own networks. The examples call the testnet facilitator, which serves Base Sepolia and Ethereum Sepolia. `https://payment.4mica.io/supported` lists Base (`eip155:8453`) and Ethereum (`eip155:1`).
 
 ## Responses
 
