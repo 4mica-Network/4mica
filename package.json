@@ -16,7 +16,7 @@
   ],
   "repository": {
     "type": "git",
-    "url": "https://github.com/4mica-Network/homepage.git"
+    "url": "https://github.com/4mica-Network/4mica.git"
   },
   "scripts": {
     "dev": "turbo dev",
@@ -49,8 +49,9 @@
     "clean": "turbo clean && rm -rf node_modules",
     "check:exports": "turbo run check:exports",
     "changeset": "changeset",
-    "version-packages": "changeset version",
-    "release": "turbo run build --filter=@4mica/sdk* --filter=@4mica/cli --filter=@4mica/x402 && changeset publish",
+    "version-packages": "changeset version && pnpm release:sync && pnpm --filter @4mica/cli gen:snapshot",
+    "release:sync": "node packages/release/src/cli.ts sync",
+    "release": "turbo run build --filter=@4mica/sdk --filter=@4mica/cli --filter=@4mica/x402 && changeset publish",
     "prepare": "husky"
   },
   "devDependencies": {

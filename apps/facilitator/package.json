@@ -1,0 +1,6 @@
+{
+  "name": "@4mica/facilitator",
+  "version": "2.2.0",
+  "private": true,
+  "description": "Version source for the facilitator image on GHCR. Changesets bumps it here and `pnpm version-packages` copies it into Cargo.toml; see packages/release."
+}

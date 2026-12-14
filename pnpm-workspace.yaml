@@ -1,6 +1,7 @@
 packages:
   - apps/*
   - apps/facilitator/packages/typescript/*
+  - apps/facilitator/packages/python/x402
   - apps/facilitator/packages/typescript/x402/demo
   - apps/facilitator/examples/ts_client
   - examples/*
