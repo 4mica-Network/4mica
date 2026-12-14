@@ -112,7 +112,7 @@ Commands that sign (`deposit`, the `withdrawals` actions, `cycles pay`, `cycles 
 - **On mainnet**, or a core given by URL that is not on this machine, the question asks you to type the network's name (or the core's host), not `y`.
 - **Once something is sent**, its transaction hash is printed straight away. A failure or Ctrl-C after that point is reported as `OUTCOME_UNKNOWN`, with where to check: the transaction may still land, so do not run the command again until `balance`, `withdrawals` or `cycles` shows what happened.
 
-`fetch` does not ask: `--max` is the consent. On a testnet it defaults to 1 USDC a payment; anywhere that may be real funds it needs `--max`, or `--yes` to accept that default, and stop with `MAX_REQUIRED` before sending anything otherwise. A URL or tool that charges nothing needs no wallet. `--dry-run` shows what it charges without paying. It still makes the call once, unpaid, so a URL or tool that charges nothing answers it for real.
+`fetch` does not ask: `--max` is the consent. On a testnet it defaults to 1 USDC a payment; anywhere that may be real funds it needs `--max`, or `--yes` to accept that default, and stops with `MAX_REQUIRED` before sending anything otherwise. A URL or tool that charges nothing needs no wallet. `--dry-run` shows what it charges without paying. It still makes the call once, unpaid, so a URL or tool that charges nothing answers it for real.
 
 ## Paying MCP tools
 

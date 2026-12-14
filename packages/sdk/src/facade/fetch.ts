@@ -207,10 +207,7 @@ export async function withPayment<Call, Answer extends object>(
     }
     // Still refused: return it to the caller and release the amount.
     const settled = protocol.settled(transport.report(paid));
-    const refused =
-      settled === false ||
-      (again !== undefined &&
-        ctx.protocols.some((p) => p.terms(again).length > 0));
+    const refused = settled === false || again !== undefined;
     if (refused) {
       ctx.limiter.release(reservation);
       return paid;

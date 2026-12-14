@@ -35,16 +35,24 @@ export const asksPayment = (
   error instanceof Error &&
   PAYMENT_REQUIRED_CODES.has((error as { code?: unknown }).code as number);
 
+const isPaymentRequest = (value: unknown): boolean =>
+  isRecord(value) &&
+  (value.x402Version === 1 || value.x402Version === 2) &&
+  Array.isArray(value.accepts);
+
 /** Carries x402 payments over MCP tool calls, following the `@x402/mcp` spec. */
 export const mcpTransport: PaymentTransport<McpToolCall, McpAnswer> = {
   async required(answer) {
     if ("error" in answer) return answer.error.data;
     if (!answer.isError) return undefined;
-    if (answer.structuredContent) return answer.structuredContent;
+    if (isPaymentRequest(answer.structuredContent)) {
+      return answer.structuredContent;
+    }
     const [first] = answer.content;
     if (!isRecord(first) || typeof first.text !== "string") return undefined;
     try {
-      return JSON.parse(first.text);
+      const parsed: unknown = JSON.parse(first.text);
+      return isPaymentRequest(parsed) ? parsed : undefined;
     } catch {
       return undefined;
     }
