@@ -153,7 +153,9 @@ export default class ProxyCommand extends NetworkCommand {
     "Listens on 127.0.0.1 and forwards each request to the upstream url, " +
     "paying the ones that answer 402 as `fetch` does, from this wallet. " +
     "A request for /path goes to <upstream>/path. Point a tool that cannot " +
-    "pay, such as an RPC client, at the url it prints.\n\n" +
+    "pay, such as an RPC client, at the url it prints. It pays HTTP 402s " +
+    "only: an MCP tool asks to be paid inside its answer, so it passes " +
+    "through unpaid; use `4mica fetch --mcp` for those.\n\n" +
     "It runs until Ctrl-C, SIGTERM, or --idle-timeout seconds without a " +
     "request. It does not ask before paying: --max is the consent, per " +
     "payment, and --total caps what it pays in all while it runs. Anywhere " +

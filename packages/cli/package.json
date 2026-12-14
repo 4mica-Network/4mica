@@ -73,9 +73,6 @@
       },
       "auth": {
         "description": "sign the cli in to and out of your 4mica account"
-      },
-      "mcp": {
-        "description": "list and call an MCP server's tools, paying those that ask"
       }
     },
     "plugins": [

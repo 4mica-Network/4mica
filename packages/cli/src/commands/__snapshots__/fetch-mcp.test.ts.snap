@@ -1,6 +1,6 @@
 // Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
 
-exports[`mcp call > --dry-run > shows what the tool charges in 4mica credit, without a wallet > json shape: mcp call (dry run) 1`] = `
+exports[`fetch --mcp <tool> > --dry-run > shows what the tool charges in 4mica credit, without a wallet > json shape: fetch --mcp <tool> (dry run) 1`] = `
 {
   "dryRun": "boolean",
   "offers": [
@@ -14,7 +14,7 @@ exports[`mcp call > --dry-run > shows what the tool charges in 4mica credit, wit
 }
 `;
 
-exports[`mcp call > needs no wallet or core for a tool that charges nothing > json shape: mcp call 1`] = `
+exports[`fetch --mcp <tool> > needs no wallet or core for a tool that charges nothing > json shape: fetch --mcp <tool> 1`] = `
 {
   "content": [
     {
@@ -28,7 +28,7 @@ exports[`mcp call > needs no wallet or core for a tool that charges nothing > js
 }
 `;
 
-exports[`mcp call > pays within the limits and calls again with the payment in _meta > json shape: mcp call (paid) 1`] = `
+exports[`fetch --mcp <tool> > pays within the limits and calls again with the payment in _meta > json shape: fetch --mcp <tool> (paid) 1`] = `
 {
   "content": [
     {
@@ -54,7 +54,7 @@ exports[`mcp call > pays within the limits and calls again with the payment in _
 }
 `;
 
-exports[`mcp tools > lists each tool with its arguments, optional ones marked > json shape: mcp tools 1`] = `
+exports[`fetch --mcp without a tool > lists each tool with its arguments, optional ones marked > json shape: fetch --mcp 1`] = `
 {
   "tools": [
     {

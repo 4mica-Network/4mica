@@ -1,6 +1,10 @@
+import type { McpToolClient } from "@4mica/sdk";
 import type { CallToolResult, Client } from "@modelcontextprotocol/client";
 import { CliError, failure, usageError } from "../errors.js";
 import { printable } from "../ui/output.js";
+import { parseSignedPayment } from "./net.js";
+import { recordPayment } from "./outcome.js";
+import { bodyFrom } from "./paying.js";
 
 export const PAYMENT_META = "x402/payment";
 
@@ -103,4 +107,85 @@ export function paymentRequestIn(answer: unknown): unknown {
   } catch {
     return undefined;
   }
+}
+
+/** A tool's arguments: a JSON object, given as a literal, @file or - for stdin. */
+export async function toolArguments(
+  given?: string,
+): Promise<Record<string, unknown>> {
+  const text = await bodyFrom(given);
+  if (text === undefined) return {};
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    parsed = undefined;
+  }
+  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+    throw usageError("the tool's arguments are not a JSON object", {
+      code: "BAD_ARGUMENTS",
+      suggestions: [
+        `write them as one, such as -d '{"url":"https://example.com"}'`,
+      ],
+    });
+  }
+  return parsed as Record<string, unknown>;
+}
+
+interface InputSchema {
+  properties?: Record<string, unknown>;
+  required?: string[];
+}
+
+/** A tool's argument names; optional ones end in `?`. */
+export function argumentList(schema: InputSchema): string {
+  const required = new Set(schema.required ?? []);
+  return Object.keys(schema.properties ?? {})
+    .map((name) => (required.has(name) ? name : `${name}?`))
+    .join(", ");
+}
+
+/** A JSON-RPC payment error comes back as the answer; any other fails the command. */
+export async function callUnpaid(
+  mcp: Client,
+  url: URL,
+  name: string,
+  toolArgs: Record<string, unknown>,
+  timeoutSecs: number,
+): Promise<unknown> {
+  try {
+    return await mcp.callTool(
+      { name, arguments: toolArgs },
+      { timeout: timeoutSecs * 1000 },
+    );
+  } catch (error) {
+    if (paymentRequestIn(error)) return error;
+    throw mcpError(error, url.origin, timeoutSecs, [
+      "`4mica fetch --mcp <url>` lists the tools and their arguments",
+    ]);
+  }
+}
+
+/** Replays `first` once, and records a payment before the call that carries it. */
+export function replaying(
+  mcp: Client,
+  first: unknown,
+  url: string,
+  timeout: number,
+): McpToolClient {
+  let replay: unknown = first;
+  return {
+    callTool(params) {
+      if (replay !== undefined) {
+        const answer = replay;
+        replay = undefined;
+        return answer instanceof Error
+          ? Promise.reject(answer)
+          : Promise.resolve(answer);
+      }
+      const payment = params._meta?.[PAYMENT_META];
+      if (payment) recordPayment(parseSignedPayment(payment, url));
+      return mcp.callTool(params, { timeout });
+    },
+  };
 }
