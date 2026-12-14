@@ -9,9 +9,9 @@
     "url": "https://github.com/4mica-Network/4mica.git",
     "directory": "packages/cli"
   },
-  "homepage": "https://github.com/4mica-Network/homepage/tree/main/packages/cli#readme",
+  "homepage": "https://github.com/4mica-Network/4mica/tree/main/packages/cli#readme",
   "bugs": {
-    "url": "https://github.com/4mica-Network/homepage/issues"
+    "url": "https://github.com/4mica-Network/4mica/issues"
   },
   "keywords": [
     "4mica",

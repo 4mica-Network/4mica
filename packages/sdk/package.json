@@ -9,9 +9,9 @@
     "url": "https://github.com/4mica-Network/4mica.git",
     "directory": "packages/sdk"
   },
-  "homepage": "https://github.com/4mica-Network/homepage/tree/main/packages/sdk#readme",
+  "homepage": "https://github.com/4mica-Network/4mica/tree/main/packages/sdk#readme",
   "bugs": {
-    "url": "https://github.com/4mica-Network/homepage/issues"
+    "url": "https://github.com/4mica-Network/4mica/issues"
   },
   "sideEffects": false,
   "main": "./dist/index.cjs",
