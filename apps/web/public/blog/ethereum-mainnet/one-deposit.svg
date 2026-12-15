@@ -1,0 +1,77 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 560" width="1200" height="560" role="img" aria-label="Sessions need one escrow per provider, each sitting idle; with 4Mica one deposit backs every provider and earns yield">
+  <rect width="1200" height="560" fill="#000000" />
+
+  <g font-family="Inter, ui-sans-serif, system-ui, sans-serif">
+    <g font-size="22" font-weight="600" text-anchor="middle">
+      <text x="310" y="70" fill="#ffffff" fill-opacity="0.82">Sessions: one escrow per provider</text>
+      <text x="890" y="70" fill="#ffffff">4Mica: one deposit, every provider</text>
+    </g>
+    <path d="M600 100V450" stroke="#ffffff" stroke-opacity="0.12" stroke-width="1" />
+
+    <g stroke="#ffffff" stroke-opacity="0.3" stroke-width="1.5" fill="none">
+      <path d="M170 280L220 140M170 280L220 210M170 280L220 280M170 280L220 350M170 280L220 420" />
+      <path d="M360 140H410M360 210H410M360 280H410M360 350H410M360 420H410" />
+      <path d="M740 280H780" />
+      <path d="M930 280L1000 140M930 280L1000 210M930 280L1000 280M930 280L1000 350M930 280L1000 420" />
+    </g>
+
+    <g fill="#0a0a0a" stroke="#ffffff" stroke-opacity="0.14">
+      <rect x="60" y="250" width="110" height="60" rx="10" />
+      <rect x="640" y="250" width="100" height="60" rx="10" />
+      <rect x="410" y="115" width="150" height="50" rx="8" />
+      <rect x="410" y="185" width="150" height="50" rx="8" />
+      <rect x="410" y="255" width="150" height="50" rx="8" />
+      <rect x="410" y="325" width="150" height="50" rx="8" />
+      <rect x="410" y="395" width="150" height="50" rx="8" />
+      <rect x="1000" y="115" width="140" height="50" rx="8" />
+      <rect x="1000" y="185" width="140" height="50" rx="8" />
+      <rect x="1000" y="255" width="140" height="50" rx="8" />
+      <rect x="1000" y="325" width="140" height="50" rx="8" />
+      <rect x="1000" y="395" width="140" height="50" rx="8" />
+    </g>
+
+    <g fill="#1a0f0b" stroke="#d85a30" stroke-opacity="0.7">
+      <rect x="220" y="115" width="140" height="50" rx="8" />
+      <rect x="220" y="185" width="140" height="50" rx="8" />
+      <rect x="220" y="255" width="140" height="50" rx="8" />
+      <rect x="220" y="325" width="140" height="50" rx="8" />
+      <rect x="220" y="395" width="140" height="50" rx="8" />
+    </g>
+
+    <rect x="780" y="235" width="150" height="90" rx="10" fill="#08231c" stroke="#1d9e75" />
+
+    <g text-anchor="middle" font-size="18">
+      <g fill="#ffffff" fill-opacity="0.82" font-weight="600">
+        <text x="115" y="286">Agent</text>
+        <text x="690" y="286">Agent</text>
+      </g>
+      <g fill="#f0997b">
+        <text x="290" y="146">Escrow</text>
+        <text x="290" y="216">Escrow</text>
+        <text x="290" y="286">Escrow</text>
+        <text x="290" y="356">Escrow</text>
+        <text x="290" y="426">Escrow</text>
+      </g>
+      <g fill="#ffffff" fill-opacity="0.75">
+        <text x="485" y="146">Web search</text>
+        <text x="485" y="216">Scraping</text>
+        <text x="485" y="286">Inference</text>
+        <text x="485" y="356">RPC node</text>
+        <text x="485" y="426">Browser</text>
+        <text x="1070" y="146">Web search</text>
+        <text x="1070" y="216">Scraping</text>
+        <text x="1070" y="286">Inference</text>
+        <text x="1070" y="356">RPC node</text>
+        <text x="1070" y="426">Browser</text>
+      </g>
+      <text x="855" y="275" fill="#ffffff" font-size="20" font-weight="600">One deposit</text>
+      <text x="855" y="302" fill="#5dcaa5" font-size="16">Earns yield</text>
+    </g>
+
+    <g font-size="18" text-anchor="middle" fill="#ffffff" fill-opacity="0.55">
+      <text x="310" y="492">5 deposits, 5 balances sitting idle</text>
+      <text x="890" y="492">1 deposit backs all 5, earns yield</text>
+    </g>
+    <text x="1140" y="532" fill="#ffffff" fill-opacity="0.45" font-size="14" text-anchor="end">4mica.io</text>
+  </g>
+</svg>
