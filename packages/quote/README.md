@@ -92,7 +92,17 @@ const { address, refused } = await quotes.identify(req);
 | `period` | never | `"day"` or `"month"`: when counts start again, in UTC. |
 | `store` | in memory | Where counts are kept. |
 
-`claim` takes the full `price` of one unit in the asset's base units, and the number of `units`, such as the calls in a batch. A batch that spans tiers is priced unit by unit.
+`claim` takes the full `price` of one unit in the asset's base units, and the number of `units`, such as the calls in a batch. A batch that spans tiers is priced unit by unit, up to a million units.
+
+To tell a buyer what is left, use `quote.used`, the units claimed before this request:
+
+```ts
+if (quote.used !== undefined) {
+  const left = Math.max(0, 100 - quote.used - 1);
+}
+```
+
+It is `undefined` when the request was not counted: there was no valid sign-in, or `preClaim` refused it.
 
 ## Stores
 

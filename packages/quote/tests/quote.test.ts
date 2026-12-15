@@ -171,7 +171,9 @@ describe("claim", () => {
 
   it("runs preClaim with the wallet and the charge, before counting", async () => {
     const add = vi.fn(memoryStore().add);
-    const preClaim = vi.fn(() => expect(add).not.toHaveBeenCalled());
+    const preClaim = vi.fn(() => {
+      expect(add).not.toHaveBeenCalled();
+    });
     const request = await signedIn();
     const charge = { price: PRICE, units: 2 };
     const quote = await quotes({ preClaim, store: { add } }).claim(
@@ -216,6 +218,20 @@ describe("claim", () => {
     expect(await prices(api, 1, bob)).toEqual([0n]);
   });
 
+  it.each([
+    true,
+    null,
+    { id: "user-1" },
+    Number.NaN,
+  ])("throws when preClaim returns %o, and counts nothing", async (id) => {
+    const add = vi.fn();
+    const api = quotes({ preClaim: () => id as never, store: { add } });
+    await expect(api.claim(await signedIn(), { price: PRICE })).rejects.toThrow(
+      TypeError,
+    );
+    expect(add).not.toHaveBeenCalled();
+  });
+
   it("does not run preClaim without a sign-in", async () => {
     const preClaim = vi.fn();
     await quotes({ preClaim }).claim({ headers: {} }, { price: PRICE });
@@ -258,9 +274,24 @@ describe("claim", () => {
     expect(add.mock.calls.map(([, units]) => units)).toEqual([1, -1]);
   });
 
-  it("refuses a unit count that is not a positive integer", async () => {
-    const claim = quotes().claim({ headers: {} }, { price: PRICE, units: 0 });
+  it.each([
+    0, 1.5, 1_000_001,
+  ])("refuses %d units, and counts nothing", async (units) => {
+    const add = vi.fn();
+    const claim = quotes({ store: { add } }).claim(await signedIn(), {
+      price: PRICE,
+      units,
+    });
     await expect(claim).rejects.toThrow(RangeError);
+    expect(add).not.toHaveBeenCalled();
+  });
+
+  it("says how many units came before, if it counted the request", async () => {
+    const api = quotes();
+    const charge = { price: PRICE, units: 2 };
+    await api.claim(await signedIn(), charge);
+    expect((await api.claim(await signedIn(), charge)).used).toBe(2);
+    expect((await api.claim({ headers: {} }, charge)).used).toBeUndefined();
   });
 });
 

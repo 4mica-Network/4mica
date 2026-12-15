@@ -17,7 +17,12 @@ export interface QuoteOptions {
    */
   preClaim?: (
     claim: Claim,
-  ) => string | void | Promise<void> | Promise<string | undefined>;
+  ) =>
+    | string
+    | number
+    | void
+    | Promise<void>
+    | Promise<string | number | undefined>;
   /** When counts start again, in UTC. Default: never. */
   period?: "day" | "month";
   /** Default: in memory. */
@@ -27,7 +32,7 @@ export interface QuoteOptions {
 export interface Charge {
   /** Full price of one unit, in the asset's base units. */
   price: bigint;
-  /** Units in this request, such as the calls in a batch. Default: 1. */
+  /** Units in this request, such as the calls in a batch. Default: 1, at most a million. */
   units?: number;
 }
 
@@ -39,6 +44,8 @@ export interface Claim extends Required<Charge> {
 export interface Quote extends Identity {
   /** What to charge for the whole request; `0n` is free. */
   price: bigint;
+  /** Units claimed before this request. Absent if it was not counted. */
+  used?: number;
   /** Why it is at full price: a bad sign-in, or what `preClaim` threw. */
   refused?: Error;
   /** Gives the claimed units back. Call it when you did not serve the request. */
@@ -55,6 +62,9 @@ export interface Quotes {
 /** Rates are rounded to a millionth. Not the token's decimals. */
 const RATE_PRECISION = 1_000_000;
 
+/** Each unit is priced on its own, so a huge count would block the server. */
+const MAX_UNITS = 1_000_000;
+
 export function createQuote(options: QuoteOptions): Quotes {
   const { rate, preClaim, period, store = memoryStore() } = options;
   const site = new URL(options.origin);
@@ -67,8 +77,10 @@ export function createQuote(options: QuoteOptions): Quotes {
     request: SignedRequest,
     { price, units = 1 }: Charge,
   ): Promise<Quote> => {
-    if (!Number.isSafeInteger(units) || units < 1) {
-      throw new RangeError(`units must be a positive integer, got ${units}`);
+    if (!Number.isInteger(units) || units < 1 || units > MAX_UNITS) {
+      throw new RangeError(
+        `units must be an integer from 1 to ${MAX_UNITS}, got ${units}`,
+      );
     }
     const fullPrice = {
       price: price * BigInt(units),
@@ -76,16 +88,15 @@ export function createQuote(options: QuoteOptions): Quotes {
     };
     const { address, refused } = await identify(request);
     if (!address) return { ...fullPrice, refused };
-    let countBy = address;
+    let id: unknown;
     try {
-      countBy =
-        (await preClaim?.({ address, request, price, units })) || address;
+      id = await preClaim?.({ address, request, price, units });
     } catch (error) {
       return { ...fullPrice, address, refused: asError(error) };
     }
 
     const { name, endsAt } = periodAt(new Date(), period);
-    const key = `${name}:${countBy}`;
+    const key = `${name}:${countBy(id, address)}`;
     const used = (await store.add(key, units, endsAt)) - units;
     let released: Promise<void> | undefined;
     const release = () => {
@@ -107,6 +118,7 @@ export function createQuote(options: QuoteOptions): Quotes {
       return {
         address,
         price: divideUp(price * totalRate, BigInt(RATE_PRECISION)),
+        used,
         release,
       };
     } catch (error) {
@@ -116,6 +128,13 @@ export function createQuote(options: QuoteOptions): Quotes {
   };
 
   return { identify, claim };
+}
+
+function countBy(id: unknown, address: string): string {
+  if (id === undefined || id === "") return address;
+  if (typeof id === "string" || Number.isSafeInteger(id)) return String(id);
+  // Anything else, such as a user object, would give every buyer one count.
+  throw new TypeError("preClaim must return a string, an integer or nothing");
 }
 
 function scaled(rate: number): bigint {
