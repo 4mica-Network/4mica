@@ -1,5 +1,6 @@
 export * from "@/amounts";
 export * from "@/auth";
+export { SIGN_IN_HEADER, signInHeader } from "@/auth/siwx";
 export * from "@/authorizations";
 export * from "@/client";
 export * from "@/config";

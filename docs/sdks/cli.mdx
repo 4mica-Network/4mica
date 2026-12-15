@@ -114,6 +114,8 @@ Commands that sign (`deposit`, the `withdrawals` actions, `cycles pay`, `cycles 
 
 `fetch` does not ask: `--max` is the consent. On a testnet it defaults to 1 USDC a payment; anywhere that may be real funds it needs `--max`, or `--yes` to accept that default, and stops with `MAX_REQUIRED` before sending anything otherwise. A URL or tool that charges nothing needs no wallet. `--dry-run` shows what it charges without paying. It still makes the call once, unpaid, so a URL or tool that charges nothing answers it for real.
 
+`--sign-in` tells the URL which wallet is calling, so a seller can recognize it, for example to give it free calls. It sends a signed message in x402's `SIGN-IN-WITH-X` header, with the first request. It is not a payment, but it shows the seller the wallet's address, so it is off by default, and it needs a wallet even when the URL charges nothing. It does not apply to `--mcp`.
+
 ## Paying MCP tools
 
 An MCP server can charge for a tool in 4Mica credit. `fetch --mcp` lists a server's tools, or calls one, and if it asks to be paid, pays it and calls it again:
@@ -152,6 +154,7 @@ The proxy prints its URL on standard output and a line per request on standard e
 - **`--pay-to` limits who is paid.** Repeat it for each seller address you allow.
 - **A request over `--max` or `--total` gets a 402** with the error as JSON. A request the upstream does not answer gets a 502.
 - **One proxy pays from one wallet.** Run one per wallet.
+- **`--sign-in` tells the upstream which wallet is calling**, on every request, as it does for `fetch`. The tool behind the proxy needs no changes.
 
 The proxy runs until Ctrl-C, SIGTERM, or `--idle-timeout <seconds>` without a request.
 

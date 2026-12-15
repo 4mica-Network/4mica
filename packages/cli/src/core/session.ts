@@ -6,7 +6,7 @@ import {
   networkName,
   type Settings,
 } from "./settings.js";
-import { addressFromKey } from "./wallets.js";
+import { accountFromKey, addressFromKey } from "./wallets.js";
 
 const KEY = "FOURMICA_WALLET_PRIVATE_KEY";
 
@@ -21,6 +21,26 @@ export const walletKey = (settings: Settings): string => requireKey(settings);
 /** No network call. */
 export async function walletAddress(settings: Settings): Promise<string> {
   return addressFromKey(requireKey(settings), settings.key?.file ?? KEY);
+}
+
+/**
+ * Adds a sign-in with this wallet, for the site at `url`.
+ */
+export async function addSignIn(
+  settings: Settings,
+  headers: Headers,
+  url: string,
+): Promise<void> {
+  const { SIGN_IN_HEADER, signInHeader } = await import("@4mica/sdk");
+  if (headers.has(SIGN_IN_HEADER)) return;
+  const account = await accountFromKey(
+    requireKey(settings),
+    settings.key?.file ?? KEY,
+  );
+  headers.set(
+    SIGN_IN_HEADER,
+    await signInHeader(account, url, settings.info?.caip2),
+  );
 }
 
 /**

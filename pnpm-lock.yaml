@@ -138,6 +138,9 @@ catalogs:
     '@x402/express':
       specifier: 2.33.0
       version: 2.33.0
+    '@x402/extensions':
+      specifier: 2.33.0
+      version: 2.33.0
     '@x402/fetch':
       specifier: 2.33.0
       version: 2.33.0
@@ -1592,6 +1595,9 @@ importers:
       '@types/node':
         specifier: catalog:node24
         version: 24.12.4
+      '@x402/extensions':
+        specifier: 'catalog:'
+        version: 2.33.0(bufferutil@4.1.0)(ethers@6.17.0(bufferutil@4.1.0)(utf-8-validate@5.0.10))(typescript@5.9.3)(utf-8-validate@5.0.10)
       publint:
         specifier: 'catalog:'
         version: 0.3.21

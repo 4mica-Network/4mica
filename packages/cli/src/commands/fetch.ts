@@ -33,7 +33,7 @@ import {
   requireSpendConsent,
   spendFlags,
 } from "../core/paying.js";
-import { withSession } from "../core/session.js";
+import { addSignIn, withSession } from "../core/session.js";
 import { networkName } from "../core/settings.js";
 import { EXIT, usageError } from "../errors.js";
 import { NetworkCommand } from "../network-command.js";
@@ -102,6 +102,9 @@ export default class Fetch extends NetworkCommand {
     "the request, once and unpaid: that is how a url says what it charges. " +
     "A url that charges nothing answers it for real, and that answer is " +
     "printed.\n\n" +
+    "--sign-in sends x402's SIGN-IN-WITH-X header: a signed message that " +
+    "shows the url this wallet's address. It is not a payment, but it needs " +
+    "a wallet even when the url charges nothing.\n\n" +
     "Exits 1 when the final answer is an HTTP error. A payment that was sent " +
     "for an answer that then failed is still reported, under payment, with " +
     "settled: false: the seller holds it and may redeem it.\n\n" +
@@ -132,6 +135,10 @@ export default class Fetch extends NetworkCommand {
       helpValue: "<data|@file|->",
       summary:
         "request body, or with --mcp the tool's arguments as a JSON object: a literal, @file, or - for stdin",
+    }),
+    "sign-in": Flags.boolean({
+      exclusive: ["mcp"],
+      summary: "tell the url which wallet is calling, with a signed message",
     }),
     output: Flags.string({
       char: "o",
@@ -190,11 +197,9 @@ export default class Fetch extends NetworkCommand {
         suggestions: ["drop --data, or send it with -X POST"],
       });
     }
-    const init: RequestInit = {
-      method,
-      headers: headersFrom(flags.header),
-      body,
-    };
+    const headers = headersFrom(flags.header);
+    if (flags["sign-in"]) await addSignIn(settings, headers, args.url);
+    const init: RequestInit = { method, headers, body };
 
     if (flags["dry-run"] && method !== "GET" && method !== "HEAD") {
       this.warning(

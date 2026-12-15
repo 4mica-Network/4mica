@@ -14,7 +14,8 @@ const payment = {
 };
 const client = { fetch: vi.fn(), paymentFor: vi.fn() };
 
-vi.mock("../core/session.js", () => ({
+vi.mock("../core/session.js", async (original) => ({
+  ...(await original<typeof import("../core/session.js")>()),
   withSession: vi.fn((_settings, use) => use(client)),
 }));
 
@@ -123,6 +124,36 @@ describe("fetch", () => {
     expect(json).toMatchObject({ status: 200, body: "free", payment: null });
     expect(withSession).not.toHaveBeenCalled();
     pinJson("fetch", json);
+  });
+
+  describe("--sign-in", () => {
+    const env = { FOURMICA_WALLET_PRIVATE_KEY: `0x${"11".repeat(32)}` };
+    const sent = () =>
+      new Headers(server.mock.calls[0][1]?.headers).get("SIGN-IN-WITH-X");
+
+    it("says which wallet is calling on the first request, without core", async () => {
+      server.mockImplementation(async () => new Response("free"));
+      await runCommand(Fetch, [URL_, "--sign-in", "--json"], undefined, env);
+      const signIn = JSON.parse(
+        Buffer.from(sent() ?? "", "base64").toString("utf8"),
+      );
+      expect(signIn).toMatchObject({
+        address: "0x19E7E376E7C213B7E7e7e46cc70A5dD086DAff2A",
+        domain: "api.example.com",
+      });
+      expect(withSession).not.toHaveBeenCalled();
+    });
+
+    it("is off by default", async () => {
+      await runCommand(Fetch, [URL_, "--json"], undefined, env);
+      expect(sent()).toBeNull();
+    });
+
+    it("needs a wallet, and sends nothing without one", async () => {
+      const { error } = await runCommand(Fetch, [URL_, "--sign-in"]);
+      expect(error).toMatchObject({ code: "NO_SIGNER" });
+      expect(server).not.toHaveBeenCalled();
+    });
   });
 
   it("returns a body that is not text as base64, and says so", async () => {

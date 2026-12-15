@@ -32,15 +32,12 @@ export function requireWalletName(name: string): string {
 }
 
 /** Never echoes the key, even when it is malformed. */
-export async function addressFromKey(
-  key: string,
-  where: string,
-): Promise<string> {
+export async function accountFromKey(key: string, where: string) {
   const { privateKeyToAccount } = await import("viem/accounts");
   try {
     return privateKeyToAccount(
       (key.startsWith("0x") ? key : `0x${key}`) as `0x${string}`,
-    ).address;
+    );
   } catch {
     throw configError(`${where} does not hold a valid private key`, {
       code: "BAD_SIGNER",
@@ -48,6 +45,11 @@ export async function addressFromKey(
     });
   }
 }
+
+export const addressFromKey = async (
+  key: string,
+  where: string,
+): Promise<string> => (await accountFromKey(key, where)).address;
 
 /**
  * Generates a key and writes it where only this user can read it. An

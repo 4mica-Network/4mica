@@ -143,6 +143,19 @@ describe("proxy", () => {
     });
   });
 
+  it("signs in to the upstream only with --sign-in", async () => {
+    client.fetch.mockImplementation(async () => new Response("ok"));
+    const call = async (url: string) => {
+      await fetch(url);
+    };
+    await withProxy(call);
+    await withProxy(call, ["--sign-in"]);
+    expect(client.fetch.mock.calls.map(([, init]) => init.signIn)).toEqual([
+      undefined,
+      true,
+    ]);
+  });
+
   it("answers 402 for a payment over the limits, and 502 when the upstream fails", async () => {
     await withProxy(async (url) => {
       client.fetch.mockRejectedValueOnce(

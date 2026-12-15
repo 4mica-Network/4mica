@@ -404,6 +404,12 @@ wants a checkpoint, or the payment carried a stale cycle or clock), `fetch`
 fixes it and pays once more, under the same request id, so the seller can
 redeem only one of the two.
 
+`--sign-in` tells the url which wallet is calling, so a seller can recognize
+it, for example to give it free calls. It sends a signed message in x402's
+`SIGN-IN-WITH-X` header, with the first request. It is not a payment, but it
+shows the seller this wallet's address, so it is off by default, and it needs
+a wallet even when the url charges nothing. It does not apply to `--mcp`.
+
 ### MCP tools
 
 ```bash
@@ -456,7 +462,8 @@ with the error as JSON; one the upstream does not answer, a 502.
 
 Anything on this machine that can reach the port can spend through it, so
 keep `--total` small. It pays from one wallet: run one per wallet. The
-`MAX_REQUIRED` rule is the same as for `fetch`.
+`MAX_REQUIRED` rule is the same as for `fetch`. With `--sign-in`, every
+request tells the upstream which wallet is calling, as it does for `fetch`.
 
 It runs until Ctrl-C, SIGTERM, or `--idle-timeout <seconds>` without a
 request. `--state-file <path>` lets a script start it once and reuse it: the
