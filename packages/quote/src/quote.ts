@@ -9,10 +9,15 @@ import { memoryStore, type QuoteStore } from "./store";
 export interface QuoteOptions {
   /** This API's public url. A sign-in made for another site is refused. */
   origin: string;
-  /** Share of the full price for the wallet's next unit: 0 is free, 0.5 is half. */
+  /** Share of the full price for the next unit: 0 is free, 0.5 is half. */
   rate: (call: { used: number; address: string }) => number;
-  /** Runs before a signed-in wallet's claim. Throw to refuse it: it pays full price. */
-  preClaim?: (claim: Claim) => void | Promise<void>;
+  /**
+   * Runs before a signed-in wallet's claim. Throw to refuse it: it pays full
+   * price. Return an id, such as the user's, to count by it and not by wallet.
+   */
+  preClaim?: (
+    claim: Claim,
+  ) => string | void | Promise<void> | Promise<string | undefined>;
   /** When counts start again, in UTC. Default: never. */
   period?: "day" | "month";
   /** Default: in memory. */
@@ -71,14 +76,16 @@ export function createQuote(options: QuoteOptions): Quotes {
     };
     const { address, refused } = await identify(request);
     if (!address) return { ...fullPrice, refused };
+    let countBy = address;
     try {
-      await preClaim?.({ address, request, price, units });
+      countBy =
+        (await preClaim?.({ address, request, price, units })) || address;
     } catch (error) {
       return { ...fullPrice, address, refused: asError(error) };
     }
 
     const { name, endsAt } = periodAt(new Date(), period);
-    const key = `${name}:${address}`;
+    const key = `${name}:${countBy}`;
     const used = (await store.add(key, units, endsAt)) - units;
     let released: Promise<void> | undefined;
     const release = () => {

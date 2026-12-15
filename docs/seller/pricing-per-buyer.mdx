@@ -50,14 +50,16 @@ try {
 
 Buyers sign in with their wallet on the first request. See [sign in to a seller](/buyer/make-paid-requests-automatically#sign-in-to-a-seller). A buyer that does not sign in pays full price.
 
-Calls are counted per wallet. Wallets cost nothing to make, so for anything valuable, check the wallet in `preClaim`:
+Calls are counted per wallet by default. Wallets cost nothing to make, so for anything valuable, check the wallet in `preClaim`:
 
 ```ts
 const quotes = createQuote({
   origin: "https://api.example.com",
   rate: ({ used }) => (used < 100 ? 0 : 1),
   preClaim: async ({ address }) => {
-    if (!(await db.isCustomer(address))) throw new Error("not a customer");
+    const user = await db.userByWallet(address);
+    if (!user) throw new Error("not a customer");
+    return user.id; // count per user; return nothing to count per wallet
   },
 });
 ```

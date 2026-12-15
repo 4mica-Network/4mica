@@ -192,6 +192,20 @@ describe("claim", () => {
     expect(add).not.toHaveBeenCalled();
   });
 
+  it("counts by the id preClaim returns, across wallets", async () => {
+    const owners = new Map<string, string>([
+      [ada.address, "user-1"],
+      [bob.address, "user-1"],
+    ]);
+    const api = quotes({
+      preClaim: async ({ address }) => owners.get(address),
+    });
+    expect(await prices(api, 2)).toEqual([0n, 0n]);
+    expect(await prices(api, 1, bob)).toEqual([500n]);
+    owners.clear();
+    expect(await prices(api, 1, bob)).toEqual([0n]);
+  });
+
   it("does not run preClaim without a sign-in", async () => {
     const preClaim = vi.fn();
     await quotes({ preClaim }).claim({ headers: {} }, { price: PRICE });

@@ -45,7 +45,7 @@ Buyers sign in with x402's `SIGN-IN-WITH-X` header: `client.fetch(url, { signIn:
 
 As in x402, a sign-in can be used again for 5 minutes, so serve your API over https. Smart-contract wallets are not supported.
 
-Calls are counted per wallet, and wallets cost nothing to make. To choose which wallets get your rates, check them in `preClaim`:
+Wallets cost nothing to make. To choose which wallets get your rates, check them in `preClaim`:
 
 ```ts
 const quotes = createQuote({
@@ -64,6 +64,16 @@ const quote = await quotes.claim(req, { price: 1000n });
 if (quote.refused) log(quote.refused.message);
 ```
 
+Calls are counted per wallet. If one user can have several, return the user's id to count per user instead:
+
+```ts
+preClaim: async ({ address }) => {
+  const user = await db.userByWallet(address);
+  if (!user) throw new Error("not a customer");
+  return user.id; // all of this user's wallets share one allowance
+},
+```
+
 An error from your own lookup, such as a database that is down, also refuses the claim. Throw your own error class if you need to tell them apart.
 
 To only check who is calling, use `identify`. It counts nothing and does not run `preClaim`:
@@ -78,7 +88,7 @@ const { address, refused } = await quotes.identify(req);
 | --- | --- | --- |
 | `origin` | required | Your API's public url. A sign-in made for another site is refused. |
 | `rate` | required | Share of the full price for the next unit, given `used` and `address`. `used` includes calls still in progress. `0` is free, `1` is full price. |
-| `preClaim` | none | Runs before a signed-in wallet's claim, with `address`, `request`, `price` and `units`. Throw to refuse it. |
+| `preClaim` | none | Runs before a signed-in wallet's claim, with `address`, `request`, `price` and `units`. Throw to refuse it, or return an id to count by. |
 | `period` | never | `"day"` or `"month"`: when counts start again, in UTC. |
 | `store` | in memory | Where counts are kept. |
 
