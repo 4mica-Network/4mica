@@ -151,6 +151,7 @@
   },
   "fourMica": {
     "@4mica/cli": "0.7.0",
+    "@4mica/quote": "0.0.0",
     "@4mica/sdk": "2.4.0",
     "@4mica/x402": "2.4.0"
   }

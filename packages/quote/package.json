@@ -1,0 +1,73 @@
+{
+  "name": "@4mica/quote",
+  "version": "0.0.0",
+  "description": "Recognize buyers by their wallet and price each call for them: free calls, discounts, volume tiers",
+  "license": "MIT",
+  "type": "module",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/4mica-Network/4mica.git",
+    "directory": "packages/quote"
+  },
+  "homepage": "https://github.com/4mica-Network/4mica/tree/main/packages/quote#readme",
+  "bugs": {
+    "url": "https://github.com/4mica-Network/4mica/issues"
+  },
+  "sideEffects": false,
+  "main": "./dist/index.cjs",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "import": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      },
+      "require": {
+        "types": "./dist/index.d.cts",
+        "default": "./dist/index.cjs"
+      }
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist"
+  ],
+  "engines": {
+    "node": ">=18"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "keywords": [
+    "4mica",
+    "x402",
+    "pricing",
+    "free-tier",
+    "sign-in-with-x"
+  ],
+  "scripts": {
+    "build": "tsup",
+    "dev": "tsup --watch",
+    "clean": "rm -rf dist",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "check:exports": "attw --pack . --profile node16 && publint --strict"
+  },
+  "dependencies": {
+    "@x402/extensions": "catalog:",
+    "viem": "catalog:"
+  },
+  "devDependencies": {
+    "@4mica/sdk": "workspace:*",
+    "@4mica/tsconfig": "workspace:*",
+    "@arethetypeswrong/cli": "catalog:",
+    "@types/node": "catalog:node24",
+    "ioredis": "catalog:",
+    "publint": "catalog:",
+    "tsup": "catalog:",
+    "typescript": "catalog:typescript-latest",
+    "vitest": "catalog:"
+  }
+}

@@ -1,0 +1,69 @@
+---
+title: "Pricing per buyer"
+description: "Recognize a buyer by its wallet and give it free calls, a discount, or a volume price."
+---
+
+`@4mica/quote` tells you who is calling and what to charge them. You decide the price with one function, and charge it with the x402 code you already have.
+
+```bash
+npm install @4mica/quote
+```
+
+```ts
+import { createQuote } from "@4mica/quote";
+
+const quotes = createQuote({
+  origin: "https://api.example.com",
+  // 100 free calls a month, the next 1,000 at half price, then full price.
+  rate: ({ used }) => (used < 100 ? 0 : used < 1100 ? 0.5 : 1),
+  period: "month",
+});
+```
+
+## Price a request
+
+1. **Claim** a quote. This counts the request and prices it.
+2. **Charge** `quote.price`. If it is `0n`, serve the request without a 402.
+3. **Release** the quote if you did not serve the request, so the buyer keeps the call.
+
+```ts
+const quote = await quotes.claim(req, { price: 1000n });
+
+try {
+  if (quote.price > 0n) {
+    const paid = await charge(req, quote.price); // your x402 code
+    if (!paid.ok) {
+      await quote.release();
+      return send402(paid);
+    }
+  }
+  return await serve(req);
+} catch (error) {
+  await quote.release();
+  throw error;
+}
+```
+
+`price` is the full price of one call in the asset's base units. For a batch, pass `units` too.
+
+## Know who is calling
+
+Buyers sign in with their wallet on the first request. See [sign in to a seller](/buyer/make-paid-requests-automatically#sign-in-to-a-seller). A buyer that does not sign in pays full price.
+
+Calls are counted per wallet. Wallets cost nothing to make, so for anything valuable, check the wallet in `preClaim`:
+
+```ts
+const quotes = createQuote({
+  origin: "https://api.example.com",
+  rate: ({ used }) => (used < 100 ? 0 : 1),
+  preClaim: async ({ address }) => {
+    if (!(await db.isCustomer(address))) throw new Error("not a customer");
+  },
+});
+```
+
+If it throws, the buyer pays full price, nothing is counted, and `quote.refused` holds the error.
+
+## Keep the counts
+
+Counts are in memory by default and are lost on restart. In production, pass `store: redisStore(client)` with an `ioredis` or `redis` client, or [your own database](https://github.com/4mica-Network/4mica/tree/main/packages/quote#stores).

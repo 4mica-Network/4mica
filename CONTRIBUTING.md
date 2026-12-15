@@ -211,8 +211,8 @@ and `pnpm test`, so both must pass to commit. For editor setup, see the
 
 ## Changesets & releases
 
-For any change to a published package (the SDK, `@4mica/x402`, or the CLI), add a
-changeset describing the change:
+For any change to a published package (the SDK, `@4mica/x402`, `@4mica/quote`, or the
+CLI), add a changeset describing the change:
 
 ```bash
 pnpm changeset
