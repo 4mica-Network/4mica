@@ -91,6 +91,25 @@ Set limits once, in `FourMica.connect({ spend })`. Amounts are written like depo
 
 `client.paymentFor(response)` returns what was paid for a response: `protocol`, `network`, `asset`, `amount` (a decimal string), `amountRaw` and `payTo`. It returns `undefined` when the request needed no payment, or when the seller failed the request without taking one.
 
+## Sign in to a seller
+
+A seller that knows which wallet is calling can treat it differently, for example by giving it some free calls. Pass `signIn`, and the request says which wallet is calling from the start, with no 402 first:
+
+```ts
+const response = await client.fetch("https://api.example.com/research", {
+  signIn: true,
+});
+```
+
+The wallet signs a short message, which goes in the `SIGN-IN-WITH-X` header that x402 defines for this. It is not a payment and cannot be used as one. It names the site it is for, and sellers following x402's checks accept it for 5 minutes. The client reuses it for that site for 2 minutes and then signs a new one, also for a paid retry, so it still passes when your clock and the seller's are up to 90 seconds apart.
+
+- **It is off by default**, because it shows the seller the wallet's address.
+- **A redirect to another site stops the request.** `client.fetch` throws `SignInRedirectError` before anything is paid, because a sign-in is only valid for the site it names. Sign in to the URL the error names instead.
+- **It does not change how you pay.** If the seller still answers 402, `client.fetch` pays within your spend limits as usual.
+- **`client.callTool` does not sign in.** This covers HTTP requests only.
+
+In the CLI, pass `--sign-in` to `4mica fetch` or `4mica proxy`.
+
 ## What your policy should handle
 
 Spend limits are coarse. Your policy handles judgment: whether the seller, route, amount, network, asset, and task context are allowed before the agent makes the request.

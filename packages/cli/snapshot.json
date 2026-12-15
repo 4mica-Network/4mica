@@ -54,6 +54,7 @@
     "@walletconnect/ethereum-provider": "2.23.4",
     "@x402/core": "2.33.0",
     "@x402/express": "2.33.0",
+    "@x402/extensions": "2.33.0",
     "@x402/fetch": "2.33.0",
     "@x402/mcp": "2.33.0",
     "accounts": "^0.14.6",
@@ -150,6 +151,7 @@
   },
   "fourMica": {
     "@4mica/cli": "0.7.0",
+    "@4mica/quote": "0.0.0",
     "@4mica/sdk": "2.4.0",
     "@4mica/x402": "2.4.0"
   }

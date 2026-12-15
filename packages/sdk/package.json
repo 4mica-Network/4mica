@@ -105,6 +105,7 @@
     "@arethetypeswrong/cli": "catalog:",
     "@coinbase/cdp-sdk": "catalog:",
     "@types/node": "catalog:node24",
+    "@x402/extensions": "catalog:",
     "publint": "catalog:",
     "tsup": "catalog:",
     "typescript": "catalog:typescript-latest",
