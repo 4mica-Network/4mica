@@ -7,9 +7,10 @@ import { privateKeyToAccount } from "viem/accounts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { SIGN_IN_HEADER, signInHeader } from "@/auth/siwx";
 import { Client } from "@/client";
-import { ConfigError } from "@/errors";
+import { ConfigError, SignInRedirectError } from "@/errors";
 import { FourMica } from "@/facade";
-import { fakeClient } from "./helpers/facade";
+import { utf8ToBase64 } from "@/x402/base64";
+import { fakeClient, SELLER, USDC } from "./helpers/facade";
 
 const account = privateKeyToAccount(`0x${"11".repeat(32)}`);
 const SITE = "https://api.example.com";
@@ -19,6 +20,17 @@ async function seller(header: string, origin = SITE) {
   const payload = parseSIWxHeader(header);
   const valid = await validateSIWxMessage(payload, new URL(origin));
   return valid.isValid ? verifySIWxSignature(payload) : valid;
+}
+
+/** The same, at a seller whose clock is `skew` ms ahead of this one. */
+async function sellerAhead(header: string, skew: number) {
+  const now = Date.now();
+  vi.setSystemTime(now + skew);
+  try {
+    return await seller(header);
+  } finally {
+    vi.setSystemTime(now);
+  }
 }
 
 afterEach(() => {
@@ -47,11 +59,12 @@ describe("signInHeader", () => {
     });
   });
 
-  it("passes at a seller whose clock is a little behind", async () => {
+  it.each([
+    -80_000, 80_000,
+  ])("passes at a seller whose clock is %i ms ahead", async (skew) => {
     vi.useFakeTimers({ toFake: ["Date"] });
     const header = await signInHeader(account, SITE);
-    vi.setSystemTime(Date.now() - 20_000);
-    expect(await seller(header)).toMatchObject({ isValid: true });
+    expect(await sellerAhead(header, skew)).toMatchObject({ isValid: true });
   });
 
   it("refuses a url that is not http(s)", async () => {
@@ -64,6 +77,27 @@ describe("FourMica.fetch with signIn", () => {
   const fetchFn = vi.fn(async (_request: Request) => new Response("ok"));
   const headers = () =>
     fetchFn.mock.calls.map(([request]) => request.headers.get(SIGN_IN_HEADER));
+  const challenge = () =>
+    new Response("{}", {
+      status: 402,
+      headers: {
+        "PAYMENT-REQUIRED": utf8ToBase64(
+          JSON.stringify({
+            x402Version: 2,
+            resource: { url: `${SITE}/data` },
+            accepts: [
+              {
+                scheme: "4mica-credit",
+                network: "eip155:84532",
+                asset: USDC,
+                amount: "10000",
+                payTo: SELLER,
+              },
+            ],
+          }),
+        ),
+      },
+    });
   let client: FourMica;
 
   beforeEach(async () => {
@@ -94,19 +128,38 @@ describe("FourMica.fetch with signIn", () => {
     expect(signMessage).not.toHaveBeenCalled();
   });
 
-  it("reuses a signature while the seller accepts it, then signs again", async () => {
+  it("reuses a signature for two minutes, then signs again", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     const call = () => client.fetch(SITE, { signIn: true });
     await Promise.all([call(), call()]);
-    vi.advanceTimersByTime(3.9 * 60_000);
+    vi.advanceTimersByTime(1.9 * 60_000);
     await call();
     expect(signMessage).toHaveBeenCalledOnce();
-    expect(await seller(headers()[2] ?? "")).toMatchObject({ isValid: true });
+    for (const skew of [-80_000, 0, 80_000]) {
+      expect(await sellerAhead(headers()[2] ?? "", skew)).toMatchObject({
+        isValid: true,
+      });
+    }
 
-    vi.advanceTimersByTime(60_000);
+    vi.advanceTimersByTime(0.2 * 60_000);
     await call();
     expect(signMessage).toHaveBeenCalledTimes(2);
     expect(await seller(headers()[3] ?? "")).toMatchObject({ isValid: true });
+  });
+
+  it("signs again for a paid retry that comes after those two minutes", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    fetchFn.mockImplementationOnce(async () => {
+      vi.advanceTimersByTime(3 * 60_000);
+      return challenge();
+    });
+    const answer = await client.fetch(`${SITE}/data`, { signIn: true });
+    expect(await answer.text()).toBe("ok");
+    const [unpaid, paid] = fetchFn.mock.calls.map(([request]) => request);
+    expect(unpaid.headers.has("PAYMENT-SIGNATURE")).toBe(false);
+    expect(paid.headers.has("PAYMENT-SIGNATURE")).toBe(true);
+    expect(headers()[1]).not.toBe(headers()[0]);
+    expect(await seller(headers()[1] ?? "")).toMatchObject({ isValid: true });
   });
 
   it("signs for each site separately", async () => {
@@ -115,6 +168,61 @@ describe("FourMica.fetch with signIn", () => {
     await client.fetch(other, { signIn: true });
     expect(await seller(headers()[1] ?? "", other)).toMatchObject({
       isValid: true,
+    });
+  });
+
+  describe("when the seller redirects", () => {
+    const redirect = (location: string, status = 302) =>
+      new Response(null, { status, headers: { location } });
+    const endedAt = (url: string) =>
+      Object.defineProperties(new Response("elsewhere"), {
+        redirected: { value: true },
+        url: { value: url },
+      });
+
+    it("stops before the sign-in or a payment reaches another site", async () => {
+      fetchFn.mockResolvedValueOnce(redirect("https://www.example.com/data"));
+      const error = await client
+        .fetch(`${SITE}/data`, { signIn: true })
+        .catch((thrown) => thrown);
+      expect(error).toBeInstanceOf(SignInRedirectError);
+      expect(error).toMatchObject({
+        from: SITE,
+        to: "https://www.example.com",
+      });
+      expect(fetchFn).toHaveBeenCalledOnce();
+      expect(fetchFn.mock.calls[0][0].redirect).toBe("manual");
+    });
+
+    it("follows a redirect that stays on the site, with the body", async () => {
+      fetchFn.mockResolvedValueOnce(redirect("/v2/data", 307));
+      const answer = await client.fetch(`${SITE}/data`, {
+        signIn: true,
+        method: "POST",
+        body: "hello",
+      });
+      expect(await answer.text()).toBe("ok");
+      const followed = fetchFn.mock.calls[1][0];
+      expect(followed.redirect).toBe("follow");
+      expect(followed.url).toBe(`${SITE}/data`);
+      expect(await followed.text()).toBe("hello");
+      expect(await seller(headers()[1] ?? "")).toMatchObject({ isValid: true });
+    });
+
+    it("stops when a later hop leaves the site", async () => {
+      fetchFn
+        .mockResolvedValueOnce(redirect("/v2/data"))
+        .mockResolvedValueOnce(endedAt("https://evil.example/data"));
+      await expect(
+        client.fetch(`${SITE}/data`, { signIn: true }),
+      ).rejects.toMatchObject({ to: "https://evil.example" });
+    });
+
+    it("leaves a request that does not sign in alone", async () => {
+      fetchFn.mockResolvedValueOnce(redirect("https://www.example.com/data"));
+      const answer = await client.fetch(`${SITE}/data`);
+      expect(answer.status).toBe(302);
+      expect(fetchFn.mock.calls[0][0].redirect).toBe("follow");
     });
   });
 

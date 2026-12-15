@@ -70,7 +70,7 @@ Calls are counted per wallet. If one user can have several, return the user's id
 preClaim: async ({ address }) => {
   const user = await db.userByWallet(address);
   if (!user) throw new Error("not a customer");
-  return user.id; // all of this user's wallets share one allowance
+  return String(user.id); // all of this user's wallets share one allowance
 },
 ```
 
@@ -96,7 +96,7 @@ const { address, refused } = await quotes.identify(req);
 
 ## Stores
 
-The default store is lost on restart. To keep counts and share them between servers, pass a connected `ioredis` or `redis` client:
+The default store is lost on restart, and keeps only the 100,000 counts used last (`memoryStore({ maxKeys })` changes that). To keep counts and share them between servers, pass a connected `ioredis` or `redis` client:
 
 ```ts
 import { redisStore } from "@4mica/quote";

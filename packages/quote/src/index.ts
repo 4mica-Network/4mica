@@ -8,6 +8,7 @@ export {
   type Quotes,
 } from "./quote";
 export {
+  type MemoryStoreOptions,
   memoryStore,
   type QuoteStore,
   type RedisClient,

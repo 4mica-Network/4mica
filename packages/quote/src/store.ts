@@ -9,8 +9,17 @@ export interface QuoteStore {
   add(key: string, units: number, expiresAt?: number): Promise<number>;
 }
 
+export interface MemoryStoreOptions {
+  maxKeys?: number;
+}
+
 /** Counts in this process: lost on restart, not shared between servers. */
-export function memoryStore(): QuoteStore {
+export function memoryStore({
+  maxKeys = 100_000,
+}: MemoryStoreOptions = {}): QuoteStore {
+  if (!Number.isSafeInteger(maxKeys) || maxKeys < 1) {
+    throw new RangeError(`maxKeys must be a positive integer, got ${maxKeys}`);
+  }
   const counts = new Map<string, { total: number; expiresAt: number }>();
   let nextExpiry = Number.POSITIVE_INFINITY;
 
@@ -26,10 +35,14 @@ export function memoryStore(): QuoteStore {
   return {
     async add(key, units, expiresAt = Number.POSITIVE_INFINITY) {
       dropExpired();
-      const total = (counts.get(key)?.total ?? 0) + units;
-      if (total === 0) counts.delete(key);
-      else counts.set(key, { total, expiresAt });
+      const total = Math.max(0, (counts.get(key)?.total ?? 0) + units);
+      counts.delete(key);
+      if (total === 0) return total;
+      counts.set(key, { total, expiresAt });
       nextExpiry = Math.min(nextExpiry, expiresAt);
+      if (counts.size > maxKeys) {
+        counts.delete(counts.keys().next().value as string);
+      }
       return total;
     },
   };

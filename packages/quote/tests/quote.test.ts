@@ -57,6 +57,16 @@ describe("identify", () => {
     );
   });
 
+  it("finds the header whatever its case, or in a list", async () => {
+    const value = (await signedIn()).headers["sign-in-with-x"];
+    for (const headers of [
+      { "SIGN-IN-WITH-X": value },
+      { "Sign-In-With-X": [value] },
+    ]) {
+      expect((await quotes().identify({ headers })).address).toBe(ada.address);
+    }
+  });
+
   it("needs an http(s) origin", () => {
     expect(() => quotes({ origin: "localhost:4000" })).toThrow(TypeError);
   });
@@ -251,6 +261,38 @@ describe("claim", () => {
   it("refuses a unit count that is not a positive integer", async () => {
     const claim = quotes().claim({ headers: {} }, { price: PRICE, units: 0 });
     await expect(claim).rejects.toThrow(RangeError);
+  });
+});
+
+describe("memoryStore", () => {
+  it("keeps the counts used last, up to maxKeys", async () => {
+    const store = memoryStore({ maxKeys: 2 });
+    await store.add("a", 1);
+    await store.add("b", 1);
+    await store.add("a", 1);
+    await store.add("c", 1);
+    expect(await store.add("a", 0)).toBe(2);
+    expect(await store.add("b", 0)).toBe(0);
+  });
+
+  it("does not go below zero when a dropped count is released", async () => {
+    const store = memoryStore({ maxKeys: 1 });
+    await store.add("a", 1);
+    await store.add("b", 1);
+    expect(await store.add("a", -1)).toBe(0);
+    expect(await store.add("a", 1)).toBe(1);
+  });
+
+  it("keeps counts under a period only until it ends", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const store = memoryStore();
+    await store.add("a", 3, Date.now() + 1000);
+    vi.advanceTimersByTime(1000);
+    expect(await store.add("a", 1, Date.now() + 1000)).toBe(1);
+  });
+
+  it("needs a positive maxKeys", () => {
+    expect(() => memoryStore({ maxKeys: 0 })).toThrow(RangeError);
   });
 });
 

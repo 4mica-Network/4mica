@@ -1,6 +1,6 @@
 import type { Account } from "viem/accounts";
 import { type AmountInput, formatUnits } from "@/amounts";
-import { SIGN_IN_HEADER, SignIns } from "@/auth/siwx";
+import { fetchSignedIn, SIGN_IN_HEADER, SignIns } from "@/auth/siwx";
 import { Client } from "@/client";
 import { type Config, ConfigBuilder } from "@/config";
 import { defaultEnv, readEnv } from "@/config/env";
@@ -312,11 +312,18 @@ export class FourMica {
   ): Promise<Response> {
     const ctx = { ...(await this.payingCtx()), fetchFn: this.fetchFn };
     const request = new Request(input, init);
-    if (init?.signIn && !request.headers.has(SIGN_IN_HEADER)) {
-      request.headers.set(
-        SIGN_IN_HEADER,
-        await this.signIns.headerFor(request.url, this.home.caip2),
-      );
+    if (init?.signIn) {
+      const own = request.headers.has(SIGN_IN_HEADER);
+      ctx.fetchFn = async (resource, options) => {
+        const sent = new Request(resource, options);
+        if (!own) {
+          sent.headers.set(
+            SIGN_IN_HEADER,
+            await this.signIns.headerFor(sent.url, this.home.caip2),
+          );
+        }
+        return fetchSignedIn(this.fetchFn, sent);
+      };
     }
     return payingFetch(ctx, request);
   }

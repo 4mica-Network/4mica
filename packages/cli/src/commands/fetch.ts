@@ -198,7 +198,9 @@ export default class Fetch extends NetworkCommand {
       });
     }
     const headers = headersFrom(flags.header);
-    if (flags["sign-in"]) await addSignIn(settings, headers, args.url);
+    const send = flags["sign-in"]
+      ? await addSignIn(settings, headers, args.url)
+      : fetch;
     const init: RequestInit = { method, headers, body };
 
     if (flags["dry-run"] && method !== "GET" && method !== "HEAD") {
@@ -209,7 +211,7 @@ export default class Fetch extends NetworkCommand {
     // Unpaid first, without core: most urls charge nothing, and those need
     // no wallet and no sign-in.
     const first = await waiting(`Requesting ${args.url}`, () =>
-      fetch(args.url, init),
+      send(args.url, init),
     );
     const offers =
       first.status === 402 ? await offersInResponse(first.clone()) : [];
@@ -257,7 +259,7 @@ export default class Fetch extends NetworkCommand {
     const replaying: typeof fetch = async (input, requestInit) => {
       const answer = replay;
       replay = undefined;
-      return answer ?? fetch(input, requestInit);
+      return answer ?? send(input, requestInit);
     };
     return withSession(
       settings,

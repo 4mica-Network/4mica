@@ -114,7 +114,7 @@ Commands that sign (`deposit`, the `withdrawals` actions, `cycles pay`, `cycles 
 
 `fetch` does not ask: `--max` is the consent. On a testnet it defaults to 1 USDC a payment; anywhere that may be real funds it needs `--max`, or `--yes` to accept that default, and stops with `MAX_REQUIRED` before sending anything otherwise. A URL or tool that charges nothing needs no wallet. `--dry-run` shows what it charges without paying. It still makes the call once, unpaid, so a URL or tool that charges nothing answers it for real.
 
-`--sign-in` tells the URL which wallet is calling, so a seller can recognize it, for example to give it free calls. It sends a signed message in x402's `SIGN-IN-WITH-X` header, with the first request. It is not a payment, but it shows the seller the wallet's address, so it is off by default, and it needs a wallet even when the URL charges nothing. It does not apply to `--mcp`.
+`--sign-in` tells the URL which wallet is calling, so a seller can recognize it, for example to give it free calls. It sends a signed message in x402's `SIGN-IN-WITH-X` header, with the first request. It is not a payment, but it shows the seller the wallet's address, so it is off by default, and it needs a wallet even when the URL charges nothing. If the URL redirects to another site, the command stops with `SIGN_IN_REDIRECT` and pays nothing: run it again with that URL. It does not apply to `--mcp`.
 
 ## Paying MCP tools
 

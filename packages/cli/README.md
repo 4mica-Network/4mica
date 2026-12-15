@@ -408,7 +408,9 @@ redeem only one of the two.
 it, for example to give it free calls. It sends a signed message in x402's
 `SIGN-IN-WITH-X` header, with the first request. It is not a payment, but it
 shows the seller this wallet's address, so it is off by default, and it needs
-a wallet even when the url charges nothing. It does not apply to `--mcp`.
+a wallet even when the url charges nothing. If the url redirects to another
+site, the command stops with `SIGN_IN_REDIRECT` and pays nothing: run it again
+with that url. It does not apply to `--mcp`.
 
 ### MCP tools
 
@@ -663,6 +665,7 @@ The codes most worth handling:
 | `CHECKPOINT_REQUIRED` | core wants a checkpoint first: `4mica cycles checkpoint` |
 | `INSUFFICIENT_BALANCE`, `GAS_REQUIRED` | the wallet needs funding |
 | `NO_SIGNER` | no wallet key was found |
+| `SIGN_IN_REDIRECT` | `--sign-in` and the url redirects to another site; use that url |
 | `CANCELLED` | Ctrl-C or a no; exit 130 |
 | `UNEXPECTED` | a bug: the message has a link to report it |
 

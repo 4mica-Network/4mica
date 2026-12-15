@@ -128,8 +128,12 @@ describe("fetch", () => {
 
   describe("--sign-in", () => {
     const env = { FOURMICA_WALLET_PRIVATE_KEY: `0x${"11".repeat(32)}` };
-    const sent = () =>
-      new Headers(server.mock.calls[0][1]?.headers).get("SIGN-IN-WITH-X");
+    const sent = () => {
+      const [input, init] = server.mock.calls[0];
+      const headers =
+        input instanceof Request ? input.headers : new Headers(init?.headers);
+      return headers.get("SIGN-IN-WITH-X");
+    };
 
     it("says which wallet is calling on the first request, without core", async () => {
       server.mockImplementation(async () => new Response("free"));
@@ -147,6 +151,44 @@ describe("fetch", () => {
     it("is off by default", async () => {
       await runCommand(Fetch, [URL_, "--json"], undefined, env);
       expect(sent()).toBeNull();
+    });
+
+    it("stops at a redirect to another site, and sends nothing there", async () => {
+      server.mockImplementation(
+        async () =>
+          new Response(null, {
+            status: 301,
+            headers: { location: "https://www.example.com/report" },
+          }),
+      );
+      const { error } = await runCommand(
+        Fetch,
+        [URL_, "--sign-in"],
+        undefined,
+        env,
+      );
+      expect(error).toMatchObject({
+        code: "SIGN_IN_REDIRECT",
+        message: expect.stringContaining("https://www.example.com"),
+      });
+      expect(server).toHaveBeenCalledOnce();
+      expect(withSession).not.toHaveBeenCalled();
+    });
+
+    it("pays through the same fetch, so a paid retry stays on the site too", async () => {
+      await runCommand(Fetch, [URL_, "--sign-in", "--json"], undefined, env);
+      const [, , options] = vi.mocked(withSession).mock.calls[0];
+      server.mockImplementation(
+        async () =>
+          new Response(null, {
+            status: 302,
+            headers: { location: "https://www.example.com/report" },
+          }),
+      );
+      await (options?.fetch as typeof fetch)(URL_);
+      await expect(
+        (options?.fetch as typeof fetch)(URL_),
+      ).rejects.toMatchObject({ name: "SignInRedirectError" });
     });
 
     it("needs a wallet, and sends nothing without one", async () => {

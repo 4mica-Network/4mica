@@ -59,7 +59,7 @@ const quotes = createQuote({
   preClaim: async ({ address }) => {
     const user = await db.userByWallet(address);
     if (!user) throw new Error("not a customer");
-    return user.id; // count per user; return nothing to count per wallet
+    return String(user.id); // count per user; return nothing to count per wallet
   },
 });
 ```
@@ -68,4 +68,4 @@ If it throws, the buyer pays full price, nothing is counted, and `quote.refused`
 
 ## Keep the counts
 
-Counts are in memory by default and are lost on restart. In production, pass `store: redisStore(client)` with an `ioredis` or `redis` client, or [your own database](https://github.com/4mica-Network/4mica/tree/main/packages/quote#stores).
+Counts are in memory by default: they are lost on restart, and only the 100,000 used last are kept. In production, pass `store: redisStore(client)` with an `ioredis` or `redis` client, or [your own database](https://github.com/4mica-Network/4mica/tree/main/packages/quote#stores).

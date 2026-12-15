@@ -101,9 +101,10 @@ const response = await client.fetch("https://api.example.com/research", {
 });
 ```
 
-The wallet signs a short message, which goes in the `SIGN-IN-WITH-X` header that x402 defines for this. It is not a payment and cannot be used as one. It names the site it is for, and sellers following x402's checks accept it for 5 minutes. The client reuses it for that site and signs a new one when it is about to expire.
+The wallet signs a short message, which goes in the `SIGN-IN-WITH-X` header that x402 defines for this. It is not a payment and cannot be used as one. It names the site it is for, and sellers following x402's checks accept it for 5 minutes. The client reuses it for that site for 2 minutes and then signs a new one, also for a paid retry, so it still passes when your clock and the seller's are up to 90 seconds apart.
 
-- **It is off by default**, because it shows the seller the wallet's address. If the seller redirects the request to another site, the header goes with it.
+- **It is off by default**, because it shows the seller the wallet's address.
+- **A redirect to another site stops the request.** `client.fetch` throws `SignInRedirectError` before anything is paid, because a sign-in is only valid for the site it names. Sign in to the URL the error names instead.
 - **It does not change how you pay.** If the seller still answers 402, `client.fetch` pays within your spend limits as usual.
 - **`client.callTool` does not sign in.** This covers HTTP requests only.
 

@@ -24,23 +24,28 @@ export async function walletAddress(settings: Settings): Promise<string> {
 }
 
 /**
- * Adds a sign-in with this wallet, for the site at `url`.
+ * Adds a sign-in with this wallet, for the site at `url`, and returns the
+ * fetch to send it with: one that does not follow a redirect to another site.
  */
 export async function addSignIn(
   settings: Settings,
   headers: Headers,
   url: string,
-): Promise<void> {
-  const { SIGN_IN_HEADER, signInHeader } = await import("@4mica/sdk");
-  if (headers.has(SIGN_IN_HEADER)) return;
-  const account = await accountFromKey(
-    requireKey(settings),
-    settings.key?.file ?? KEY,
+): Promise<typeof fetch> {
+  const { SIGN_IN_HEADER, fetchSignedIn, signInHeader } = await import(
+    "@4mica/sdk"
   );
-  headers.set(
-    SIGN_IN_HEADER,
-    await signInHeader(account, url, settings.info?.caip2),
-  );
+  if (!headers.has(SIGN_IN_HEADER)) {
+    const account = await accountFromKey(
+      requireKey(settings),
+      settings.key?.file ?? KEY,
+    );
+    headers.set(
+      SIGN_IN_HEADER,
+      await signInHeader(account, url, settings.info?.caip2),
+    );
+  }
+  return (input, init) => fetchSignedIn(fetch, new Request(input, init));
 }
 
 /**

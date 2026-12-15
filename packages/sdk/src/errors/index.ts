@@ -50,6 +50,20 @@ export class RpcError extends FourMicaError {
 /** Thrown when a server response or caller input fails validation. */
 export class InvalidParamsError extends FourMicaError {}
 
+export class SignInRedirectError extends FourMicaError {
+  readonly from: string;
+  readonly to: string;
+
+  constructor(from: string, to: string) {
+    super(
+      `${from} redirects to ${to}, and a sign-in is only for the site it ` +
+        "names. Sign in to that url instead.",
+    );
+    this.from = from;
+    this.to = to;
+  }
+}
+
 // --- auth ---------------------------------------------------------------
 
 /** Base class for authentication-related errors. */

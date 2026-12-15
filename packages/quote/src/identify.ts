@@ -22,18 +22,26 @@ export interface Identity {
 export const asError = (error: unknown) =>
   error instanceof Error ? error : new Error(String(error));
 
+function signInValue(headers: SignedRequest["headers"]): string | undefined {
+  if (typeof headers.get === "function") {
+    return (headers as Headers).get(SIGN_IN_HEADER) ?? undefined;
+  }
+  const named = Object.entries(headers).find(
+    ([name]) => name.toLowerCase() === SIGN_IN_HEADER,
+  );
+  const value = named?.[1];
+  return Array.isArray(value) ? value[0] : value;
+}
+
 /** Checks the request's sign-in, if it has one. */
 export async function signedInWallet(
   { headers }: SignedRequest,
   site: URL,
 ): Promise<Identity> {
-  const header =
-    typeof headers.get === "function"
-      ? (headers as Headers).get(SIGN_IN_HEADER)
-      : (headers as Record<string, unknown>)[SIGN_IN_HEADER];
+  const header = signInValue(headers);
   if (!header) return {};
   try {
-    const message = parseSIWxHeader(String(header));
+    const message = parseSIWxHeader(header);
     const valid = await validateSIWxMessage(message, site);
     if (!valid.isValid) return { refused: new Error(valid.invalidMessage) };
     const signed = await verifySIWxSignature(message);
