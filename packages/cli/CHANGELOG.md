@@ -1,5 +1,19 @@
 # @4mica/cli
 
+## 0.8.0
+
+### Minor Changes
+
+- a1b2cfe: `4mica fetch --sign-in` and `4mica proxy --sign-in` tell the seller which
+  wallet is calling, with x402's `SIGN-IN-WITH-X` header on the first request.
+  It is a signed message, not a payment. Off by default. A url that redirects to
+  another site stops the command with `SIGN_IN_REDIRECT`.
+
+### Patch Changes
+
+- Updated dependencies [a1b2cfe]
+  - @4mica/sdk@2.5.0
+
 ## 0.7.0
 
 ### Minor Changes
