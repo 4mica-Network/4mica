@@ -113,6 +113,7 @@ const SUGGESTIONS: Record<string, string[]> = {
   NoWithdrawalRequestedError: [
     "request one with `4mica withdrawals request <amount> --asset <asset>`",
   ],
+  SignInRedirectError: ["rerun with the url it redirects to"],
   TokenNotSupportedError: ["run `4mica tokens` to list accepted tokens"],
 };
 

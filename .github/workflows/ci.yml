@@ -42,7 +42,7 @@ jobs:
       # Same scope as release.yml: the apps need runtime secrets to build and
       # are built by their own deploy workflows.
       - name: Build
-        run: pnpm turbo run build --filter='@4mica/sdk*' --filter=@4mica/cli --filter=@4mica/x402
+        run: pnpm turbo run build --filter='@4mica/sdk*' --filter=@4mica/cli --filter=@4mica/quote --filter=@4mica/x402
 
       # After the build: @4mica/sdk exports its dist/, so its consumers only
       # typecheck once it exists.

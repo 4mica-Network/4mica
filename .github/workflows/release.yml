@@ -12,7 +12,7 @@ jobs:
     name: Dependency scan
     uses: ./.github/workflows/dependency-scan.yml
     with:
-      filters: '["@4mica/cli...","@4mica/sdk...","@4mica/x402..."]'
+      filters: '["@4mica/cli...","@4mica/quote...","@4mica/sdk...","@4mica/x402..."]'
 
   release:
     name: Version & publish @4mica/sdk*
@@ -50,7 +50,7 @@ jobs:
       # Only the packages this workflow publishes. The apps need runtime secrets
       # (DATABASE_URL and friends) to build and are deployed by their own workflows.
       - name: Build
-        run: pnpm turbo run build --filter='@4mica/sdk*' --filter=@4mica/cli --filter=@4mica/x402
+        run: pnpm turbo run build --filter='@4mica/sdk*' --filter=@4mica/cli --filter=@4mica/quote --filter=@4mica/x402
 
       - name: CLI snapshot is current
         run: git diff --exit-code -- packages/cli/snapshot.json
@@ -58,7 +58,7 @@ jobs:
       # Same scope: turbo schedules `build` for every package in the graph when a task
       # depends on it, so an unscoped run would build the apps again.
       - name: Verify package exports
-        run: pnpm turbo run check:exports --filter='@4mica/sdk*' --filter=@4mica/cli --filter=@4mica/x402
+        run: pnpm turbo run check:exports --filter='@4mica/sdk*' --filter=@4mica/cli --filter=@4mica/quote --filter=@4mica/x402
 
       - name: Create Release PR or publish
         uses: changesets/action@v1

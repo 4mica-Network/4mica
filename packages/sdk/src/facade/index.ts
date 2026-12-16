@@ -1,5 +1,6 @@
 import type { Account } from "viem/accounts";
 import { type AmountInput, formatUnits } from "@/amounts";
+import { fetchSignedIn, SIGN_IN_HEADER, SignIns } from "@/auth/siwx";
 import { Client } from "@/client";
 import { type Config, ConfigBuilder } from "@/config";
 import { defaultEnv, readEnv } from "@/config/env";
@@ -17,6 +18,7 @@ import type {
   Balances,
   DepositOptions,
   DepositResult,
+  FetchOptions,
   FourMicaOptions,
   NetworkOption,
   PaymentRecord,
@@ -124,6 +126,7 @@ function toBalance(asset: AssetRef, total: bigint, locked: bigint): Balance {
 export class FourMica {
   private readonly sessions = new Map<string, Promise<NetworkSession>>();
   private readonly payments = new WeakMap<object, PaymentRecord>();
+  private readonly signIns: SignIns;
   private closing?: Promise<void>;
 
   private constructor(
@@ -133,6 +136,7 @@ export class FourMica {
     private readonly limiter: SpendLimiter,
     private readonly fetchFn: typeof fetch,
   ) {
+    this.signIns = new SignIns(signer);
     this.sessions.set(home.caip2, Promise.resolve(home));
   }
 
@@ -302,12 +306,26 @@ export class FourMica {
    * timestamp is stale, or the payment came before a checkpoint cutoff),
    * fixes it and retries once more. Anything else comes back untouched.
    */
-  async fetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
-    return payingFetch(
-      { ...(await this.payingCtx()), fetchFn: this.fetchFn },
-      input,
-      init,
-    );
+  async fetch(
+    input: RequestInfo | URL,
+    init?: FetchOptions,
+  ): Promise<Response> {
+    const ctx = { ...(await this.payingCtx()), fetchFn: this.fetchFn };
+    const request = new Request(input, init);
+    if (init?.signIn) {
+      const own = request.headers.has(SIGN_IN_HEADER);
+      ctx.fetchFn = async (resource, options) => {
+        const sent = new Request(resource, options);
+        if (!own) {
+          sent.headers.set(
+            SIGN_IN_HEADER,
+            await this.signIns.headerFor(sent.url, this.home.caip2),
+          );
+        }
+        return fetchSignedIn(this.fetchFn, sent);
+      };
+    }
+    return payingFetch(ctx, request);
   }
 
   /** Calls an MCP tool, paying it within the spend limits if it asks to be paid. */

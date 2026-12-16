@@ -163,6 +163,9 @@ export default class ProxyCommand extends NetworkCommand {
     "Anything on this machine that can reach the port can spend through " +
     "it, so keep --total small. One proxy pays from one wallet: start one " +
     "per wallet.\n\n" +
+    "--sign-in sends x402's SIGN-IN-WITH-X header with each request: a " +
+    "signed message that shows the upstream this wallet's address. It is " +
+    "not a payment.\n\n" +
     "--state-file names a file that holds its pid and url while it runs, " +
     "so a script can start it once and reuse it. Starting a second proxy " +
     "for a file whose proxy is still running fails with PROXY_RUNNING.";
@@ -209,6 +212,10 @@ export default class ProxyCommand extends NetworkCommand {
       multiple: true,
       multipleNonGreedy: true,
       summary: "only pay this address; repeat for more",
+    }),
+    "sign-in": Flags.boolean({
+      summary:
+        "tell the upstream which wallet is calling, with a signed message on each request",
     }),
     yes: Flags.boolean({
       char: "y",
@@ -290,7 +297,13 @@ export default class ProxyCommand extends NetworkCommand {
     const server = createServer((request, response) => {
       clearTimeout(idleTimer);
       inFlight += 1;
-      this.forward(client, upstream, request, response).finally(() => {
+      this.forward(
+        client,
+        upstream,
+        flags["sign-in"],
+        request,
+        response,
+      ).finally(() => {
         inFlight -= 1;
         if (inFlight === 0) {
           // Every payment sent so far has been answered. Clear them so that
@@ -352,6 +365,7 @@ export default class ProxyCommand extends NetworkCommand {
   private async forward(
     client: FourMica,
     upstream: URL,
+    signIn: boolean,
     request: IncomingMessage,
     response: ServerResponse,
   ): Promise<void> {
@@ -370,6 +384,7 @@ export default class ProxyCommand extends NetworkCommand {
         method,
         headers,
         body: body.length > 0 ? body : undefined,
+        signIn,
       });
 
       const paid = client.paymentFor(answer);

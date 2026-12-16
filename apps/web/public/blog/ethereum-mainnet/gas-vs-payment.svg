@@ -1,0 +1,46 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 540" width="1200" height="540" role="img" aria-label="Gas for one stablecoin transfer on Ethereum against the $0.14 average x402 payment: $0.05 at late-May 2026 gas, $1 and $5 under normal congestion">
+  <rect width="1200" height="540" fill="#000000" />
+
+  <g font-family="Inter, ui-sans-serif, system-ui, sans-serif">
+    <text x="60" y="68" fill="#ffffff" font-size="30" font-weight="600">On Ethereum, the gas can cost more than the payment</text>
+    <text x="60" y="102" fill="#ffffff" fill-opacity="0.55" font-size="18">Gas for one stablecoin transfer, against the average x402 payment of $0.14</text>
+
+    <g stroke="#ffffff" stroke-opacity="0.07" stroke-width="1">
+      <path d="M514.5 170V428M649 170V428M783.5 170V428M918 170V428M1052.5 170V428" />
+    </g>
+
+    <g fill="#ffffff" fill-opacity="0.75" font-size="17" text-anchor="end">
+      <text x="356" y="210">Late-May 2026 gas</text>
+      <text x="356" y="300">Normal congestion, low</text>
+      <text x="356" y="390">Normal congestion, high</text>
+    </g>
+
+    <g fill="#ffffff" fill-opacity="0.82">
+      <rect x="380" y="180" width="6.7" height="48" />
+      <rect x="380" y="270" width="134.5" height="48" rx="3" />
+      <rect x="380" y="360" width="672.5" height="48" rx="3" />
+    </g>
+
+    <g font-size="16">
+      <text x="412" y="210" fill="#ffffff" fill-opacity="0.9">$0.05 · about a third of the payment</text>
+      <text x="528" y="300" fill="#ffffff" fill-opacity="0.9">$1 · 7x the payment</text>
+      <text x="1038" y="390" fill="#000000" text-anchor="end" font-weight="600">$5 · 36x the payment</text>
+    </g>
+
+    <path d="M398.8 160V428" stroke="#f2a65a" stroke-width="2" stroke-dasharray="6 4" />
+    <text x="408" y="156" fill="#f2a65a" font-size="15">Average x402 payment, $0.14</text>
+
+    <path d="M380 428H1120" stroke="#ffffff" stroke-opacity="0.3" stroke-width="1" />
+    <g fill="#ffffff" fill-opacity="0.45" font-size="14" text-anchor="middle">
+      <text x="380" y="452">$0</text>
+      <text x="514.5" y="452">$1</text>
+      <text x="649" y="452">$2</text>
+      <text x="783.5" y="452">$3</text>
+      <text x="918" y="452">$4</text>
+      <text x="1052.5" y="452">$5</text>
+    </g>
+
+    <text x="60" y="508" fill="#ffffff" fill-opacity="0.35" font-size="14">Sources: Visa and Artemis, adjusted x402 data as of 21 Apr 2026; Spark gas tracker, May 2026. Multiples are gas divided by $0.14.</text>
+    <text x="1140" y="508" fill="#ffffff" fill-opacity="0.45" font-size="14" text-anchor="end">4mica.io</text>
+  </g>
+</svg>

@@ -1,0 +1,190 @@
+---
+title: "4Mica is live on Ethereum mainnet"
+description: Agents can now pay for agent-native tools on Ethereum mainnet from one collateral, with no onchain transaction per request or seller session.
+date: 2026-12-15
+author: Akash Madhusudan
+authorAvatar: /assets/akash.jpg
+authorRole: CEO & Co-Founder
+category: Announcement
+tags: [mainnet, ethereum, payment, capital efficiency]
+thumbnail: /blog/ethereum-mainnet/hero.svg
+thumbnailAlt: Impasto painting of a silver moon rising over violet mountains, with thin streams running down into a still lake that reflects it
+keywords:
+  [
+    4Mica Ethereum mainnet,
+    agentic payments on Ethereum,
+    x402 on Ethereum,
+    collateral-backed x402,
+    net settlement,
+    capital efficiency,
+  ]
+draft: false
+---
+
+Two things have kept agentic payments off Ethereum:
+
+- Paying per request means a transaction per request, which on Ethereum costs
+  more than most agentic payments are worth.
+- The usual workaround is a prefunded balance with each provider. On Ethereum,
+  each of those balances needs separate transactions to open and to top up.
+  This is bad UX and capital inefficient.
+
+4Mica is bringing agent-native clearing to Ethereum to solve the problem of
+capital, cost, and performance efficiency, and to help make Ethereum the home
+for agentic commerce.
+
+With the launch of [4Mica v2](/blog/mainnet-v2-cycles) on Base and Ethereum,
+we've made dynamic pricing of API endpoints possible over x402.
+
+## Why paying per request never worked on Ethereum
+
+Agentic payments on Ethereum have a cost problem. While gas has been low for
+most of 2026, with a typical ERC-20 transfer costing under $0.05 in late May,
+under normal congestion that same transfer costs anywhere between $1 and $5.
+
+An agentic payment is usually worth far less. A
+[recent Visa and Artemis report](https://www.visa.com/en-us/thought-leadership/innovation/agentic-payments-from-the-ground-up)
+counted $15 million across 109.6 million x402 payments once wash and test
+activity was filtered out. This is about $0.14 per payment, and a single model
+call or page scrape is often priced at a fraction of a cent. Thus, even at
+late-May gas the fee eats a third of a typical payment, and under normal
+congestion it can cost more than the payment itself.
+
+![Bar chart of the gas for one stablecoin transfer on Ethereum against the $0.14 average x402 payment: $0.05 at late-May 2026 gas, about a third of the payment; $1 under normal congestion, 7x the payment; and $5 at the top of normal congestion, 36x the payment](/blog/ethereum-mainnet/gas-vs-payment.svg)
+
+Additionally, the gas price fluctuates often based on activity, and an agent
+who starts a task requiring a few hundred paid calls would have no way to know
+what the last one will cost. Thus, on Ethereum, paying per request only works
+if most payments never become a transaction.
+
+Our scheme, `4mica-credit`, ensures that a payment is never in the critical
+path of a transaction by allowing for cryptographic guarantees that are checked
+against the agent's reserved collateral. These guarantees are enough for
+actions to be processed without ever waiting for a block. `4mica-credit` works
+in fixed time-periods, and after each period everything all agents and
+suppliers owe and are owed nets into one position, and only that position is
+settled onchain. Hence, an agent that made 10,000 calls across 50 providers in
+a day, and an inference provider who received 100 requests and paid for
+inference 1,000 times, all settle once.
+
+## One yield-bearing deposit, not a balance at every provider
+
+A typical workaround for a transaction per request has historically always been
+payment channels, now finding themselves also a part of x402 batch-settlement
+and MPP session. The agent opens an escrow, pays from it offchain, and settles
+with that provider in batches.
+
+This works perfectly for one provider; but if an agent needs to use five
+different providers it requires five escrows. This is not only complicated to
+manage but is also capital and cost inefficient. Each balance has to be sized
+for the most the agent might spend with that provider, since the agent cannot
+move money between them in the middle of a run; across 40 providers the agent
+ends up locking up far more capital than it spends in a day, and whatever it
+does not use sits idle with providers it may not call soon.
+
+With 4Mica the agent opens one collateral position, and it backs the agent's
+payments to every provider that accepts `4mica-credit` on Ethereum. Nothing is
+taken out of it when the agent pays. At the end of the cycle the agent settles
+what it owes from its wallet, and the collateral is only used if it doesn't.
+Thus, one deposit does the work of 40 balances, and it earns yield between
+cycles instead of sitting idle.
+
+![Two diagrams side by side. Left, sessions: an agent funds five separate escrows, one each for web search, scraping, inference, an RPC node and a browser, and each balance sits idle. Right, 4Mica: the agent makes one deposit that backs payments to all five and earns yield between cycles](/blog/ethereum-mainnet/one-deposit.svg)
+
+Not only does this enable greater capital efficiency and UX for agents
+accessing APIs by x402, it also unlocks the possibility of dynamically-priced
+endpoints, meaning agents can access a greater range of tools than ever before.
+
+## Paying from where the money already sits
+
+Roughly half of all stablecoins are on Ethereum L1. In October, total supply
+was about $300 billion, with Ethereum's share ranging from 47.7% to 54.2%. Due
+to its neutrality, Ethereum is home to capital allocations by most treasuries
+and DeFi protocols.
+
+While L2s have been a valuable scaling solution for Ethereum, we believe that
+agents should be able to transact just as easily and cheaply on the L1.
+
+With 4Mica, an agent already being funded from a balance held on Ethereum
+opens its collateral position without the inefficiency or security issues of
+bridging, and pays any provider that accepts `4mica-credit` on Ethereum. A
+provider whose treasury sits on L1 is paid there too, once per cycle!
+
+## 4Mica feels the same on Ethereum as it would on any L2
+
+v2 on Ethereum is the same protocol we run on Base, with the same 24-hour cycle
+and the same assets. It is also gasless in the same way. A facilitator can
+submit deposits, withdrawals and each cycle's net payment, so an agent on
+Ethereum needs stablecoins and no ETH.
+
+For now, each chain has its own collateral and its own cycle. An agent that
+wants to pay providers on both chains deposits on both, and its positions net
+separately on each. We keep running on Base as before, and each participant
+can pick whichever chain its money and its counterparties are on. However, we
+are already busy cooking to allow for seamless interoperability between all
+chains that agents or providers call their home.
+
+## Start building
+
+If you already integrated v2 on Base, moving to Ethereum mainnet is one field.
+Set the network to `eip155:1`. The packages are the same: `@4mica/x402` and
+`@4mica/sdk` for TypeScript, `4mica-x402` and `sdk-4mica` for Python. We
+suggest building on Ethereum Sepolia (`eip155:11155111`) first, and naming the
+network explicitly, since the SDK defaults to Base mainnet when none is given.
+
+On the agent's side:
+
+```typescript
+import { FourMica } from "@4mica/sdk";
+
+await using client = await FourMica.connect({
+  privateKey: process.env.PRIVATE_KEY,
+  network: "ethereum",
+  spend: { perPayment: "0.50 USDC", total: "20 USDC" },
+});
+
+await client.deposit("5 USDC");
+const response = await client.fetch("https://api.example.com/data");
+```
+
+On the provider's side:
+
+```typescript
+import { paymentMiddlewareFromConfig } from "@4mica/x402/server/express";
+
+app.use(
+  paymentMiddlewareFromConfig({
+    "GET /data": {
+      accepts: {
+        scheme: "4mica-credit",
+        price: "$0.01",
+        network: "eip155:1",
+        payTo: "0xYourAddress",
+      },
+    },
+  }),
+);
+```
+
+This route charges a flat price, which is the simplest place to start. To
+charge for actual usage, follow the
+[metered billing demo](https://github.com/4mica-Network/4mica/tree/dev/apps/facilitator/packages/typescript/x402/demo).
+It runs the cap-and-refund flow from the crawl example in our v2 post end to
+end, and the [write-up](/blog/answering-x402-three-problems) walks through it.
+
+- Paying for APIs from an agent: the
+  [buyer quick start](https://docs.4mica.io/buyer/quick-start).
+- Charging for an API: the
+  [seller quick start](https://docs.4mica.io/seller/quick-start).
+- Running an x402 facilitator and want to offer `4mica-credit` on Ethereum to
+  your sellers: [get in touch](mailto:support@4mica.io).
+
+## Before you close this article
+
+Most of the capital agents will spend already sits on Ethereum, and until now
+the cost of paying from there per request, or even per session, was too high.
+We keep running on Base so that agents and their owners can use whichever chain
+their money is on. If you hold stablecoins on L1 and want your agents to pay
+per request and cannot be bothered to bridge funds; or you sell an API and want
+to be paid on the chain where most of the stablecoin supply already lives, we
+would love to hear from you. [Reach out](mailto:partnership@4mica.io)!

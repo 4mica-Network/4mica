@@ -36,6 +36,11 @@ export interface FourMicaOptions {
   fetch?: typeof fetch;
 }
 
+export interface FetchOptions extends RequestInit {
+  /** Send a signed message that shows the seller this wallet's address. Default `false`. */
+  signIn?: boolean;
+}
+
 export interface NetworkOption {
   network?: string;
 }
