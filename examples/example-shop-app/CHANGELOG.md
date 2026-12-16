@@ -1,5 +1,12 @@
 # @4mica/example-shop-app
 
+## 0.0.6
+
+### Patch Changes
+
+- Updated dependencies [a1b2cfe]
+  - @4mica/sdk@2.5.0
+
 ## 0.0.5
 
 ### Patch Changes

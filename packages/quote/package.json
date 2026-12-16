@@ -1,6 +1,6 @@
 {
   "name": "@4mica/quote",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": "Recognize buyers by their wallet and price each call for them: free calls, discounts, volume tiers",
   "license": "MIT",
   "type": "module",
