@@ -23,7 +23,7 @@ use serde::{Deserialize, Serialize};
 use crate::{
     client::{
         ClientCtx, await_receipt, confirm_echoed,
-        facilitator::FacilitatorFailure,
+        facilitator::{FacilitatorFailure, already_submitted},
         model::{ClaimReceipt, PayReceipt, Route, TokenRoute},
         route,
         sig::{self, Eip2612PermitRequest},
@@ -903,7 +903,7 @@ where
 fn sponsorship_unavailable(err: &SettlementError, names_the_request: fn(&str) -> bool) -> bool {
     match err {
         SettlementError::Sponsorship(SponsorshipError::Rejected { code, .. }) => {
-            !names_the_request(code)
+            !already_submitted(code) && !names_the_request(code)
         }
         SettlementError::Sponsorship(SponsorshipError::OutcomeUnknown(_)) => false,
         SettlementError::Sponsorship(_) => true,
