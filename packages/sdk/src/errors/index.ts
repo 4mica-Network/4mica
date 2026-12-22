@@ -761,16 +761,24 @@ export class FacilitatorNotConfiguredError extends SponsorshipError {
 
 /**
  * The facilitator refused. `code` is carried verbatim so a caller can branch
- * on a code this SDK predates.
+ * on a code this SDK predates. `transaction` is set when the refusal came after
+ * broadcasting: check it on-chain before doing anything else.
  */
 export class FacilitatorRejectedError extends SponsorshipError {
   readonly code: string;
   readonly retryable: boolean;
+  readonly transaction?: string;
 
-  constructor(code: string, message: string, retryable = false) {
+  constructor(
+    code: string,
+    message: string,
+    retryable = false,
+    transaction?: string,
+  ) {
     super(`facilitator rejected the request (${code}): ${message}`);
     this.code = code;
     this.retryable = retryable;
+    this.transaction = transaction;
   }
 }
 

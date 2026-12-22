@@ -1179,6 +1179,32 @@ async fn a_rejection_naming_the_request_is_returned_rather_than_retried() -> any
     Ok(())
 }
 
+/// The hash is the caller's only way to find out what happened to a pending withdrawal.
+#[tokio::test]
+async fn a_rejection_after_broadcast_carries_the_transaction() -> anyhow::Result<()> {
+    let hash = B256::repeat_byte(0xab);
+    let mut response = rejection("settlement_pending");
+    response["transaction"] = json!(hash);
+    let (client, _signer, _log, _facilitator_log) = client_with_facilitator(response).await?;
+
+    let err = client
+        .withdraw
+        .request(Asset::Erc20(TOKEN), U256::from(AMOUNT))
+        .send()
+        .await
+        .expect_err("the withdrawal is still pending");
+
+    assert!(
+        matches!(
+            &err,
+            WithdrawError::Sponsorship(SponsorshipError::Rejected { transaction, .. })
+                if *transaction == Some(hash)
+        ),
+        "unexpected error: {err:?}"
+    );
+    Ok(())
+}
+
 /// These rejections mean the facilitator already broadcast the request. A self-funded resend
 /// would race that transaction or revert after it, at the user's expense.
 #[tokio::test]

@@ -608,7 +608,7 @@ async fn verify_deposit<S>(
     }
     Err(response
         .failure
-        .into_error(response.invalid_reason, response.invalid_message))
+        .into_error(response.invalid_reason, response.invalid_message, None))
 }
 
 /// What a deposit was asked to do, to hold the facilitator's answer against.
@@ -690,9 +690,11 @@ impl DepositResponse {
         deposited: Deposited,
     ) -> Result<DepositReceipt, DepositError> {
         if !self.success {
-            return Err(self
-                .failure
-                .into_error(self.error_reason, self.error_message));
+            return Err(self.failure.into_error(
+                self.error_reason,
+                self.error_message,
+                self.transaction,
+            ));
         }
 
         let tx_hash = self

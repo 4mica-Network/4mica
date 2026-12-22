@@ -733,6 +733,7 @@ async fn verify_pay<S>(
         response.failure,
         response.invalid_reason,
         response.invalid_message,
+        None,
     ))
 }
 
@@ -750,7 +751,7 @@ async fn verify_claim<S>(
     }
     Err(response
         .failure
-        .into_sponsorship_error(response.invalid_reason, response.invalid_message)
+        .into_sponsorship_error(response.invalid_reason, response.invalid_message, None)
         .into())
 }
 
@@ -760,9 +761,10 @@ fn pay_rejection(
     failure: FacilitatorFailure,
     reason: Option<String>,
     message: Option<String>,
+    transaction: Option<String>,
 ) -> SettlementError {
     let eip2612_nonce = failure.eip2612_nonce();
-    match failure.into_sponsorship_error(reason, message) {
+    match failure.into_sponsorship_error(reason, message, transaction) {
         SponsorshipError::Rejected { code, message, .. }
             if code == "permit2_allowance_required" =>
         {
@@ -1041,9 +1043,11 @@ impl FacilitatorClaimResponse {
     /// else has, and the receipt is refused rather than made to describe it.
     fn into_receipt(self, creditor: Address) -> Result<ClaimReceipt, SponsorshipError> {
         if !self.success {
-            return Err(self
-                .failure
-                .into_sponsorship_error(self.error_reason, self.error_message));
+            return Err(self.failure.into_sponsorship_error(
+                self.error_reason,
+                self.error_message,
+                self.transaction,
+            ));
         }
 
         let tx_hash = self
@@ -1126,6 +1130,7 @@ impl FacilitatorPayResponse {
                 self.failure,
                 self.error_reason,
                 self.error_message,
+                self.transaction,
             ));
         }
 

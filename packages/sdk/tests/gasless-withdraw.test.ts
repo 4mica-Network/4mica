@@ -150,6 +150,21 @@ describe("gasless withdrawals", () => {
     expect(calls).toEqual([]);
   });
 
+  it.each([
+    [TX_HASH, TX_HASH],
+    ["", undefined],
+  ])("carries the transaction of a rejection (%j)", async (sent, carried) => {
+    const client = withdrawClient(() => ({
+      json: { ...rejection("settlement_pending").json, transaction: sent },
+    }));
+    const failure = await client
+      .request(TOKEN_ADDRESS, AMOUNT)
+      .send()
+      .catch((err) => err);
+    expect(failure).toBeInstanceOf(FacilitatorRejectedError);
+    expect(failure.transaction).toBe(carried);
+  });
+
   it("does not retry an unknown outcome", async () => {
     const client = withdrawClient(() => ({ status: 500, text: "boom" }));
     await expect(client.request(TOKEN_ADDRESS, AMOUNT).send()).rejects.toThrow(

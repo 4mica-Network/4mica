@@ -1126,6 +1126,7 @@ async fn facilitator_passes_through_an_unknown_error_code() -> anyhow::Result<()
         "success": false,
         "errorMessage": "the relayer is on fire",
         "errorReason": "something_added_later",
+        "transaction": B256::repeat_byte(0xab),
         "extra": { "retryable": true },
     }))
     .await?;
@@ -1143,10 +1144,12 @@ async fn facilitator_passes_through_an_unknown_error_code() -> anyhow::Result<()
             code,
             message,
             retryable,
+            transaction,
         } => {
             assert_eq!(code, "something_added_later");
             assert!(message.contains("on fire"));
             assert!(retryable, "retryability must survive an unrecognised code");
+            assert_eq!(transaction, Some(B256::repeat_byte(0xab)));
         }
         other => panic!("expected a passthrough Facilitator error, got {other:?}"),
     }

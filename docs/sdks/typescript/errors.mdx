@@ -22,7 +22,7 @@ All SDK errors extend `FourMicaError`. Import the specific classes to branch on 
 | `InsufficientBalanceError` | The wallet does not hold the amount a deposit needs. Thrown before anything is signed, with `.asset`, `.needed`, and `.available`. |
 | `GasRequiredError`       | The wallet has to send its own transaction and holds no native asset for gas. |
 | `SponsorshipError`       | Base class for the gasless routes: `FacilitatorNotConfiguredError`, `FacilitatorRejectedError`, `SponsorshipTransportError`, `Permit2AllowanceRequiredError`, and `OutcomeUnknownError`. |
-| `FacilitatorRejectedError` | The facilitator refused a sponsored action. `.code` is its snake_case reason, such as `rate_limited` or `simulation_reverted`, and `.retryable` says whether trying again can help. |
+| `FacilitatorRejectedError` | The facilitator refused a sponsored action. `.code` is its snake_case reason, such as `rate_limited` or `simulation_reverted`, and `.retryable` says whether trying again can help. `.transaction` is set when the facilitator refused after broadcasting: check that hash on-chain before you send again. |
 | `OutcomeUnknownError`    | Something was sent and no usable answer came back, so it may have gone through. Do not retry before checking. See [Unknown outcomes](#unknown-outcomes). |
 | `X402Error`              | An x402 flow error: bad scheme, invalid requirements, or settlement transport. |
 | `AuthError`              | Base class for all authentication errors.                    |
