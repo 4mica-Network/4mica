@@ -64,8 +64,10 @@ export async function pollForToken(
   };
 
   while (Date.now() < deadline) {
-    await sleep(Math.min(waitMs, Math.max(deadline - Date.now(), 0)));
-    if (Date.now() >= deadline) break;
+    const left = deadline - Date.now();
+    await sleep(Math.min(waitMs, Math.max(left, 0)));
+    // A timer can fire a millisecond early, so the clock alone could allow one more poll.
+    if (waitMs >= left || Date.now() >= deadline) break;
 
     let response: Awaited<ReturnType<typeof request>>;
     try {
