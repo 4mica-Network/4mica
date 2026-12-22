@@ -1,8 +1,13 @@
-use alloy::primitives::{B256, U256};
+use alloy::primitives::{Address, B256, U256};
 use axum::{Json, Router, routing::get};
 use rpc::{
     CorePublicParameters, Guarantee, GuaranteeReceipt, PaymentRequest, PaymentRequestPayload,
     RpcProxy, ValidationRequirement,
+};
+use sdk_4mica::{
+    Asset, FlowSigner, X402Flow, X402SignedPayment,
+    error::X402Error,
+    x402::{PaymentRequirementsV2, X402Requirements},
 };
 use serde_json::json;
 use tokio::net::TcpListener;
@@ -188,6 +193,64 @@ async fn rpc_proxy_issue_guarantee_round_trip_validated_request() {
     assert_eq!(got.receipt, receipt.receipt);
     assert_eq!(got.signature, receipt.signature);
     assert_eq!(got.guarantee().expect("decodes"), guarantee);
+
+    handle.abort();
+}
+
+struct NoSigner;
+
+#[async_trait::async_trait]
+impl FlowSigner for NoSigner {
+    async fn new_payment(
+        &self,
+        _recipient: Address,
+        _amount: U256,
+        _asset: Asset,
+    ) -> Result<PaymentRequestPayload, X402Error> {
+        unreachable!("settling signs nothing")
+    }
+
+    async fn sign_payment(
+        &self,
+        _payload: PaymentRequestPayload,
+    ) -> Result<PaymentRequest, X402Error> {
+        unreachable!("settling signs nothing")
+    }
+}
+
+#[tokio::test]
+#[serial_test::file_serial]
+async fn x402_settle_reaches_a_facilitator_under_a_path() {
+    let router = Router::new().route(
+        "/x402/settle",
+        axum::routing::post(|| async { Json(json!({ "success": true })) }),
+    );
+    let Ok((base, handle)) = spawn_router(router).await else {
+        eprintln!("skipping test: failed to bind local port");
+        return;
+    };
+
+    let payment = X402SignedPayment {
+        header: String::new(),
+        envelope: json!({}),
+        x402_version: 2,
+        payload: build_validated_request(),
+    };
+    let requirements = X402Requirements::V2(PaymentRequirementsV2 {
+        scheme: "4mica-credit".into(),
+        network: "eip155:84532".into(),
+        asset: Address::ZERO.to_string(),
+        amount: "1".into(),
+        pay_to: Address::ZERO.to_string(),
+        max_timeout_seconds: 60,
+        extra: None,
+    });
+    let settled = X402Flow::new(NoSigner)
+        .expect("create flow")
+        .settle_payment(payment, requirements, &format!("{base}/x402"))
+        .await
+        .expect("settle");
+    assert_eq!(settled.settlement, json!({ "success": true }));
 
     handle.abort();
 }
