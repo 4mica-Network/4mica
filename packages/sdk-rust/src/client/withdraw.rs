@@ -30,7 +30,7 @@ use serde::{Deserialize, Serialize};
 use crate::{
     client::{
         ClientCtx, await_receipt, confirm_echoed,
-        facilitator::FacilitatorFailure,
+        facilitator::{FacilitatorFailure, already_submitted},
         model::{Asset, Route, WithdrawReceipt},
         route, sig,
     },
@@ -827,7 +827,7 @@ async fn verify<S>(ctx: &ClientCtx<S>, request: WithdrawRequest) -> Result<(), S
 fn sponsorship_unavailable(err: &WithdrawError) -> bool {
     match err {
         WithdrawError::Sponsorship(SponsorshipError::Rejected { code, .. }) => {
-            !names_the_request(code)
+            !already_submitted(code) && !names_the_request(code)
         }
         WithdrawError::Sponsorship(SponsorshipError::OutcomeUnknown(_)) => false,
         WithdrawError::Sponsorship(_) => true,

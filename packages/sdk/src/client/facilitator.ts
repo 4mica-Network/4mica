@@ -19,6 +19,13 @@ export const NAMES_THE_REQUEST: ReadonlySet<string> = new Set([
   "simulation_reverted",
 ]);
 
+// Already broadcast: a self-funded resend would race it or run after it.
+const ALREADY_SUBMITTED: ReadonlySet<string> = new Set([
+  "settlement_pending",
+  "invalid_transaction_state",
+  "duplicate_in_flight",
+]);
+
 export const NAMES_THE_CLAIM: ReadonlySet<string> = new Set([
   "invalid_payload",
   "clearing_action_unavailable",
@@ -229,7 +236,7 @@ export function sponsorshipUnavailable(
     return false;
   }
   if (err instanceof FacilitatorRejectedError) {
-    return !namesTheRequest.has(err.code);
+    return !ALREADY_SUBMITTED.has(err.code) && !namesTheRequest.has(err.code);
   }
   return err instanceof SponsorshipError;
 }

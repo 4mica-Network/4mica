@@ -199,6 +199,18 @@ describe("sponsored settlement — pay", () => {
     expect(failure.code).toBe("insufficient_funds");
   });
 
+  it("auto pay does not resend a payment already in flight", async () => {
+    const settlement = settlementClient({
+      handler: () => rejection("duplicate_in_flight"),
+    });
+    const failure = await settlement
+      .pay(CYCLE_ID)
+      .send()
+      .catch((err) => err);
+    expect(failure).toBeInstanceOf(FacilitatorRejectedError);
+    expect(failure.code).toBe("duplicate_in_flight");
+  });
+
   it("verify hits the verify route only", async () => {
     const paths: string[] = [];
     const settlement = settlementClient({
@@ -419,5 +431,17 @@ describe("sponsored settlement — claim", () => {
       .catch((err) => err);
     expect(failure).toBeInstanceOf(FacilitatorRejectedError);
     expect(failure.code).toBe("clearing_action_unavailable");
+  });
+
+  it("auto claim does not resend a claim already in flight", async () => {
+    const settlement = settlementClient({
+      handler: () => rejection("duplicate_in_flight"),
+    });
+    const failure = await settlement
+      .claim(CYCLE_ID)
+      .send()
+      .catch((err) => err);
+    expect(failure).toBeInstanceOf(FacilitatorRejectedError);
+    expect(failure.code).toBe("duplicate_in_flight");
   });
 });

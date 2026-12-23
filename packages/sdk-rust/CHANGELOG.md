@@ -1,5 +1,16 @@
 # Changelog
 
+## 2.4.1 - Unreleased
+
+### Fixed
+
+- A sponsored withdrawal, claim or payment that the facilitator already
+  submitted is no longer sent again as the caller's own transaction. On
+  withdrawals, `settlement_pending`, `invalid_transaction_state` and
+  `duplicate_in_flight` used to start the self-funded fallback, and on claims
+  and payments `duplicate_in_flight` did. Each now surfaces as
+  `SponsorshipError::Rejected`.
+
 ## 2.4.0 - 2026-12-14
 
 ### Changed
