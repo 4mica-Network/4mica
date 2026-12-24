@@ -40,7 +40,14 @@ import { NetworkCommand } from "../network-command.js";
 import { waiting } from "../ui/log.js";
 import { printable, table } from "../ui/output.js";
 
-async function offersInResponse(response: Response) {
+async function mppOffersIn(response: Response) {
+  const header = response.headers.get("WWW-Authenticate");
+  if (!header || !/(^|,)\s*Payment\s/i.test(header)) return [];
+  const { parseChallenges } = await import("@4mica/sdk");
+  return offersIn({ challenges: parseChallenges(header) });
+}
+
+async function x402OffersIn(response: Response) {
   const header = response.headers.get("PAYMENT-REQUIRED");
   try {
     return offersIn(
@@ -53,6 +60,27 @@ async function offersInResponse(response: Response) {
   } catch {
     return [];
   }
+}
+
+async function mppReceiptIn(response: Response) {
+  const header = response.headers.get("Payment-Receipt");
+  if (!header) return undefined;
+  const { parseReceipt } = await import("@4mica/sdk");
+  try {
+    const { method, reference, status, timestamp } = parseReceipt(header);
+    return {
+      method: printable(String(method)),
+      reference: printable(String(reference)),
+      status: printable(String(status)),
+      timestamp: printable(String(timestamp)),
+    };
+  } catch {
+    return undefined;
+  }
+}
+
+async function offersInResponse(response: Response) {
+  return [...(await x402OffersIn(response)), ...(await mppOffersIn(response))];
 }
 
 /**
@@ -282,8 +310,12 @@ export default class Fetch extends NetworkCommand {
               "the seller may still redeem it. `4mica cycles` shows what is owed.",
           );
         }
+        const receipt =
+          settled?.protocol === "mpp"
+            ? await mppReceiptIn(response)
+            : undefined;
         const payment = settled
-          ? { ...settled, settled: true }
+          ? { ...settled, settled: true, ...(receipt ? { receipt } : {}) }
           : sent
             ? { ...sent, settled: false }
             : null;

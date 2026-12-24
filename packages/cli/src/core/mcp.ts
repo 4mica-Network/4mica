@@ -2,13 +2,15 @@ import type { McpToolClient } from "@4mica/sdk";
 import type { CallToolResult, Client } from "@modelcontextprotocol/client";
 import { CliError, failure, usageError } from "../errors.js";
 import { printable } from "../ui/output.js";
-import { parseSignedPayment } from "./net.js";
+import { parseMppCredential, parseSignedPayment } from "./net.js";
 import { recordPayment } from "./outcome.js";
 import { bodyFrom } from "./paying.js";
 
 export const PAYMENT_META = "x402/payment";
+export const MPP_CREDENTIAL_META = "org.paymentauth/credential";
+const MPP_PAYMENT_REQUIRED_META = "org.paymentauth/payment-required";
 
-const PAYMENT_REQUIRED_CODES = new Set([402, -32042]);
+const PAYMENT_REQUIRED_CODES = new Set([402, -32042, -32043]);
 const REQUEST_TIMEOUT = "REQUEST_TIMEOUT";
 
 export function mcpUrl(url: string): URL {
@@ -78,10 +80,15 @@ export function mcpError(
 }
 
 const isPaymentRequest = (value: unknown): boolean => {
-  const required = value as { x402Version?: unknown; accepts?: unknown };
+  const required = value as {
+    x402Version?: unknown;
+    accepts?: unknown;
+    challenges?: unknown;
+  };
   return (
-    (required?.x402Version === 1 || required?.x402Version === 2) &&
-    Array.isArray(required.accepts)
+    ((required?.x402Version === 1 || required?.x402Version === 2) &&
+      Array.isArray(required.accepts)) ||
+    Array.isArray(required?.challenges)
   );
 };
 
@@ -95,6 +102,8 @@ export function paymentRequestIn(answer: unknown): unknown {
     return error.data;
   }
   const result = answer as Partial<CallToolResult>;
+  const asked = result?._meta?.[MPP_PAYMENT_REQUIRED_META];
+  if (isPaymentRequest(asked)) return asked;
   if (!result?.isError) return undefined;
   if (isPaymentRequest(result.structuredContent)) {
     return result.structuredContent;
@@ -185,6 +194,8 @@ export function replaying(
       }
       const payment = params._meta?.[PAYMENT_META];
       if (payment) recordPayment(parseSignedPayment(payment, url));
+      const credential = params._meta?.[MPP_CREDENTIAL_META];
+      if (credential) recordPayment(parseMppCredential(credential, url));
       return mcp.callTool(params, { timeout });
     },
   };
