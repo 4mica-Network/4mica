@@ -31,6 +31,7 @@ describe('readConfig', () => {
       fundFaucet: undefined,
       fundPerIp: 5,
       fundDailyCap: 500,
+      trustProxyHops: 0,
       cliCommand: 'npx -y @4mica/cli',
       cliNetwork: undefined,
       paidCalls: 5,
@@ -52,6 +53,7 @@ describe('readConfig', () => {
       FUND_FAUCET: '0xD9145b5F45Ad4519c7ACcD6E0A4A82e83bB8A6Dc',
       FUND_PER_IP: '2',
       FUND_DAILY_CAP: '10',
+      TRUST_PROXY_HOPS: '1',
       CLI_COMMAND: ' /tmp/4mica-local ',
       CLI_NETWORK: 'base-sepolia',
       PAID_CALLS: '3',
@@ -69,6 +71,7 @@ describe('readConfig', () => {
       fundFaucet: '0xD9145b5F45Ad4519c7ACcD6E0A4A82e83bB8A6Dc',
       fundPerIp: 2,
       fundDailyCap: 10,
+      trustProxyHops: 1,
       cliCommand: '/tmp/4mica-local',
       cliNetwork: 'base-sepolia',
       paidCalls: 3,
@@ -115,6 +118,9 @@ describe('readConfig', () => {
     ['FUND_FAUCET', 'faucet'],
     ['FUND_PER_IP', '0'],
     ['FUND_DAILY_CAP', '1.5'],
+    ['TRUST_PROXY_HOPS', '-1'],
+    ['TRUST_PROXY_HOPS', 'yes'],
+    ['TRUST_PROXY_HOPS', '9'],
     ['PAID_CALLS', 'many'],
   ])('refuses %s=%s and names the variable', (name, value) => {
     expect(() => readConfig({ ...ENV, [name]: value })).toThrow(

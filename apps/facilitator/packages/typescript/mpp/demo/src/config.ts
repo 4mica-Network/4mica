@@ -20,6 +20,7 @@ export interface Config {
   fundFaucet?: Address
   fundPerIp: number
   fundDailyCap: number
+  trustProxyHops: number
   cliCommand: string
   cliNetwork?: string
   paidCalls: number
@@ -77,6 +78,16 @@ function positiveInteger(env: Env, name: string, fallback: number, max?: number)
   }
   if (max !== undefined && parsed > max) {
     throw new ConfigError(name, `must be at most ${max}, got "${value}"`)
+  }
+  return parsed
+}
+
+function wholeNumber(env: Env, name: string, fallback: number, max: number): number {
+  const value = text(env, name)
+  if (value === undefined) return fallback
+  const parsed = Number(value)
+  if (!/^\d+$/.test(value) || !Number.isSafeInteger(parsed) || parsed > max) {
+    throw new ConfigError(name, `must be a whole number from 0 to ${max}, got "${value}"`)
   }
   return parsed
 }
@@ -150,6 +161,7 @@ export function readConfig(env: Env): Config {
     fundFaucet: fundFaucet === undefined ? undefined : address('FUND_FAUCET', fundFaucet),
     fundPerIp: positiveInteger(env, 'FUND_PER_IP', 5),
     fundDailyCap: positiveInteger(env, 'FUND_DAILY_CAP', 500),
+    trustProxyHops: wholeNumber(env, 'TRUST_PROXY_HOPS', 0, 8),
     cliCommand: text(env, 'CLI_COMMAND') ?? 'npx -y @4mica/cli',
     cliNetwork: text(env, 'CLI_NETWORK'),
     paidCalls: positiveInteger(env, 'PAID_CALLS', 5),

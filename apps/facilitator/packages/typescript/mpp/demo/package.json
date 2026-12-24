@@ -4,8 +4,14 @@
   "private": true,
   "type": "module",
   "description": "A testnet MPP seller paid in 4Mica credit, with the page an agent follows to pay it",
+  "main": "dist/main.js",
+  "files": [
+    "dist"
+  ],
   "scripts": {
     "start": "tsx src/main.ts",
+    "build": "tsup",
+    "serve": "node dist/main.js",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
     "lint": "biome check .",
@@ -20,6 +26,7 @@
   "devDependencies": {
     "@biomejs/biome": "catalog:",
     "@types/node": "catalog:node26",
+    "tsup": "catalog:",
     "tsx": "catalog:",
     "typescript": "catalog:",
     "vitest": "catalog:"

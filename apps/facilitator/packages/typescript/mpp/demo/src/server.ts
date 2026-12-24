@@ -6,6 +6,7 @@ import { type Asset, resolveAsset } from './asset.js'
 import type { Address, Config } from './config.js'
 import type { Funder } from './funder.js'
 import { Grants } from './grants.js'
+import { clientIp } from './ip.js'
 import { renderPage } from './page.js'
 
 export interface Deps {
@@ -150,7 +151,10 @@ export function createApp(config: Config, deps: Deps): App {
       case 'GET /try.md':
         return new Response(page, { headers: { 'content-type': 'text/markdown; charset=utf-8' } })
       case 'POST /fund':
-        return fund(request, info?.ip ?? 'unknown')
+        return fund(
+          request,
+          clientIp(request.headers.get('x-forwarded-for'), info?.ip, config.trustProxyHops)
+        )
       case 'GET /paid':
         return paid(request)
       default:

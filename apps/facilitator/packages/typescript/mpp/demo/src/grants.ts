@@ -65,7 +65,8 @@ export class Grants {
     try {
       minted = await this.options.funder.mint(address)
     } catch (err) {
-      return { kind: 'failed', message: err instanceof Error ? err.message : String(err) }
+      const message = err instanceof Error ? err.message : String(err)
+      return { kind: 'failed', message: message.split('\n')[0] ?? message }
     }
     this.funded.set(key, minted.transaction)
     this.byIp.set(ip, [...recent, now])
