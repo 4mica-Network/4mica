@@ -3,7 +3,12 @@
  * node goes quiet. The gateway and viem are real; only the node is a stub,
  * so the errors are the ones viem actually raises.
  */
-import { encodeErrorResult, type Hex, parseTransaction } from "viem";
+import {
+  encodeErrorResult,
+  type Hex,
+  parseTransaction,
+  UserRejectedRequestError,
+} from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { clearingHouseAbi } from "@/abi/clearinghouse";
@@ -364,6 +369,30 @@ describe("an approval that may be out", () => {
       );
     expect(error).toMatchObject({ stage: "receipt", txHash: HASH });
     expect(rpc.broadcasts()).toHaveLength(1);
+  });
+});
+
+describe("an approval the wallet's owner rejects", () => {
+  it.each([
+    ["viem's error", new UserRejectedRequestError(new Error("denied"))],
+    [
+      "a raw EIP-1193 error",
+      Object.assign(new Error("denied"), { code: 4001 }),
+    ],
+  ])("is not asked for again as a reset (%s)", async (_, rejection) => {
+    const rpc = node();
+    const signTransaction = vi.fn().mockRejectedValue(rejection);
+    const gw = await ContractGateway.create(
+      RPC,
+      { ...SIGNER, signTransaction },
+      TREASURY,
+      CHAIN_ID,
+    );
+    await expect(gw.approveErc20(TOKEN, 5_000_000n)).rejects.toThrow(
+      /^ERC20 approve failed: /,
+    );
+    expect(signTransaction).toHaveBeenCalledTimes(1);
+    expect(rpc.broadcasts()).toEqual([]);
   });
 });
 
