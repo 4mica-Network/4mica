@@ -1,5 +1,25 @@
 # @4mica/cli
 
+## 0.9.0
+
+### Minor Changes
+
+- 35d775c: `4mica fetch`, for urls and for MCP tools, and `4mica proxy` pay Machine
+  Payments Protocol sellers that offer the `credit` method. `--dry-run` lists
+  their offers next to x402 ones.
+
+  `4mica fetch --json` adds the seller's receipt to `payment.receipt` when a
+  request was paid over MPP.
+
+### Patch Changes
+
+- 6b7a434: `4mica auth login` no longer sends one last poll in the final millisecond
+  before the code expires. That poll had no time to be answered, so a sign-in it
+  redeemed could be reported as lost.
+- Updated dependencies [35d775c]
+- Updated dependencies [5942534]
+  - @4mica/sdk@2.6.0
+
 ## 0.8.0
 
 ### Minor Changes

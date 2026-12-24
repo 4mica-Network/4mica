@@ -1,6 +1,6 @@
 {
   "name": "@4mica/mpp",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "type": "module",
   "description": "4Mica credit as a payment method for the Machine Payments Protocol (mppx)",
   "license": "MIT",
