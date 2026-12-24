@@ -128,6 +128,28 @@ describe("gasless withdrawals", () => {
     expect(failure.code).toBe("nonce_already_used");
   });
 
+  it.each([
+    "settlement_pending",
+    "invalid_transaction_state",
+    "duplicate_in_flight",
+  ])("does not resend a request the facilitator submitted (%s)", async (code) => {
+    const calls: string[] = [];
+    const gateway: Partial<ContractGateway> = {
+      requestWithdrawal: (async () => {
+        calls.push("requestWithdrawal");
+        return { transactionHash: "0xtx", status: "success" };
+      }) as never,
+    };
+    const client = withdrawClient(() => rejection(code), gateway);
+    const failure = await client
+      .request(TOKEN_ADDRESS, AMOUNT)
+      .send()
+      .catch((err) => err);
+    expect(failure).toBeInstanceOf(FacilitatorRejectedError);
+    expect(failure.code).toBe(code);
+    expect(calls).toEqual([]);
+  });
+
   it("does not retry an unknown outcome", async () => {
     const client = withdrawClient(() => ({ status: 500, text: "boom" }));
     await expect(client.request(TOKEN_ADDRESS, AMOUNT).send()).rejects.toThrow(

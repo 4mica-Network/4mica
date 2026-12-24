@@ -544,6 +544,7 @@ describe("paying fetch", () => {
   describe("with a second protocol", () => {
     const fakeProtocol = (name: string, amount: bigint): PaymentProtocol => ({
       name,
+      transports: x402Protocol.transports,
       terms: () => [
         {
           protocol: name,

@@ -31,7 +31,7 @@ export interface FourMicaOptions {
   /** Self-hosted core. */
   rpcUrl?: string;
   spend?: SpendLimits;
-  /** In order of preference. Default `["x402"]`. */
+  /** In order of preference. Default `["x402", "mpp"]`. */
   protocols?: readonly string[];
   fetch?: typeof fetch;
 }
