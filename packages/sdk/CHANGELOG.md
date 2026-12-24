@@ -1,5 +1,29 @@
 # @4mica/sdk
 
+## 2.6.0
+
+### Minor Changes
+
+- 35d775c: `client.fetch` and `client.callTool` pay Machine Payments Protocol sellers that
+  offer the `credit` method, under the same spend limits as x402. `protocols`
+  now defaults to `["x402", "mpp"]`; pass `["x402"]` to keep to x402.
+
+  `MppFlow` signs a `credit` charge for a challenge, and `parseChallenges`,
+  `serializeCredential`, `parseReceipt` and `creditReqId` read and write the
+  `Payment` headers for code that sends requests another way.
+
+  A custom `PaymentProtocol` now names its transports in `transports`, with one
+  for `http` and one for `mcp`.
+
+### Patch Changes
+
+- 5942534: A sponsored withdrawal, claim or payment that the facilitator already
+  submitted is no longer sent a second time, self-funded. On withdrawals,
+  `settlement_pending`, `invalid_transaction_state` and `duplicate_in_flight`
+  used to start the self-funded fallback, and on claims and payments
+  `duplicate_in_flight` did. Each now surfaces as a `FacilitatorRejectedError`,
+  as it does in the Python SDK.
+
 ## 2.5.0
 
 ### Minor Changes
