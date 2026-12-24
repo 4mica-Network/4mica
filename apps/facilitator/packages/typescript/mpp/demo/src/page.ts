@@ -39,6 +39,11 @@ function block(command: string): string {
   return ['   ```bash', `   ${command}`, '   ```'].join('\n')
 }
 
+export function paymentHint(config: Config): string {
+  const { asset, price, publicUrl } = config
+  return `This request costs ${price} ${asset} of testnet 4Mica credit (method "credit"). Pay by running: ${commands(config).pay}. The wallet needs collateral first: follow ${publicUrl}/try.md`
+}
+
 export function renderPage(config: Config): string {
   const run = commands(config)
   const { asset, fundAmount, paidCalls, price } = config
@@ -58,11 +63,17 @@ You need Node.js 22 or later and curl. Work in a new, empty directory. Run the s
 order, exactly as written. If a step fails, stop and report the command and its error to
 the user; do not work around it.
 
+Every command with \`--json\` prints one JSON document on standard output. Progress lines
+and notices go to standard error and are not part of the result.
+
 ## Steps
 
 1. Create a wallet. Its address is the \`address\` field of the JSON output.
 
 ${block(run.createWallet)}
+
+   The output also lists \`nextSteps\`. They are the CLI's general advice for a new wallet
+   and do not apply to this demo: steps 2 and 3 below replace them.
 
    If the answer is the error \`WALLET_EXISTS\`, this demo ran here before and that is
    fine. Select the wallet with the first command below, which prints the same \`address\`
@@ -80,8 +91,8 @@ ${block(run.balance)}
 
 ${block(run.fund)}
 
-   \`"alreadyFunded": true\` means the address got its test tokens in an earlier run. That
-   is not an error: go on.
+   The answer carries the \`transaction\` hash of the mint. \`"alreadyFunded": true\` means
+   the address got its test tokens in an earlier run. That is not an error: go on.
 
 3. Deposit the ${fundAmount} ${asset} as collateral. The deposit needs no gas from the wallet,
    and the command returns once the collateral can be spent, which can take a minute.
@@ -109,6 +120,11 @@ ${block(run.pay)}
    describes what was paid: \`payment.protocol\` is \`mpp\`, and \`payment.receipt\` is the
    seller's receipt, with \`method\` \`credit\` and \`status\` \`success\`. \`payment.settled\`
    being true means the seller accepted the payment.
+
+   \`payment.receipt.reference\` is \`<cycle>:<request>\`: the settlement cycle the payment
+   belongs to, then an id that is different for every payment. The signed guarantee
+   behind the receipt is not in \`payment\`: it is the \`guarantee\` field of the
+   base64url JSON in \`headers["payment-receipt"]\` of the same output.
 
 6. Repeat step 5 until ${requests} paid in total.
 
