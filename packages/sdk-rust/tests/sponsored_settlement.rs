@@ -566,6 +566,33 @@ async fn a_refusal_naming_the_claim_does_not_fall_back() -> anyhow::Result<()> {
     Ok(())
 }
 
+/// `duplicate_in_flight` means the facilitator is already submitting this claim; a self-funded
+/// copy would revert as `AlreadyClaimed` after paying gas.
+#[tokio::test]
+async fn a_claim_already_in_flight_is_not_resent() -> anyhow::Result<()> {
+    let (client, _signer, chain_log, _facilitator_log) =
+        test_client_with_facilitator(facilitator_refusal("duplicate_in_flight")).await?;
+
+    let err = client
+        .settlement
+        .claim(CYCLE_ID.to_string())
+        .creditor(CREDITOR)
+        .send()
+        .await
+        .expect_err("the facilitator already has this claim");
+
+    assert!(
+        matches!(
+            &err,
+            SettlementError::Sponsorship(SponsorshipError::Rejected { code, .. })
+                if code == "duplicate_in_flight"
+        ),
+        "unexpected error: {err}"
+    );
+    assert!(chain_log.lock().unwrap().broadcasts.is_empty());
+    Ok(())
+}
+
 /// A facilitator that will not pay — throttled, drained, unconfigured for the network — is no
 /// reason the claim cannot happen; the caller's own transaction goes out instead.
 #[tokio::test]
@@ -1381,6 +1408,31 @@ async fn a_refusal_naming_the_payment_does_not_fall_back() -> anyhow::Result<()>
         chain_log.lock().unwrap().broadcasts.is_empty(),
         "nothing may be broadcast when the refusal names the payment"
     );
+    Ok(())
+}
+
+/// The payment counterpart: a second, self-funded payment would revert as `AlreadyPaid`.
+#[tokio::test]
+async fn a_payment_already_in_flight_is_not_resent() -> anyhow::Result<()> {
+    let (client, _signer, chain_log, _facilitator_log) =
+        test_client_paying(TOKEN, facilitator_refusal("duplicate_in_flight")).await?;
+
+    let err = client
+        .settlement
+        .pay(CYCLE_ID.to_string())
+        .send()
+        .await
+        .expect_err("the facilitator already has this payment");
+
+    assert!(
+        matches!(
+            &err,
+            SettlementError::Sponsorship(SponsorshipError::Rejected { code, .. })
+                if code == "duplicate_in_flight"
+        ),
+        "unexpected error: {err}"
+    );
+    assert!(chain_log.lock().unwrap().broadcasts.is_empty());
     Ok(())
 }
 

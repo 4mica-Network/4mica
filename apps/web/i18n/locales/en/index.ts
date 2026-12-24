@@ -578,6 +578,46 @@ const results = await client.settle();
       },
     ],
   },
+  demo: {
+    seo: {
+      title: "Demo: An AI Agent Pays Per Call | 4Mica",
+      description:
+        "Watch an AI agent buy data in one prompt. It sets itself up, the user approves a $1 deposit once, and each call is paid at $0.0001 through 4Mica.",
+      keywords: [
+        "4Mica demo",
+        "AI agent payments demo",
+        "agentic payments",
+        "pay per call API",
+        "x402 demo",
+        "payment clearing",
+      ],
+      imageAlt: "4Mica demo of an AI agent paying per call",
+    },
+    kicker: "Demo",
+    title: "An agent buys data in one prompt",
+    lead: "One sentence is all the user types. The agent sets itself up, the user approves a $1 deposit once, and every call after that is paid with a signed guarantee.",
+    videoLabel:
+      "Screen recording of an AI agent setting up Aligned RPC, a one-time $1 deposit approval, and the agent paying $0.0001 per call",
+    steps: [
+      {
+        title: "Paste one prompt",
+        desc: "The agent reads the instructions, installs what it needs and connects itself.",
+      },
+      {
+        title: "Approve a $1 deposit, once",
+        desc: "One approval covers the whole session. Whatever is unused can be withdrawn.",
+      },
+      {
+        title: "The agent pays $0.0001 per call",
+        desc: "Six paid calls in this session, with no account, no API key and no checkout.",
+      },
+    ],
+    credit: "Recorded with Aligned RPC, which sells to agents through 4Mica.",
+    creditLink: "Visit Aligned",
+    ctaTitle: "Sell to agents the same way",
+    ctaLead:
+      "Price an endpoint per call and let agents pay as they go. 4Mica clears every payment and settles the net amount.",
+  },
   developers: {
     kicker: "Developers",
     title: "Integrate credit-backed x402 payments",

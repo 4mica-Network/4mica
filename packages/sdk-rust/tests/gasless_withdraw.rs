@@ -1179,6 +1179,41 @@ async fn a_rejection_naming_the_request_is_returned_rather_than_retried() -> any
     Ok(())
 }
 
+/// These rejections mean the facilitator already broadcast the request. A self-funded resend
+/// would race that transaction or revert after it, at the user's expense.
+#[tokio::test]
+async fn a_request_the_facilitator_already_submitted_is_not_resent() -> anyhow::Result<()> {
+    for code in [
+        "settlement_pending",
+        "invalid_transaction_state",
+        "duplicate_in_flight",
+    ] {
+        let (client, _signer, log, _facilitator_log) =
+            client_with_facilitator(rejection(code)).await?;
+
+        let err = client
+            .withdraw
+            .request(Asset::Erc20(TOKEN), U256::from(AMOUNT))
+            .send()
+            .await
+            .expect_err("the facilitator already has this request");
+
+        assert!(
+            matches!(
+                &err,
+                WithdrawError::Sponsorship(SponsorshipError::Rejected { code: got, .. })
+                    if got == code
+            ),
+            "unexpected error for {code}: {err}"
+        );
+        assert!(
+            !log.lock().unwrap().broadcast_a_transaction(),
+            "{code}: a submitted request must not be sent again"
+        );
+    }
+    Ok(())
+}
+
 #[tokio::test]
 async fn cancel_falls_back_the_same_way() -> anyhow::Result<()> {
     let (client, _signer, log, _facilitator_log) =

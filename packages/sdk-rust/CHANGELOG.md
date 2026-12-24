@@ -4,6 +4,12 @@
 
 ### Fixed
 
+- A sponsored withdrawal, claim or payment that the facilitator already
+  submitted is no longer sent again as the caller's own transaction. On
+  withdrawals, `settlement_pending`, `invalid_transaction_state` and
+  `duplicate_in_flight` used to start the self-funded fallback, and on claims
+  and payments `duplicate_in_flight` did. Each now surfaces as
+  `SponsorshipError::Rejected`.
 - Facilitator and auth URLs keep the path of the base URL. With a base such as
   `https://example.com/x402`, a settle request went to
   `https://example.com/settle` unless the base ended in a slash, and auth

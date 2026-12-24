@@ -7,6 +7,15 @@ use url::Url;
 
 use crate::error::{DepositError, SponsorshipError};
 
+/// Rejections that mean the facilitator already broadcast the transaction: a self-funded resend
+/// would race it or run after it.
+pub(super) fn already_submitted(code: &str) -> bool {
+    matches!(
+        code,
+        "settlement_pending" | "invalid_transaction_state" | "duplicate_in_flight"
+    )
+}
+
 pub(super) struct Facilitator {
     http: reqwest::Client,
     /// `None` when none was configured; every call then fails with
