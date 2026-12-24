@@ -51,11 +51,14 @@ export function startApp(overrides: Env = {}, deps: Partial<Deps> = {}) {
   const funding = fakeFunder()
   const app: App = createApp(config(overrides), { funder: funding.funder, ...deps })
   const get = (path: string, init?: RequestInit) => app(new Request(`${ORIGIN}${path}`, init))
-  const fund = (body: unknown, ip = '203.0.113.7') =>
+  const fund = (body: unknown, ip = '203.0.113.7', forwardedFor?: string) =>
     app(
       new Request(`${ORIGIN}/fund`, {
         method: 'POST',
-        headers: { 'content-type': 'application/json' },
+        headers: {
+          'content-type': 'application/json',
+          ...(forwardedFor === undefined ? {} : { 'x-forwarded-for': forwardedFor }),
+        },
         body: typeof body === 'string' ? body : JSON.stringify(body),
       }),
       { ip }
