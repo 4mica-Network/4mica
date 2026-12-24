@@ -10,6 +10,7 @@ export * from "@/errors";
 export * from "@/facade";
 export * from "@/guarantee";
 export * from "@/models";
+export * from "@/mpp/index";
 export * from "@/networks";
 export * from "@/rpc";
 export { PayerSigner } from "@/signing";

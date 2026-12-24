@@ -88,12 +88,15 @@ export interface Offer {
   payTo: string;
 }
 
-// shortcut: mirrors the SDK's x402 parsing without loading the SDK; an offer it
-// lists but the SDK rejects is harmless, as the SDK parses again before paying.
+// shortcut: mirrors the SDK's x402 and MPP parsing without loading the SDK; an
+// offer it lists but the SDK rejects is harmless, as the SDK parses again
+// before paying.
 export function offersIn(required: unknown): Offer[] {
-  const accepts = (required as { accepts?: unknown } | null)?.accepts;
-  if (!Array.isArray(accepts)) return [];
-  return accepts
+  const { accepts, challenges } = (required ?? {}) as {
+    accepts?: unknown;
+    challenges?: unknown;
+  };
+  const x402 = (Array.isArray(accepts) ? accepts : [])
     .filter((entry) => entry?.scheme === "4mica-credit")
     .map((entry) => ({
       network: printable(String(entry.network)),
@@ -101,6 +104,21 @@ export function offersIn(required: unknown): Offer[] {
       amountRaw: printable(String(entry.amount ?? entry.maxAmountRequired)),
       payTo: printable(String(entry.payTo)),
     }));
+  const mpp = (Array.isArray(challenges) ? challenges : [])
+    .filter(
+      (challenge) =>
+        challenge?.method === "credit" &&
+        challenge.intent === "charge" &&
+        typeof challenge.request === "object" &&
+        challenge.request !== null,
+    )
+    .map(({ request }) => ({
+      network: printable(`eip155:${request.methodDetails?.chainId}`),
+      asset: printable(String(request.currency)),
+      amountRaw: printable(String(request.amount)),
+      payTo: printable(String(request.recipient)),
+    }));
+  return [...x402, ...mpp];
 }
 
 export const offersTable = (offers: Offer[]): string =>

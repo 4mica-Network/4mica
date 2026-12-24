@@ -1,0 +1,27 @@
+{
+  "name": "@4mica/mpp-demo",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "A testnet MPP seller paid in 4Mica credit, with the page an agent follows to pay it",
+  "scripts": {
+    "start": "tsx src/main.ts",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit",
+    "lint": "biome check .",
+    "fmt": "biome format ."
+  },
+  "dependencies": {
+    "@4mica/mpp": "workspace:*",
+    "@4mica/sdk": "workspace:*",
+    "mppx": "catalog:",
+    "viem": "catalog:viem-mppx"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "catalog:",
+    "@types/node": "catalog:node26",
+    "tsx": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  }
+}

@@ -392,6 +392,45 @@ describe("what leaves through the wrapper", () => {
     resetOutcome();
   });
 
+  it("knows an MPP credential has gone to a seller, and leaves other Authorization headers alone", async () => {
+    const { resetOutcome, sentPayments } = await import("./outcome.js");
+    resetOutcome();
+    globalThis.fetch = async () => new Response("ok");
+    installRequestTimeout(30);
+    const encode = (value: unknown) =>
+      Buffer.from(JSON.stringify(value)).toString("base64url");
+    const credential = encode({
+      challenge: {
+        id: "c",
+        method: "credit",
+        request: encode({
+          amount: "5",
+          currency: "0xT",
+          methodDetails: { chainId: 84532 },
+          recipient: "0xS",
+        }),
+      },
+      payload: {},
+    });
+    await fetch("https://seller.example/r", {
+      headers: { Authorization: "Bearer app-token" },
+    });
+    expect(sentPayments()).toEqual([]);
+    await fetch("https://seller.example/r", {
+      headers: { "Payment-Authorization": `Payment ${credential}` },
+    });
+    expect(sentPayments()).toEqual([
+      {
+        url: "https://seller.example/r",
+        network: "eip155:84532",
+        asset: "0xT",
+        amountRaw: "5",
+        payTo: "0xS",
+      },
+    ]);
+    resetOutcome();
+  });
+
   it("writes debug lines with no query, header or body in them", async () => {
     const { runtime } = await import("./runtime.js");
     runtime.debug = true;

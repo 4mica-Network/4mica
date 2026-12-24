@@ -2,6 +2,7 @@ packages:
   - apps/*
   - apps/facilitator/packages/typescript/*
   - apps/facilitator/packages/typescript/x402/demo
+  - apps/facilitator/packages/typescript/mpp/demo
   - apps/facilitator/examples/ts_client
   - examples/*
   - packages/*
@@ -112,6 +113,7 @@ catalog:
   ky: ^2.0.2
   lint-staged: ^17.0.7
   lucide-react: ^1.17.0
+  mppx: ^0.23.9
   next: ^16.4.6
   npm-registry-fetch: ^20.0.0
   ora: ^9.4.0
@@ -167,6 +169,8 @@ catalogs:
     '@types/node': ^26.1.1
   typescript-latest:
     typescript: ^5.9.0
+  viem-mppx:
+    viem: ^2.57.19
   zod4:
     zod: ^4.6.7
 

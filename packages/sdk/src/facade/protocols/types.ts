@@ -1,4 +1,5 @@
 import type { Client } from "@/client";
+import type { McpAnswer, McpToolCall } from "@/facade/transports/mcp";
 import type { PaymentRefusal } from "@/x402/recovery";
 
 /** One payment option from a 402, independent of the protocol's wire format. */
@@ -35,6 +36,12 @@ export interface PaymentProtocol {
   settled(report: unknown): boolean | undefined;
   /** Why the seller refused a payment, from its report or the payment request it answered with; `undefined` if it gives no reason. */
   refusal?(report: unknown, required: unknown): PaymentRefusal | undefined;
+  readonly transports: PaymentTransports;
+}
+
+export interface PaymentTransports {
+  http: PaymentTransport<Request, Response>;
+  mcp: PaymentTransport<McpToolCall, McpAnswer>;
 }
 
 /** Where a payment request, a payment and the seller's report travel in one kind of call. */

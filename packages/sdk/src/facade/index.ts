@@ -29,6 +29,7 @@ import type {
   WithdrawOptions,
   WithdrawResult,
 } from "@/facade/models";
+import { mppProtocol } from "@/facade/protocols/mpp";
 import type { PaymentProtocol } from "@/facade/protocols/types";
 import { x402Protocol } from "@/facade/protocols/x402";
 import { assetRef, NetworkSession } from "@/facade/session";
@@ -51,6 +52,7 @@ export type {
   PaymentProtocol,
   PaymentTerms,
   PaymentTransport,
+  PaymentTransports,
 } from "@/facade/protocols/types";
 export type {
   McpToolCall,
@@ -60,6 +62,7 @@ export type {
 
 const PROTOCOLS: ReadonlyMap<string, PaymentProtocol> = new Map([
   ["x402", x402Protocol],
+  ["mpp", mppProtocol],
 ]);
 
 // Lets the emitted types check against a `lib` without `esnext.disposable`.
@@ -144,7 +147,7 @@ export class FourMica {
     if (options.privateKey && options.signer) {
       throw new ConfigError("pass privateKey or signer, not both");
     }
-    const protocols = (options.protocols ?? ["x402"]).map((name) => {
+    const protocols = (options.protocols ?? ["x402", "mpp"]).map((name) => {
       const protocol = PROTOCOLS.get(name);
       if (!protocol) {
         throw new ConfigError(
@@ -300,7 +303,7 @@ export class FourMica {
   }
 
   /**
-   * Pays a 4Mica 402 on a network this session has open, within the spend
+   * Pays a 4Mica 402, x402 or MPP, on a network this session has open, within the spend
    * limits, and retries once. If the seller refuses the payment for a
    * reason the payer can fix (core wants a checkpoint, the cycle or
    * timestamp is stale, or the payment came before a checkpoint cutoff),
