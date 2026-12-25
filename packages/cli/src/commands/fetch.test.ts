@@ -132,7 +132,7 @@ describe("fetch", () => {
       reference: "0xcycle:0x1",
       status: "success",
       timestamp: "2026-01-01T00:00:00.000Z",
-      guarantee: { receipt: {}, signature: "0x" },
+      guarantee: { receipt: "0xreceipt", signature: "0xsignature" },
     };
     const paid = (header: string) =>
       new Response('{"report":1}', { headers: { "Payment-Receipt": header } });
@@ -167,9 +167,24 @@ describe("fetch", () => {
             reference: "0xcycle:0x1",
             status: "success",
             timestamp: "2026-01-01T00:00:00.000Z",
+            guarantee: { receipt: "0xreceipt", signature: "0xsignature" },
           },
         },
       });
+    });
+
+    it("leaves out a guarantee that is not a receipt and a signature", async () => {
+      client.fetch.mockResolvedValue(
+        paid(
+          Buffer.from(
+            JSON.stringify({ ...receipt, guarantee: { receipt: {} } }),
+          ).toString("base64url"),
+        ),
+      );
+      const { json } = await runCommand(Fetch, [URL_, "--json"]);
+      const { payment } = json as { payment: { receipt: object } };
+      expect(payment.receipt).toMatchObject({ method: "credit" });
+      expect(payment.receipt).not.toHaveProperty("guarantee");
     });
 
     it("leaves out a receipt it cannot read", async () => {
