@@ -72,6 +72,25 @@ describe('POST /fund', () => {
     expect((await fund({ address: wallet(4) })).status).toBe(200)
   })
 
+  it('limits by the socket address and ignores X-Forwarded-For when no proxy is trusted', async () => {
+    const { fund } = startApp({ FUND_PER_IP: '1' })
+    expect((await fund({ address: wallet(1) }, '172.18.0.1', '198.51.100.1')).status).toBe(200)
+
+    const limited = await fund({ address: wallet(2) }, '172.18.0.1', '198.51.100.2')
+
+    expect(limited.status).toBe(429)
+  })
+
+  it('limits by the address the trusted proxy saw, not the one the caller claims', async () => {
+    const { fund } = startApp({ FUND_PER_IP: '1', TRUST_PROXY_HOPS: '1' })
+    expect((await fund({ address: wallet(1) }, '172.18.0.1', '198.51.100.1')).status).toBe(200)
+    expect((await fund({ address: wallet(2) }, '172.18.0.1', '198.51.100.2')).status).toBe(200)
+
+    const spoofed = await fund({ address: wallet(3) }, '172.18.0.1', '192.0.2.99, 198.51.100.2')
+
+    expect(spoofed.status).toBe(429)
+  })
+
   it('stops everyone at the daily cap, until the next day', async () => {
     let now = Date.UTC(2026, 0, 1, 23)
     const { fund, funding } = startApp({ FUND_DAILY_CAP: '2' }, { now: () => now })
@@ -94,7 +113,7 @@ describe('POST /fund', () => {
 
   it('says so when the mint fails, and does not count it', async () => {
     const { fund, funding } = startApp({ FUND_PER_IP: '1' })
-    funding.failWith(new Error('insufficient funds for gas'))
+    funding.failWith(new Error('insufficient funds for gas\n\nRequest Arguments:\n  from: 0x1'))
 
     const failed = await fund({ address: WALLET })
 

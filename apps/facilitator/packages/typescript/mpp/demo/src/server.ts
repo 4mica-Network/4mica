@@ -6,7 +6,8 @@ import { type Asset, resolveAsset } from './asset.js'
 import type { Address, Config } from './config.js'
 import type { Funder } from './funder.js'
 import { Grants } from './grants.js'
-import { renderPage } from './page.js'
+import { clientIp } from './ip.js'
+import { paymentHint, renderPage } from './page.js'
 
 export interface Deps {
   funder: Funder
@@ -18,9 +19,25 @@ export interface Deps {
 export type App = (request: Request, info?: { ip?: string }) => Promise<Response>
 
 const MAX_BODY_BYTES = 1024
+const PAYMENT_REQUIRED = 'https://paymentauth.org/problems/payment-required'
 
 function json(status: number, body: Record<string, unknown>, headers?: HeadersInit): Response {
   return Response.json(body, { status, headers })
+}
+
+async function withHint(challenge: Response, hint: string): Promise<Response> {
+  const problem: unknown = await challenge
+    .clone()
+    .json()
+    .catch(() => undefined)
+  if (typeof problem !== 'object' || problem === null) return challenge
+  if ((problem as { type?: unknown }).type !== PAYMENT_REQUIRED) return challenge
+  const headers = new Headers(challenge.headers)
+  headers.delete('content-length')
+  return new Response(JSON.stringify({ ...problem, hint }), {
+    status: challenge.status,
+    headers,
+  })
 }
 
 async function readAddress(request: Request): Promise<Address | undefined> {
@@ -41,6 +58,7 @@ async function readAddress(request: Request): Promise<Address | undefined> {
 export function createApp(config: Config, deps: Deps): App {
   const now = deps.now ?? Date.now
   const page = renderPage(config)
+  const hint = paymentHint(config)
   const grants = new Grants({
     funder: deps.funder,
     perIp: config.fundPerIp,
@@ -68,7 +86,7 @@ export function createApp(config: Config, deps: Deps): App {
     })
     return async (request) => {
       const result = await mppx.charge({ amount: config.price })(request)
-      if (result.status === 402) return result.challenge
+      if (result.status === 402) return withHint(result.challenge, hint)
       return result.withReceipt(
         Response.json({
           paid: true,
@@ -150,7 +168,10 @@ export function createApp(config: Config, deps: Deps): App {
       case 'GET /try.md':
         return new Response(page, { headers: { 'content-type': 'text/markdown; charset=utf-8' } })
       case 'POST /fund':
-        return fund(request, info?.ip ?? 'unknown')
+        return fund(
+          request,
+          clientIp(request.headers.get('x-forwarded-for'), info?.ip, config.trustProxyHops)
+        )
       case 'GET /paid':
         return paid(request)
       default:

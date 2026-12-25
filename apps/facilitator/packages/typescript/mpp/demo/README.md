@@ -48,6 +48,7 @@ Everything comes from the environment. A missing or malformed value stops the se
 | `FUND_FAUCET` | unset | Faucet contract. Set: calls `mint(address token, address to, uint256 amount)` on it, the Aave testnet faucet. Unset: calls `mint(address to, uint256 amount)` on the token itself, which the local stack's mock tokens allow. |
 | `FUND_PER_IP` | `5` | Grants one network address may take in an hour. |
 | `FUND_DAILY_CAP` | `500` | Grants the service makes in a UTC day. |
+| `TRUST_PROXY_HOPS` | `0` | How many reverse proxies in front of the service append to `X-Forwarded-For`. See [Behind a proxy](#behind-a-proxy). |
 | `CLI_COMMAND` | `npx -y @4mica/cli` | How the page tells the agent to run the 4Mica CLI. |
 | `NETWORK_LABEL` | `NETWORK` | How the page names the network to the agent. |
 | `CLI_NETWORK` | unset | When set, the page adds `--network <value>` to the deposit, fetch and balance commands. |
@@ -85,9 +86,25 @@ pnpm --filter @4mica/mpp-demo start
 
 `@4mica/mpp` and `@4mica/sdk` are consumed as built packages, so build them first: `pnpm turbo run build --filter=@4mica/mpp`.
 
+`pnpm --filter @4mica/mpp-demo build` then `serve` runs the bundled file the container runs, instead of the TypeScript source.
+
 ## Behind a proxy
 
-The per-address limit is keyed by the address of the connection. Behind a reverse proxy every request arrives from the proxy, so `FUND_PER_IP` then limits all callers together. The service does not read `X-Forwarded-For`.
+`FUND_PER_IP` is keyed by the caller's network address. With `TRUST_PROXY_HOPS=0` that is the address of the connection, and `X-Forwarded-For` is ignored, because a caller can put anything in it.
+
+Behind a reverse proxy every connection comes from the proxy, so set `TRUST_PROXY_HOPS` to the number of proxies that append to `X-Forwarded-For`. The service then counts that many entries back from the end of the header: with one proxy, the last entry, which is the address the proxy itself saw. Entries further left are the caller's own and are never used. A request whose header is missing or shorter than the hop count is keyed by the connection address.
+
+Set it to exactly the number of proxies. Too high, and a caller chooses its own key and the limit stops nothing; too low, and all callers share the proxy's address.
+
+## Deploy
+
+`pnpm --filter @4mica/mpp-demo build` bundles the service and its dependencies into the single file `dist/main.js`. That file is all a host needs: copy it as `main.mjs` to any machine with Node.js 22 or later and run `node main.mjs` with the variables above. It listens on `PORT` on every interface, so put it behind a reverse proxy that terminates TLS, and set `TRUST_PROXY_HOPS` to match.
+
+The proxy has to allow about two minutes for an answer, because `POST /fund` waits for its mint to be mined.
+
+`FUND_KEY` pays the gas of every mint. On Base Sepolia one mint used 87,902 gas and cost about 0.0000005 ETH in December 2026, so 0.001 testnet ETH covers roughly 1,900 grants at that gas price. When it runs out, `POST /fund` answers `502 mint_failed`; nothing else stops working.
+
+Do not change `MPP_SECRET_KEY` or `PUBLIC_URL` casually. The secret signs challenge ids, so a challenge issued before a change is refused after it, and the host of `PUBLIC_URL` is the realm that payers sign over.
 
 ## Test
 

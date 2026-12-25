@@ -109,7 +109,7 @@ with a checklist of what a real payment still needs:
 ○ run it in demo mode                cd my-buyer && pnpm run start
 ○ wallet to pay from                 4mica wallets create
 ○ fund the wallet                    test USDC: https://docs.4mica.io/getting-started/quickstart
-○ deposit collateral                 4mica deposit 10 --asset USDC
+○ deposit collateral                 4mica deposit <amount> --asset USDC
 ○ take the project live              set FOURMICA_WALLET_PRIVATE_KEY in my-buyer/.env
 ```
 
@@ -384,6 +384,15 @@ With `--json` the response is in `body` and the payment in `payment`, with
 reported too, with `settled: false`: the seller holds it and may redeem it,
 so it is not something to pay again. If the answer itself is lost after a
 payment was sent, the error is `OUTCOME_UNKNOWN`.
+
+A seller paid over MPP answers with a receipt, which is in `payment.receipt`.
+Its `guarantee` is the receipt 4mica signed for the payment, in the form
+`guarantees verify` reads:
+
+```bash
+4mica fetch https://api.example.com/report --json > paid.json
+jq .payment.receipt.guarantee paid.json | 4mica guarantees verify -
+```
 
 A response that is not text, such as an image, is in `body` as base64 and
 `"bodyEncoding": "base64"` says so; `-o <file>` writes the bytes as they came,
