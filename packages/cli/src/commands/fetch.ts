@@ -62,17 +62,29 @@ async function x402OffersIn(response: Response) {
   }
 }
 
+function guaranteeIn(value: unknown) {
+  if (typeof value !== "object" || value === null) return undefined;
+  const { receipt, signature } = value as Record<string, unknown>;
+  if (typeof receipt !== "string" || typeof signature !== "string") {
+    return undefined;
+  }
+  return { receipt: printable(receipt), signature: printable(signature) };
+}
+
 async function mppReceiptIn(response: Response) {
   const header = response.headers.get("Payment-Receipt");
   if (!header) return undefined;
   const { parseReceipt } = await import("@4mica/sdk");
   try {
-    const { method, reference, status, timestamp } = parseReceipt(header);
+    const parsed = parseReceipt(header);
+    const { method, reference, status, timestamp } = parsed;
+    const guarantee = guaranteeIn(parsed.guarantee);
     return {
       method: printable(String(method)),
       reference: printable(String(reference)),
       status: printable(String(status)),
       timestamp: printable(String(timestamp)),
+      ...(guarantee ? { guarantee } : {}),
     };
   } catch {
     return undefined;
