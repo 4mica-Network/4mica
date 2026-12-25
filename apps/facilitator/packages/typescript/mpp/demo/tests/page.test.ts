@@ -89,4 +89,16 @@ describe('the page an agent follows', () => {
     expect(page).toContain('method="credit"')
     expect(page).toContain('stop and report')
   })
+
+  it('says where the JSON is, and what in the output to set aside or look up', () => {
+    const page = renderPage(config())
+    const run = commands(config())
+    expect(page).toContain('one JSON document on standard output')
+    expect(page.indexOf('`nextSteps`')).toBeGreaterThan(page.indexOf(run.createWallet))
+    expect(page.indexOf('`nextSteps`')).toBeLessThan(page.indexOf(run.fund))
+    expect(page).toContain('`transaction` hash of the mint')
+    expect(page).toContain('`<cycle>:<request>`')
+    expect(page).toContain('headers["payment-receipt"]')
+    expect(page).toContain('`payment.receipt.guarantee`')
+  })
 })

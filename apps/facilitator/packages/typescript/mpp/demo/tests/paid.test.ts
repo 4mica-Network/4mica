@@ -52,6 +52,23 @@ describe('GET /paid', () => {
     expect(facilitator.calls).toEqual([])
   })
 
+  it('points the unpaid answer at its own page, not at another wallet', async () => {
+    const response = await seller.get('/paid')
+
+    expect(response.headers.get('content-type')).toBe('application/problem+json')
+    const [challenge] = parseChallenges(response.headers.get('WWW-Authenticate') ?? '')
+    const problem = await response.json()
+    expect(problem).toMatchObject({
+      type: 'https://paymentauth.org/problems/payment-required',
+      status: 402,
+      challengeId: challenge?.id,
+    })
+    expect(problem.hint).toContain('0.001 USDC')
+    expect(problem.hint).toContain(`npx -y @4mica/cli fetch ${PAID} --json`)
+    expect(problem.hint).toContain(`${ORIGIN}/try.md`)
+    expect(problem.hint).not.toContain('mpp.dev')
+  })
+
   it('serves a 4Mica buyer and hands back a credit receipt', async () => {
     const buyer = await connect()
 
@@ -87,10 +104,12 @@ describe('GET /paid', () => {
 
     expect(response.status).toBe(402)
     expect(response.headers.get('Payment-Receipt')).toBeNull()
-    expect(await response.json()).toMatchObject({
+    const problem = await response.json()
+    expect(problem).toMatchObject({
       type: 'https://paymentauth.org/problems/verification-failed',
       details: { errorReason: 'invalid_4mica_credit_payer_not_registered' },
     })
+    expect(problem.hint ?? '').not.toContain('try.md')
   })
 
   it('answers 503 while core cannot be reached, and recovers when it can', async () => {
