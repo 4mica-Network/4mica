@@ -99,5 +99,6 @@ describe('the page an agent follows', () => {
     expect(page).toContain('`transaction` hash of the mint')
     expect(page).toContain('`<cycle>:<request>`')
     expect(page).toContain('headers["payment-receipt"]')
+    expect(page).toContain('`payment.receipt.guarantee`')
   })
 })

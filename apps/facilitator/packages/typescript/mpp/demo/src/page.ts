@@ -123,8 +123,9 @@ ${block(run.pay)}
 
    \`payment.receipt.reference\` is \`<cycle>:<request>\`: the settlement cycle the payment
    belongs to, then an id that is different for every payment. The signed guarantee
-   behind the receipt is not in \`payment\`: it is the \`guarantee\` field of the
-   base64url JSON in \`headers["payment-receipt"]\` of the same output.
+   behind the receipt is the \`guarantee\` field of the base64url JSON in
+   \`headers["payment-receipt"]\` of the same output. From version 0.9.1 the CLI also
+   prints it as \`payment.receipt.guarantee\`.
 
 6. Repeat step 5 until ${requests} paid in total.
 
