@@ -102,9 +102,8 @@ export async function runInitFlow(
 
   const defaultName =
     type === "agent" ? `my-${agentRole}-agent` : `my-${type}-${framework}`;
-  const name =
+  const name = toPackageName(
     flags.name ??
-    toPackageName(
       unwrap(
         await text({
           ...io,
@@ -113,7 +112,7 @@ export async function runInitFlow(
           defaultValue: defaultName,
         }),
       ),
-    );
+  );
 
   const packageManager: PackageManager =
     flags.packageManager ??
