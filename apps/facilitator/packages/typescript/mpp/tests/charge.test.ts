@@ -13,9 +13,9 @@ import { Mppx as MppxClient } from 'mppx/client'
 import { challengeHash } from 'mppx/evm'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { credit as clientCredit } from '../src/client/index.js'
+import { clearing as clientClearing } from '../src/client/index.js'
 import { receiptReference } from '../src/methods.js'
-import { credit } from '../src/server/index.js'
+import { clearing } from '../src/server/index.js'
 import {
   CORE,
   CYCLE,
@@ -57,12 +57,12 @@ async function challenge() {
   return { response, challenge: parsed }
 }
 
-describe('credit/charge challenge', () => {
+describe('clearing/charge challenge', () => {
   it('asks in base units of the asset, on the chain 4Mica settles on', async () => {
     const { response, challenge: asked } = await challenge()
 
     expect(response.status).toBe(402)
-    expect(asked).toMatchObject({ method: 'credit', intent: 'charge', realm: REALM })
+    expect(asked).toMatchObject({ method: 'clearing', intent: 'charge', realm: REALM })
     expect(asked.request).toEqual({
       amount: '10000',
       currency: USDC,
@@ -73,7 +73,7 @@ describe('credit/charge challenge', () => {
   })
 
   it('prices in the stablecoin core lists when no asset is given', async () => {
-    const method = await credit.charge({
+    const method = await clearing.charge({
       network: 'eip155:84532',
       recipient: SELLER,
       coreUrl: CORE,
@@ -89,10 +89,10 @@ describe('credit/charge challenge', () => {
   })
 
   it('needs a facilitator and a network it can place', async () => {
-    await expect(credit.charge({ network: 'eip155:31337', recipient: SELLER })).rejects.toThrow(
+    await expect(clearing.charge({ network: 'eip155:31337', recipient: SELLER })).rejects.toThrow(
       /pass facilitatorUrl/
     )
-    await expect(credit.charge({ network: 'nowhere', recipient: SELLER })).rejects.toThrow(
+    await expect(clearing.charge({ network: 'nowhere', recipient: SELLER })).rejects.toThrow(
       /unknown network/
     )
   })
@@ -107,7 +107,7 @@ describe('a 4Mica buyer paying an mppx seller over HTTP', () => {
     expect(response.status).toBe(200)
     expect(await response.json()).toEqual({ paid: true })
     const receipt = parseReceipt(response.headers.get('Payment-Receipt') ?? '')
-    expect(receipt).toMatchObject({ method: 'credit', status: 'success', guarantee: GUARANTEE })
+    expect(receipt).toMatchObject({ method: 'clearing', status: 'success', guarantee: GUARANTEE })
     expect(receipt.reference).toMatch(new RegExp(`^${CYCLE}:0x[0-9a-f]{64}$`))
     expect(buyer.paymentFor(response)).toMatchObject({
       protocol: 'mpp',
@@ -274,10 +274,10 @@ describe('checking a credential without settling it', () => {
   })
 })
 
-describe('an mppx client with the credit method', () => {
+describe('an mppx client with the clearing method', () => {
   it('pays the same seller', async () => {
     const mppx = MppxClient.create({
-      methods: [clientCredit.charge({ client: payer.asClient })],
+      methods: [clientClearing.charge({ client: payer.asClient })],
       fetch: seller.fetch,
       polyfill: false,
     })
@@ -285,7 +285,7 @@ describe('an mppx client with the credit method', () => {
     const response = await mppx.fetch(URL_)
 
     expect(response.status).toBe(200)
-    expect(parseReceipt(response.headers.get('Payment-Receipt') ?? '').method).toBe('credit')
+    expect(parseReceipt(response.headers.get('Payment-Receipt') ?? '').method).toBe('clearing')
     expect(facilitator.settled()).toHaveLength(1)
   })
 })

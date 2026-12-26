@@ -2,7 +2,7 @@ import { type Client, PaymentRequest, PaymentRequestPayload } from '@4mica/sdk'
 import { Mppx } from 'mppx/server'
 import { vi } from 'vitest'
 
-import { credit, type SettleResponse, type VerifyResponse } from '../src/server/index.js'
+import { clearing, type SettleResponse, type VerifyResponse } from '../src/server/index.js'
 
 export const KEY = `0x${'11'.repeat(32)}`
 export const PAYER = '0x19E7E376E7C213B7E7e7e46cc70A5dD086DAff2A'
@@ -97,7 +97,7 @@ export function fakeClient(address = PAYER) {
 }
 
 export async function chargeMethod(facilitator: ReturnType<typeof fakeFacilitator>) {
-  return credit.charge({
+  return clearing.charge({
     network: 'base-sepolia',
     recipient: SELLER,
     asset: { address: USDC, decimals: 6 },

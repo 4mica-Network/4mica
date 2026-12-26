@@ -35,14 +35,14 @@ const connect = () =>
   FourMica.connect({ privateKey: KEY, network: 'base-sepolia', fetch: sellerFetch })
 
 describe('GET /paid', () => {
-  it('asks for a credit charge in the token core lists', async () => {
+  it('asks for a clearing charge in the token core lists', async () => {
     const response = await seller.get('/paid')
 
     expect(response.status).toBe(402)
     const header = response.headers.get('WWW-Authenticate') ?? ''
     expect(header.startsWith('Payment ')).toBe(true)
     const [challenge] = parseChallenges(header)
-    expect(challenge).toMatchObject({ method: 'credit', intent: 'charge', realm: 'seller.test' })
+    expect(challenge).toMatchObject({ method: 'clearing', intent: 'charge', realm: 'seller.test' })
     expect(challenge?.request).toEqual({
       amount: '1000',
       currency: USDC,
@@ -69,7 +69,7 @@ describe('GET /paid', () => {
     expect(problem.hint).not.toContain('mpp.dev')
   })
 
-  it('serves a 4Mica buyer and hands back a credit receipt', async () => {
+  it('serves a 4Mica buyer and hands back a clearing receipt', async () => {
     const buyer = await connect()
 
     const response = await buyer.fetch(PAID)
@@ -77,11 +77,11 @@ describe('GET /paid', () => {
     expect(response.status).toBe(200)
     expect(await response.json()).toEqual({
       paid: true,
-      method: 'credit',
+      method: 'clearing',
       servedAt: '2026-01-01T00:00:00.000Z',
     })
     const receipt = parseReceipt(response.headers.get('Payment-Receipt') ?? '')
-    expect(receipt).toMatchObject({ method: 'credit', status: 'success', guarantee: GUARANTEE })
+    expect(receipt).toMatchObject({ method: 'clearing', status: 'success', guarantee: GUARANTEE })
     expect(receipt.reference.startsWith(`${CYCLE}:0x`)).toBe(true)
     expect(buyer.paymentFor(response)).toMatchObject({ protocol: 'mpp', amount: '0.001' })
     const [settled] = facilitator.settled()

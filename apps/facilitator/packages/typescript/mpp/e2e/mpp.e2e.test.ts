@@ -3,7 +3,7 @@ import { Mppx } from 'mppx/client'
 import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
-import { credit } from '../src/client/index.js'
+import { clearing } from '../src/client/index.js'
 import {
   awaitNextCycle,
   connectBuyer,
@@ -34,7 +34,7 @@ describe('@4mica/mpp against the local stack', () => {
     expect(response.status).toBe(200)
     expect(await response.json()).toEqual({ paid: true })
     const receipt = receiptOf(response)
-    expect(receipt).toMatchObject({ method: 'credit', status: 'success' })
+    expect(receipt).toMatchObject({ method: 'clearing', status: 'success' })
 
     const guarantee = await buyer.client.payment.verifyGuarantee(
       GuaranteeReceipt.fromRpc(receipt?.guarantee)
@@ -48,10 +48,10 @@ describe('@4mica/mpp against the local stack', () => {
     expect(buyer.session.paymentFor(response)?.protocol).toBe('mpp')
   })
 
-  it('pays an mppx client carrying the credit method', async () => {
+  it('pays an mppx client carrying the clearing method', async () => {
     const buyer = await connectBuyer(stack, stack.payerKey)
     const mppx = Mppx.create({
-      methods: [credit.charge({ client: buyer.client })],
+      methods: [clearing.charge({ client: buyer.client })],
       polyfill: false,
     })
 

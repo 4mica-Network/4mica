@@ -156,4 +156,4 @@ export async function charge(config: ChargeConfig): Promise<ChargeServer> {
   })
 }
 
-export const credit = { charge }
+export const clearing = { charge }

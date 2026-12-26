@@ -1,8 +1,8 @@
 # @4mica/mpp
 
-4Mica credit as a payment method for the [Machine Payments Protocol](https://mpp.dev), built on [`mppx`](https://www.npmjs.com/package/mppx).
+4Mica clearing as a payment method for the [Machine Payments Protocol](https://mpp.dev), built on [`mppx`](https://www.npmjs.com/package/mppx).
 
-The method is named `credit` and supports the `charge` intent. A buyer pays by signing a 4Mica payment authorization against their collateral; the seller's facilitator turns it into a guarantee, and the seller serves the request. Nothing moves on-chain per request: the guarantee is the payment, and it settles when the cycle closes.
+The method is named `clearing` and supports the `charge` intent. A buyer pays by signing a 4Mica payment authorization against their collateral; the seller's facilitator turns it into a guarantee, and the seller serves the request. Nothing moves on-chain per request: the guarantee is the payment, and it settles when the cycle closes.
 
 ## Installation
 
@@ -14,15 +14,15 @@ pnpm install @4mica/mpp mppx
 
 ## Seller
 
-`credit.charge` resolves the asset and the facilitator once, then returns a method you hand to `mppx`.
+`clearing.charge` resolves the asset and the facilitator once, then returns a method you hand to `mppx`.
 
 ```ts
-import { credit } from "@4mica/mpp/server";
+import { clearing } from "@4mica/mpp/server";
 import { Mppx } from "mppx/server";
 
 const mppx = Mppx.create({
   methods: [
-    await credit.charge({
+    await clearing.charge({
       network: "base",
       recipient: "0xYourAddress",
     }),
@@ -56,7 +56,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { Mppx, Transport } from "mppx/server";
 
 const mppx = Mppx.create({
-  methods: [await credit.charge({ network: "base", recipient: "0xYourAddress" })],
+  methods: [await clearing.charge({ network: "base", recipient: "0xYourAddress" })],
   realm: "mcp.example.com",
   secretKey: process.env.MPP_SECRET_KEY,
   transport: Transport.mcpSdk(),
@@ -74,7 +74,7 @@ server.registerTool("scrape", { description: "A paid tool" }, async (extra) => {
 
 ## Buyer
 
-`@4mica/sdk` speaks MPP on its own. `client.fetch` and `client.callTool` answer a `credit` challenge the same way they answer an x402 one, under the same spend limits:
+`@4mica/sdk` speaks MPP on its own. `client.fetch` and `client.callTool` answer a `clearing` challenge the same way they answer an x402 one, under the same spend limits:
 
 ```ts
 import { FourMica } from "@4mica/sdk";
@@ -88,14 +88,14 @@ await using client = await FourMica.connect({
 const response = await client.fetch("https://api.example.com/paid");
 ```
 
-To pay from an `mppx` client next to other methods, pass the credit method a low-level 4Mica client:
+To pay from an `mppx` client next to other methods, pass the clearing method a low-level 4Mica client:
 
 ```ts
-import { credit } from "@4mica/mpp/client";
+import { clearing } from "@4mica/mpp/client";
 import { Mppx } from "mppx/client";
 
 const mppx = Mppx.create({
-  methods: [credit.charge({ client: await client.lowLevel() })],
+  methods: [clearing.charge({ client: await client.lowLevel() })],
   polyfill: false,
 });
 
@@ -108,7 +108,7 @@ The `mppx` client signs and sends one credential. Recovery from a refusal the pa
 
 ### Challenge request
 
-The `request` parameter of the `Payment` challenge, for `method="credit"`, `intent="charge"`:
+The `request` parameter of the `Payment` challenge, for `method="clearing"`, `intent="charge"`:
 
 ```json
 {
@@ -165,7 +165,7 @@ Test vector: id `challenge-1`, realm `api.example.com` gives `0xa5a982572952d7af
 
 ```json
 {
-  "method": "credit",
+  "method": "clearing",
   "reference": "<cycleId>:0x<reqId as 64 hex digits>",
   "status": "success",
   "timestamp": "2026-01-01T00:00:00.000Z",

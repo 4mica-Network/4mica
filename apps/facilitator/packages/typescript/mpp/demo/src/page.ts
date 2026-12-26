@@ -41,7 +41,7 @@ function block(command: string): string {
 
 export function paymentHint(config: Config): string {
   const { asset, price, publicUrl } = config
-  return `This request costs ${price} ${asset} of testnet 4Mica credit (method "credit"). Pay by running: ${commands(config).pay}. The wallet needs collateral first: follow ${publicUrl}/try.md`
+  return `This request costs ${price} ${asset} of testnet 4Mica credit (method "clearing"). Pay by running: ${commands(config).pay}. The wallet needs collateral first: follow ${publicUrl}/try.md`
 }
 
 export function renderPage(config: Config): string {
@@ -56,7 +56,7 @@ This is a testnet demo (${config.networkLabel}). No real funds are used. Step 1 
 private key in a file on this machine; it only ever holds test tokens.
 
 The seller at ${config.publicUrl}/paid speaks the Machine Payments Protocol (MPP) and
-accepts the \`credit\` payment method: each request is paid with a signed 4Mica guarantee
+accepts the \`clearing\` payment method: each request is paid with a signed 4Mica guarantee
 against collateral you deposit once, and nothing is sent on-chain per request.
 
 You need Node.js 22 or later and curl. Work in a new, empty directory. Run the steps in
@@ -107,7 +107,7 @@ ${block(run.deposit)}
 
 4. See what the seller asks for, without paying. The answer is \`402 Payment Required\`.
    Show the user its \`WWW-Authenticate\` header: a \`Payment\` challenge with
-   \`method="credit"\` and \`intent="charge"\`.
+   \`method="clearing"\` and \`intent="charge"\`.
 
 ${block(run.challenge)}
 
@@ -118,7 +118,7 @@ ${block(run.pay)}
 
    In the JSON output, \`status\` is 200 and \`body\` is the seller's answer. \`payment\`
    describes what was paid: \`payment.protocol\` is \`mpp\`, and \`payment.receipt\` is the
-   seller's receipt, with \`method\` \`credit\` and \`status\` \`success\`. \`payment.settled\`
+   seller's receipt, with \`method\` \`clearing\` and \`status\` \`success\`. \`payment.settled\`
    being true means the seller accepted the payment.
 
    \`payment.receipt.reference\` is \`<cycle>:<request>\`: the settlement cycle the payment

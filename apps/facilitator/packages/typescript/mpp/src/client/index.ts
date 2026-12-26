@@ -14,7 +14,7 @@ export function charge(parameters: ChargeParameters): ChargeClient {
   return Method.toClient(Methods.charge, {
     async createCredential({ challenge }) {
       const parsed = challengeFromObject(challenge)
-      if (!parsed) throw new Error('unreadable credit/charge challenge')
+      if (!parsed) throw new Error('unreadable clearing/charge challenge')
       const { credential } = await flow.signCharge(parsed)
       return Credential.serialize(
         Credential.from({
@@ -27,4 +27,4 @@ export function charge(parameters: ChargeParameters): ChargeClient {
   })
 }
 
-export const credit = { charge }
+export const clearing = { charge }
