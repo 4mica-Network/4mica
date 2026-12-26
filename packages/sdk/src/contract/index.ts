@@ -402,6 +402,15 @@ function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+/** EIP-1193's code for a request the wallet's owner said no to. */
+function rejectedByUser(error: unknown): boolean {
+  return (
+    error instanceof BaseError &&
+    error.walk((err) => (err as { code?: unknown } | null)?.code === 4001) !==
+      null
+  );
+}
+
 function revertedBeforeBroadcast(error: unknown): boolean {
   if (!(error instanceof BaseError) || lostBroadcast(error)) return false;
   const revert = error.walk(
@@ -751,8 +760,9 @@ export class ContractGateway {
       const wrapped = wrapViemError(error, "ERC20 approve failed");
       if (wrapped instanceof TransactionOutcomeUnknownError) throw wrapped;
       // Some ERC20s (e.g. USDT) require resetting allowance to zero before
-      // setting a new non-zero value.
-      if (targetAllowance === 0n) {
+      // setting a new non-zero value. A rejected prompt is not that case, and
+      // accepting the reset would wipe the standing allowance.
+      if (targetAllowance === 0n || rejectedByUser(error)) {
         throw wrapped;
       }
       try {
