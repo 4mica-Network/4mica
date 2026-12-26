@@ -1,6 +1,6 @@
 {
   "name": "@4mica/mpp-demo",
-  "version": "0.0.1",
+  "version": "0.0.2",
   "private": true,
   "type": "module",
   "description": "A testnet MPP seller paid in 4Mica credit, with the page an agent follows to pay it",
