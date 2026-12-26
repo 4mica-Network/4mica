@@ -811,9 +811,11 @@ async fn verify<S>(ctx: &ClientCtx<S>, request: WithdrawRequest) -> Result<(), S
     if response.is_valid {
         return Ok(());
     }
-    Err(response
-        .failure
-        .into_sponsorship_error(response.invalid_reason, response.invalid_message))
+    Err(response.failure.into_sponsorship_error(
+        response.invalid_reason,
+        response.invalid_message,
+        None,
+    ))
 }
 
 /// Whether an error means "nobody sponsored this", as opposed to "this request is bad" or "we do
@@ -898,9 +900,11 @@ impl WithdrawResponse {
         recipient: Option<Address>,
     ) -> Result<WithdrawReceipt, SponsorshipError> {
         if !self.success {
-            return Err(self
-                .failure
-                .into_sponsorship_error(self.error_reason, self.error_message));
+            return Err(self.failure.into_sponsorship_error(
+                self.error_reason,
+                self.error_message,
+                self.transaction,
+            ));
         }
 
         let tx_hash = self
@@ -962,6 +966,7 @@ mod tests {
             code: code.into(),
             message: "nope".into(),
             retryable: false,
+            transaction: None,
         }
         .into()
     }

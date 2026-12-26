@@ -258,7 +258,8 @@ client.deposit.isGaslessAvailable(); // false when no facilitator is configured
 ```
 
 Facilitator rejections carry their snake_case reason (such as `rate_limited`) verbatim as
-`FacilitatorRejectedError.code`, with `retryable` from the facilitator's `extra`, except
+`FacilitatorRejectedError.code`, with `retryable` from the facilitator's `extra` and, when it
+refused after broadcasting, the `transaction` hash to check on-chain, except
 `sponsorship_unavailable` (`FacilitatorNotConfiguredError`) and `permit2_allowance_required`
 (`Permit2AllowanceRequiredError`); a request
 that provably never arrived is a `SponsorshipTransportError`, and anything that may have been

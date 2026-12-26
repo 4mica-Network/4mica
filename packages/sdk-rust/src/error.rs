@@ -121,6 +121,9 @@ pub enum SponsorshipError {
         message: String,
         /// Whether retrying the identical request may succeed.
         retryable: bool,
+        /// Set when the facilitator refused after broadcasting: check it on-chain before doing
+        /// anything else.
+        transaction: Option<B256>,
     },
     #[error("invalid params: {0}")]
     InvalidParams(String),
@@ -264,6 +267,9 @@ pub enum DepositError {
         message: String,
         /// Whether retrying the identical request may succeed.
         retryable: bool,
+        /// Set when the facilitator refused after broadcasting: check it on-chain before doing
+        /// anything else.
+        transaction: Option<B256>,
     },
 
     #[error(transparent)]
@@ -294,7 +300,8 @@ impl From<SponsorshipError> for DepositError {
                 code,
                 message,
                 retryable,
-            } => Self::from_facilitator(Some(code), Some(message), retryable, None),
+                transaction,
+            } => Self::from_facilitator(Some(code), Some(message), retryable, None, transaction),
         }
     }
 }
@@ -309,6 +316,7 @@ impl DepositError {
         message: Option<String>,
         retryable: bool,
         eip2612_nonce: Option<U256>,
+        transaction: Option<B256>,
     ) -> Self {
         let code = code.unwrap_or_else(|| "unknown".into());
         let message = message.unwrap_or_else(|| "facilitator gave no reason".into());
@@ -323,6 +331,7 @@ impl DepositError {
                 code,
                 message,
                 retryable,
+                transaction,
             },
         }
     }

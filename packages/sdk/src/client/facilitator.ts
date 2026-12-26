@@ -218,10 +218,12 @@ export function rejectionError(
   if (code === "sponsorship_unavailable") {
     return new FacilitatorNotConfiguredError(message ? text : undefined);
   }
+  const { transaction } = payload;
   return new FacilitatorRejectedError(
     code,
     text,
     Boolean(extraOf(payload).retryable),
+    typeof transaction === "string" && transaction ? transaction : undefined,
   );
 }
 

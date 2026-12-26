@@ -566,6 +566,45 @@ async fn a_refusal_naming_the_claim_does_not_fall_back() -> anyhow::Result<()> {
     Ok(())
 }
 
+/// The hash is the caller's only way to find out what happened to a pending claim or payment.
+#[tokio::test]
+async fn a_rejection_after_broadcast_carries_the_transaction() -> anyhow::Result<()> {
+    let hash = B256::repeat_byte(0xab);
+    let mut response = facilitator_refusal("settlement_pending");
+    response["transaction"] = json!(hash);
+
+    let (client, _signer, _chain_log, _facilitator_log) =
+        test_client_with_facilitator(response.clone()).await?;
+    let claim = client
+        .settlement
+        .claim(CYCLE_ID.to_string())
+        .creditor(CREDITOR)
+        .send()
+        .await
+        .expect_err("the claim is still pending");
+
+    let (client, _signer, _chain_log, _facilitator_log) =
+        test_client_paying(TOKEN, response).await?;
+    let pay = client
+        .settlement
+        .pay(CYCLE_ID.to_string())
+        .send()
+        .await
+        .expect_err("the payment is still pending");
+
+    for err in [claim, pay] {
+        assert!(
+            matches!(
+                &err,
+                SettlementError::Sponsorship(SponsorshipError::Rejected { transaction, .. })
+                    if *transaction == Some(hash)
+            ),
+            "unexpected error: {err:?}"
+        );
+    }
+    Ok(())
+}
+
 /// `duplicate_in_flight` means the facilitator is already submitting this claim; a self-funded
 /// copy would revert as `AlreadyClaimed` after paying gas.
 #[tokio::test]

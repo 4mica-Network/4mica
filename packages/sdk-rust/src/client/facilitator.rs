@@ -171,11 +171,13 @@ impl FacilitatorFailure {
         self,
         reason: Option<String>,
         message: Option<String>,
+        transaction: Option<String>,
     ) -> SponsorshipError {
         SponsorshipError::Rejected {
             code: reason.unwrap_or_else(|| "unknown".into()),
             message: message.unwrap_or_else(|| "facilitator gave no reason".into()),
             retryable: self.retryable(),
+            transaction: transaction.and_then(|raw| raw.parse().ok()),
         }
     }
 
@@ -183,8 +185,15 @@ impl FacilitatorFailure {
         self,
         reason: Option<String>,
         message: Option<String>,
+        transaction: Option<String>,
     ) -> DepositError {
-        DepositError::from_facilitator(reason, message, self.retryable(), self.eip2612_nonce())
+        DepositError::from_facilitator(
+            reason,
+            message,
+            self.retryable(),
+            self.eip2612_nonce(),
+            transaction.and_then(|raw| raw.parse().ok()),
+        )
     }
 }
 

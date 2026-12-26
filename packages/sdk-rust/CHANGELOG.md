@@ -1,6 +1,19 @@
 # Changelog
 
-## 2.4.1 - Unreleased
+## 2.5.0 - Unreleased
+
+### Migrating from 2.4
+
+- `SponsorshipError::Rejected` and `DepositError::Facilitator` have a new
+  field, `transaction`. Code that builds either one, or matches its fields
+  without `..`, needs the field added.
+
+### Added
+
+- `transaction` on `SponsorshipError::Rejected` and
+  `DepositError::Facilitator`: the hash the facilitator returns when it
+  refuses after broadcasting, as with `settlement_pending`. Check it on-chain
+  before sending again.
 
 ### Fixed
 
