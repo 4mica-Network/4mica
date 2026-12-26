@@ -10,6 +10,10 @@
   `duplicate_in_flight` used to start the self-funded fallback, and on claims
   and payments `duplicate_in_flight` did. Each now surfaces as
   `SponsorshipError::Rejected`.
+- Facilitator and auth URLs keep the path of the base URL. With a base such as
+  `https://example.com/x402`, a settle request went to
+  `https://example.com/settle` unless the base ended in a slash, and auth
+  requests always went to the root.
 
 ## 2.4.0 - 2026-12-14
 

@@ -120,7 +120,7 @@ impl Facilitator {
             .base_url
             .as_ref()
             .ok_or(SponsorshipError::NotConfigured)?;
-        base.join(path).map_err(|err| {
+        crate::validators::join_url(base, path).map_err(|err| {
             SponsorshipError::InvalidParams(format!("invalid facilitator URL for {path}: {err}"))
         })
     }

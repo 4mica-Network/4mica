@@ -236,3 +236,28 @@ async fn auth_session_refresh_unauthorized_falls_back_to_login() {
 
     handle.abort();
 }
+
+#[tokio::test]
+#[serial_test::file_serial]
+async fn auth_session_logs_in_under_a_path() {
+    let state = AuthTestState::new(false, 60, 60);
+    let router = Router::new()
+        .route("/core/auth/nonce", post(post_auth_nonce))
+        .route("/core/auth/verify", post(post_auth_verify))
+        .with_state(state.clone());
+
+    let Ok((base, handle)) = spawn_router(router).await else {
+        eprintln!("skipping test: failed to bind local port");
+        return;
+    };
+
+    let cfg = AuthConfig {
+        auth_url: Url::parse(&format!("{base}/core")).expect("auth url"),
+        refresh_margin_secs: 0,
+    };
+    let session = AuthSession::new(cfg, PrivateKeySigner::random());
+    session.login().await.expect("login");
+    assert_eq!(state.verify_calls.load(Ordering::SeqCst), 1);
+
+    handle.abort();
+}

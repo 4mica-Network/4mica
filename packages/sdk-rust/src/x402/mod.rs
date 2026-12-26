@@ -164,8 +164,7 @@ where
 
         let base_url = Url::parse(facilitator_url)
             .map_err(|e| X402Error::InvalidFacilitatorUrl(e.to_string()))?;
-        let url = base_url
-            .join("settle")
+        let url = crate::validators::join_url(&base_url, "settle")
             .map_err(|e| X402Error::InvalidFacilitatorUrl(e.to_string()))?;
 
         let response = self

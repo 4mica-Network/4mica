@@ -1256,3 +1256,22 @@ async fn is_gasless_available_reports_whether_a_facilitator_is_configured() -> a
     assert!(wired.withdraw.is_gasless_available());
     Ok(())
 }
+
+/// A facilitator can be served under a path, which every request has to keep.
+#[tokio::test]
+async fn a_facilitator_under_a_path_is_reached() -> anyhow::Result<()> {
+    let url = spawn(Router::new().route(
+        "/sponsor/withdraw/verify",
+        post(|| async { Json(json!({ "isValid": true })) }),
+    ))
+    .await?;
+    let (client, _signer, _log) = client_with(Some(format!("{url}/sponsor"))).await?;
+
+    client
+        .withdraw
+        .finalize(Asset::Erc20(TOKEN))
+        .gasless()
+        .verify()
+        .await?;
+    Ok(())
+}

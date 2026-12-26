@@ -87,7 +87,7 @@ impl AuthClient {
     }
 
     fn url(&self, path: &str) -> Result<Url, AuthError> {
-        self.base_url.join(path).map_err(AuthError::from)
+        crate::validators::join_url(&self.base_url, path).map_err(AuthError::from)
     }
 
     async fn post_json<Req, Resp>(&self, path: &str, body: &Req) -> Result<Resp, AuthError>
