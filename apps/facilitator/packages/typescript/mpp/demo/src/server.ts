@@ -1,4 +1,4 @@
-import { credit } from '@4mica/mpp/server'
+import { clearing } from '@4mica/mpp/server'
 import { Mppx } from 'mppx/server'
 import { getAddress, isAddress } from 'viem'
 
@@ -72,7 +72,7 @@ export function createApp(config: Config, deps: Deps): App {
     const asset = deps.asset ?? (await resolveAsset(config, deps.fetch))
     const mppx = Mppx.create({
       methods: [
-        await credit.charge({
+        await clearing.charge({
           network: config.network,
           recipient: config.payTo,
           asset: { address: asset.address, decimals: asset.decimals },
@@ -90,7 +90,7 @@ export function createApp(config: Config, deps: Deps): App {
       return result.withReceipt(
         Response.json({
           paid: true,
-          method: 'credit',
+          method: 'clearing',
           servedAt: new Date(now()).toISOString(),
         })
       )

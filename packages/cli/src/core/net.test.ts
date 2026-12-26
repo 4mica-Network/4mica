@@ -402,7 +402,7 @@ describe("what leaves through the wrapper", () => {
     const credential = encode({
       challenge: {
         id: "c",
-        method: "credit",
+        method: "clearing",
         request: encode({
           amount: "5",
           currency: "0xT",

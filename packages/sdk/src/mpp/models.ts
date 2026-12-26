@@ -8,6 +8,7 @@ import {
   validationFromExtra,
 } from "@/x402/models";
 
+export const MPP_METHOD_CLEARING = "clearing";
 export const MPP_METHOD_CREDIT = "credit";
 export const MPP_INTENT_CHARGE = "charge";
 export const MPP_CREDENTIAL_META = "org.paymentauth/credential";
@@ -62,7 +63,8 @@ export interface MppReceipt {
 
 export function isCreditCharge(challenge: MppChallenge): boolean {
   return (
-    challenge.method === MPP_METHOD_CREDIT &&
+    (challenge.method === MPP_METHOD_CLEARING ||
+      challenge.method === MPP_METHOD_CREDIT) &&
     challenge.intent === MPP_INTENT_CHARGE
   );
 }
@@ -76,7 +78,7 @@ export function isExpired(challenge: MppChallenge, now = Date.now()): boolean {
 export function creditCharge(challenge: MppChallenge): CreditCharge {
   if (!isCreditCharge(challenge)) {
     throw new MppError(
-      `not a ${MPP_METHOD_CREDIT}/${MPP_INTENT_CHARGE} challenge: ` +
+      `not a ${MPP_METHOD_CLEARING}/${MPP_INTENT_CHARGE} challenge: ` +
         `${challenge.method}/${challenge.intent}`,
     );
   }

@@ -3,7 +3,7 @@ import type { AddressInfo } from 'node:net'
 import { type Client, FourMica, type MppReceipt, parseReceipt } from '@4mica/sdk'
 import { Mppx, NodeListener } from 'mppx/server'
 
-import { credit } from '../src/server/index.js'
+import { clearing } from '../src/server/index.js'
 
 export interface Stack {
   coreUrl: string
@@ -51,7 +51,7 @@ export interface Seller {
 export async function startSeller(stack: Stack): Promise<Seller> {
   const mppx = Mppx.create({
     methods: [
-      await credit.charge({
+      await clearing.charge({
         network: stack.network,
         recipient: stack.payTo,
         asset: { address: stack.asset, decimals: 18 },

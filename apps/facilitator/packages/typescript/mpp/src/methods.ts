@@ -1,7 +1,7 @@
 import { toBaseUnits } from '@4mica/sdk/amounts'
 import { Method, z } from 'mppx'
 
-export const METHOD = 'credit'
+export const METHOD = 'clearing'
 export const INTENT = 'charge'
 export const SCHEME = '4mica-credit'
 
