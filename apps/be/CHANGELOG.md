@@ -1,5 +1,12 @@
 # @4mica/be
 
+## 0.1.8
+
+### Patch Changes
+
+- Updated dependencies [63f57f4]
+  - @4mica/sdk@2.7.0
+
 ## 0.1.7
 
 ### Patch Changes
