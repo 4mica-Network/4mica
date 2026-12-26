@@ -59,7 +59,7 @@ describe('a 4Mica buyer paying an mppx seller over MCP', () => {
 
     expect(result.content).toEqual([{ type: 'text', text: 'scraped' }])
     expect(result._meta?.['org.paymentauth/receipt']).toMatchObject({
-      method: 'credit',
+      method: 'clearing',
       status: 'success',
       guarantee: GUARANTEE,
     })

@@ -12,7 +12,7 @@ const request = {
 const challenge = (overrides: Record<string, unknown> = {}) => ({
   id: "c",
   realm: "seller.example",
-  method: "credit",
+  method: "clearing",
   intent: "charge",
   request,
   ...overrides,
@@ -25,7 +25,7 @@ const offer = {
 };
 
 describe("MPP offers", () => {
-  it("lists credit/charge challenges and skips the rest", () => {
+  it("lists clearing/charge challenges and skips the rest", () => {
     expect(
       offersIn({
         challenges: [
@@ -36,6 +36,12 @@ describe("MPP offers", () => {
         ],
       }),
     ).toEqual([offer]);
+  });
+
+  it("still lists a challenge that names the method credit", () => {
+    expect(offersIn({ challenges: [challenge({ method: "credit" })] })).toEqual(
+      [offer],
+    );
   });
 
   it("finds the request in a payment error, a refusal and a tool result", () => {

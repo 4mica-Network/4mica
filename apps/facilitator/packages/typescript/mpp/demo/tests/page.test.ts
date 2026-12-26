@@ -86,7 +86,7 @@ describe('the page an agent follows', () => {
     expect(page).toContain('testnet')
     expect(page).toContain('No real funds are used')
     expect(page).toContain('new\nprivate key')
-    expect(page).toContain('method="credit"')
+    expect(page).toContain('method="clearing"')
     expect(page).toContain('stop and report')
   })
 

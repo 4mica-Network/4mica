@@ -128,7 +128,7 @@ describe("fetch", () => {
       }),
     ).toString("base64url");
     const receipt = {
-      method: "credit",
+      method: "clearing",
       reference: "0xcycle:0x1",
       status: "success",
       timestamp: "2026-01-01T00:00:00.000Z",
@@ -144,7 +144,7 @@ describe("fetch", () => {
             status: 402,
             headers: {
               "WWW-Authenticate":
-                'Payment id="one", realm="api.example.com", method="credit", ' +
+                'Payment id="one", realm="api.example.com", method="clearing", ' +
                 `intent="charge", request="${request}"`,
             },
           }),
@@ -163,7 +163,7 @@ describe("fetch", () => {
           protocol: "mpp",
           settled: true,
           receipt: {
-            method: "credit",
+            method: "clearing",
             reference: "0xcycle:0x1",
             status: "success",
             timestamp: "2026-01-01T00:00:00.000Z",
@@ -183,7 +183,7 @@ describe("fetch", () => {
       );
       const { json } = await runCommand(Fetch, [URL_, "--json"]);
       const { payment } = json as { payment: { receipt: object } };
-      expect(payment.receipt).toMatchObject({ method: "credit" });
+      expect(payment.receipt).toMatchObject({ method: "clearing" });
       expect(payment.receipt).not.toHaveProperty("guarantee");
     });
 
@@ -524,7 +524,7 @@ describe("fetch", () => {
           new Response(null, {
             status: 402,
             headers: {
-              "WWW-Authenticate": `${offer("tempo")}, ${offer("credit")}`,
+              "WWW-Authenticate": `${offer("tempo")}, ${offer("clearing")}`,
             },
           }),
       );

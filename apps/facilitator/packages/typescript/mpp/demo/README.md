@@ -10,7 +10,7 @@ It does three things:
 
 - `GET /try.md` serves the instructions, with this service's own URL and the CLI command filled in.
 - `POST /fund` mints test tokens to a new wallet, so an agent with no funds can deposit collateral.
-- `GET /paid` is a stock `mppx` route charged with `credit.charge` from `@4mica/mpp/server`.
+- `GET /paid` is a stock `mppx` route charged with `clearing.charge` from `@4mica/mpp/server`.
 
 ## Routes
 
@@ -20,7 +20,7 @@ It does three things:
 | `GET /` | Two lines of text pointing at `/try.md`. |
 | `GET /try.md` | The instructions, as `text/markdown`. |
 | `POST /fund` | Body `{"address":"0x…"}`. Mints `FUND_AMOUNT` to the address and waits for the transaction. `200 {address, amount, asset, transaction}`. |
-| `GET /paid` | `402` with a `Payment` challenge (`method="credit"`, `intent="charge"`), or `200 {paid, method, servedAt}` with a `Payment-Receipt` once paid. |
+| `GET /paid` | `402` with a `Payment` challenge (`method="clearing"`, `intent="charge"`), or `200 {paid, method, servedAt}` with a `Payment-Receipt` once paid. |
 
 `POST /fund` grants each address once. A repeat answers `200` with `alreadyFunded: true` and the first transaction, and mints nothing. It answers `400` for a body without a valid address, `429` with `Retry-After` when the caller's network address or the whole service is over its limit, and `502` when the mint fails. Mints run one at a time, so two requests never share the sender's nonce. Grants and limits are kept in memory and start over when the service restarts.
 

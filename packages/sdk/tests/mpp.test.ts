@@ -51,7 +51,7 @@ function wwwAuthenticate(
   return [
     `Payment id="${options.id ?? "challenge-1"}"`,
     `realm="${REALM}"`,
-    `method="${options.method ?? "credit"}"`,
+    `method="${options.method ?? "clearing"}"`,
     `intent="${options.intent ?? "charge"}"`,
     `request="${encode(options.request ?? chargeRequest())}"`,
     `expires="${options.expires ?? FUTURE}"`,
@@ -69,7 +69,7 @@ const paid = (reference = "0xcycle:0x1") =>
   new Response("ok", {
     headers: {
       "Payment-Receipt": encode({
-        method: "credit",
+        method: "clearing",
         reference,
         status: "success",
         timestamp: "2026-01-01T00:00:00.000Z",
@@ -124,7 +124,7 @@ describe("WWW-Authenticate parsing", () => {
     const challenges = parseChallenges(header);
     expect(challenges.map((c) => [c.id, c.method])).toEqual([
       ["a", "tempo"],
-      ["b", "credit"],
+      ["b", "clearing"],
     ]);
     expect(challenges[1]).toMatchObject({
       realm: REALM,
@@ -135,7 +135,7 @@ describe("WWW-Authenticate parsing", () => {
     expect(challenges[1]?.echo).toEqual({
       id: "b",
       realm: REALM,
-      method: "credit",
+      method: "clearing",
       intent: "charge",
       request: encode(chargeRequest()),
       expires: FUTURE,
@@ -154,7 +154,7 @@ describe("WWW-Authenticate parsing", () => {
     expect(parseChallenges('Payment id="x", realm="r"')).toEqual([]);
     expect(
       parseChallenges(
-        'Payment id="x", realm="r", method="credit", intent="charge", request="not json"',
+        'Payment id="x", realm="r", method="clearing", intent="charge", request="not json"',
       ),
     ).toEqual([]);
     expect(parseChallenges(wwwAuthenticate({ extra: 'id="again"' }))).toEqual(
@@ -255,7 +255,7 @@ describe("MppFlow.signCharge", () => {
 });
 
 describe("MPP over HTTP", () => {
-  it("pays a credit/charge challenge and records it", async () => {
+  it("pays a clearing/charge challenge and records it", async () => {
     const { calls, fetchFn } = seller((request) =>
       request.headers.has("Authorization")
         ? paid()
@@ -281,6 +281,21 @@ describe("MPP over HTTP", () => {
         payTo: SELLER,
       }),
     ]);
+  });
+
+  it("still pays a seller that names the method credit", async () => {
+    const { calls, fetchFn } = seller((request) =>
+      request.headers.has("Authorization")
+        ? paid()
+        : challenge402(wwwAuthenticate({ method: "credit" })),
+    );
+    const { ctx, records } = context(fetchFn);
+
+    const response = await payingFetch(ctx, URL_);
+
+    expect(response.status).toBe(200);
+    expect(credentialIn(calls[1] as Request).challenge.method).toBe("credit");
+    expect(records).toHaveLength(1);
   });
 
   it("uses the header the challenge names", async () => {
@@ -420,7 +435,7 @@ describe("MPP over MCP", () => {
   const challenge = {
     id: "challenge-1",
     realm: REALM,
-    method: "credit",
+    method: "clearing",
     intent: "charge",
     request: chargeRequest(),
     expires: FUTURE,
@@ -459,7 +474,7 @@ describe("MPP over MCP", () => {
             content: [{ type: "text", text: "done" }],
             _meta: {
               "org.paymentauth/receipt": {
-                method: "credit",
+                method: "clearing",
                 reference: "0xcycle:0x1",
                 status: "success",
                 timestamp: "2026-01-01T00:00:00.000Z",

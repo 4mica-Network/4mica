@@ -107,7 +107,7 @@ export function offersIn(required: unknown): Offer[] {
   const mpp = (Array.isArray(challenges) ? challenges : [])
     .filter(
       (challenge) =>
-        challenge?.method === "credit" &&
+        (challenge?.method === "clearing" || challenge?.method === "credit") &&
         challenge.intent === "charge" &&
         typeof challenge.request === "object" &&
         challenge.request !== null,
