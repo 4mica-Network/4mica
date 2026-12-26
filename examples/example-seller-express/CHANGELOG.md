@@ -1,5 +1,12 @@
 # @4mica/example-seller-express
 
+## 0.0.9
+
+### Patch Changes
+
+- Updated dependencies [63f57f4]
+  - @4mica/sdk@2.7.0
+
 ## 0.0.8
 
 ### Patch Changes
