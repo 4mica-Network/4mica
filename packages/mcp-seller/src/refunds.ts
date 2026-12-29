@@ -8,6 +8,14 @@ export interface Refund {
   used: string;
 }
 
+/** What the buyer is told about a paid call. Amounts are in the cap's asset units. */
+export interface Charge {
+  cap: string;
+  cost: string;
+  refund: string;
+  status: "settled" | "refund_pending";
+}
+
 interface Pending {
   refund: Refund;
   amount: bigint;
@@ -29,16 +37,18 @@ export class Refunds {
 
   constructor(private readonly billing: Billing) {}
 
-  /** Returns a note for the buyer. */
-  async pay(refund: Refund): Promise<string> {
+  async pay(refund: Refund): Promise<Charge> {
     const { cap, used } = refund;
-    const cost = `Cost ${used} of a ${cap.amount} cap`;
     const amount = refundFor(cap, used);
-    if (amount === 0n) return `${cost}; nothing to refund.`;
-    const paid = await this.attempt({ refund, amount, since: Date.now() });
-    return paid
-      ? `${cost}; refunded ${amount}.`
-      : `${cost}; the refund of ${amount} is pending and will be retried.`;
+    const paid =
+      amount === 0n ||
+      (await this.attempt({ refund, amount, since: Date.now() }));
+    return {
+      cap: cap.amount,
+      cost: used,
+      refund: amount.toString(),
+      status: paid ? "settled" : "refund_pending",
+    };
   }
 
   // A refused refund can pass once the seller is paid again in the cycle.
@@ -83,4 +93,12 @@ export class Refunds {
     this.pending.push(entry);
     return false;
   }
+}
+
+export function describeCharge({ cap, cost, refund, status }: Charge): string {
+  const costOfCap = `Cost ${cost} of a ${cap} cap`;
+  if (refund === "0") return `${costOfCap}; nothing to refund.`;
+  return status === "settled"
+    ? `${costOfCap}; refunded ${refund}.`
+    : `${costOfCap}; the refund of ${refund} is pending and will be retried.`;
 }

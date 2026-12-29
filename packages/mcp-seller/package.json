@@ -1,0 +1,38 @@
+{
+  "name": "@4mica/mcp-seller",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "What the MCP sellers behind the API proxy share: x402 billing, refunds, the proxy client",
+  "exports": {
+    ".": {
+      "types": "./src/index.ts",
+      "default": "./src/index.ts"
+    },
+    "./testing": {
+      "types": "./src/testing.ts",
+      "default": "./src/testing.ts"
+    }
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@4mica/sdk": "workspace:*",
+    "@4mica/x402": "workspace:*",
+    "@modelcontextprotocol/sdk": "catalog:",
+    "@x402/core": "catalog:",
+    "@x402/mcp": "catalog:",
+    "dotenv": "catalog:",
+    "viem": "catalog:",
+    "zod": "catalog:"
+  },
+  "devDependencies": {
+    "@4mica/tsconfig": "workspace:*",
+    "@types/express": "catalog:",
+    "@types/node": "catalog:node24",
+    "typescript": "catalog:typescript-latest",
+    "vitest": "catalog:"
+  }
+}

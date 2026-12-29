@@ -12,18 +12,16 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@4mica/mcp-seller": "workspace:*",
     "@4mica/x402": "workspace:*",
     "@modelcontextprotocol/sdk": "catalog:",
-    "@x402/core": "catalog:",
     "@x402/mcp": "catalog:",
     "dotenv": "catalog:",
     "viem": "catalog:",
     "zod": "catalog:"
   },
   "devDependencies": {
-    "@4mica/sdk": "workspace:*",
     "@4mica/tsconfig": "workspace:*",
-    "@types/express": "catalog:",
     "@types/node": "catalog:node24",
     "tsx": "catalog:",
     "typescript": "catalog:typescript-latest",

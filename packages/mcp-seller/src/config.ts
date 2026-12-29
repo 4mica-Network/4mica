@@ -10,7 +10,7 @@ const optional = z
 
 const Env = z.object({
   HOST: z.string().default("127.0.0.1"),
-  PORT: z.coerce.number().int().default(3020),
+  PORT: z.coerce.number().int().optional(),
   NETWORK: z.string().default("eip155:84532"),
   /** Receives every cap and signs every refund, so it needs 4mica collateral of its own. */
   SELLER_PRIVATE_KEY: z
@@ -22,10 +22,14 @@ const Env = z.object({
   CORE_URL: optional,
 });
 
-export function loadConfig(env: NodeJS.ProcessEnv = process.env) {
+export function loadConfig(
+  defaultPort: number,
+  env: NodeJS.ProcessEnv = process.env,
+) {
   const parsed = Env.parse(env);
   return {
     ...parsed,
+    PORT: parsed.PORT ?? defaultPort,
     network: parsed.NETWORK as Network,
     signer: privateKeyToAccount(parsed.SELLER_PRIVATE_KEY as `0x${string}`),
   };
