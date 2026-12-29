@@ -1,0 +1,30 @@
+{
+  "name": "@4mica/x-seller",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "description": "X's MCP server resold over x402 with 4mica credit, through the API proxy",
+  "scripts": {
+    "dev": "tsx watch src/index.ts",
+    "start": "tsx src/index.ts",
+    "buyer": "tsx src/buyer.ts",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@4mica/mcp-seller": "workspace:*",
+    "@4mica/x402": "workspace:*",
+    "@modelcontextprotocol/sdk": "catalog:",
+    "@x402/mcp": "catalog:",
+    "dotenv": "catalog:",
+    "viem": "catalog:",
+    "zod": "catalog:"
+  },
+  "devDependencies": {
+    "@4mica/tsconfig": "workspace:*",
+    "@types/node": "catalog:node24",
+    "tsx": "catalog:",
+    "typescript": "catalog:typescript-latest",
+    "vitest": "catalog:"
+  }
+}
