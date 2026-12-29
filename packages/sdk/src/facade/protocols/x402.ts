@@ -4,6 +4,8 @@ import type {
   PaymentProtocol,
   PaymentTerms,
 } from "@/facade/protocols/types";
+import { httpTransport } from "@/facade/transports/http";
+import { mcpTransport } from "@/facade/transports/mcp";
 import { resolveNetwork } from "@/networks";
 import { isRecord } from "@/serde";
 import { parseU256 } from "@/utils";
@@ -91,6 +93,7 @@ async function signX402(
 
 export const x402Protocol: PaymentProtocol = {
   name: "x402",
+  transports: { http: httpTransport, mcp: mcpTransport },
   terms: x402Terms,
   pay: signX402,
   settled: (report) => (isRecord(report) ? report.success === true : undefined),

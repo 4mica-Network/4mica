@@ -116,10 +116,59 @@ export function parseSignedPayment(
   };
 }
 
+const MPP_CREDENTIAL = /^Payment\s+([A-Za-z0-9_-]+)$/;
+
+const fromBase64Url = (text: string): unknown =>
+  JSON.parse(Buffer.from(text, "base64url").toString("utf8"));
+
+/** What a signed MPP credit credential pays; its request is base64url over HTTP and an object over MCP. */
+export function parseMppCredential(
+  credential: unknown,
+  url: string,
+): SentPayment {
+  let request = (credential as { challenge?: { request?: unknown } } | null)
+    ?.challenge?.request;
+  if (typeof request === "string") {
+    try {
+      request = fromBase64Url(request);
+    } catch {
+      request = undefined;
+    }
+  }
+  const terms = (request ?? {}) as {
+    amount?: unknown;
+    currency?: unknown;
+    recipient?: unknown;
+    methodDetails?: { chainId?: unknown };
+  };
+  const text = (v: unknown) => (v === undefined ? undefined : String(v));
+  const chainId = terms.methodDetails?.chainId;
+  return {
+    url,
+    network: chainId === undefined ? undefined : `eip155:${chainId}`,
+    asset: text(terms.currency),
+    amountRaw: text(terms.amount),
+    payTo: text(terms.recipient),
+  };
+}
+
 function parsePaymentHeader(
   headers: Headers,
   url: string,
 ): SentPayment | undefined {
+  const credential = [
+    headers.get("Authorization"),
+    headers.get("Payment-Authorization"),
+  ]
+    .map((value) => value && MPP_CREDENTIAL.exec(value.trim())?.[1])
+    .find(Boolean);
+  if (credential) {
+    try {
+      return parseMppCredential(fromBase64Url(credential), url);
+    } catch {
+      return { url };
+    }
+  }
   const header =
     headers.get("PAYMENT-SIGNATURE") ?? headers.get("X-PAYMENT") ?? undefined;
   if (!header) return undefined;

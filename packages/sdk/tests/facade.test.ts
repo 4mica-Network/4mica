@@ -99,8 +99,8 @@ describe("FourMica.connect", () => {
       }),
     ).rejects.toThrow(ConfigError);
     await expect(
-      FourMica.connect({ privateKey: KEY, protocols: ["mpp"] }),
-    ).rejects.toThrow(/unknown payment protocol "mpp"/);
+      FourMica.connect({ privateKey: KEY, protocols: ["acp"] }),
+    ).rejects.toThrow(/unknown payment protocol "acp"; known: x402, mpp/);
     await expect(
       FourMica.connect({ privateKey: KEY, protocols: ["constructor"] }),
     ).rejects.toThrow(/unknown payment protocol "constructor"/);

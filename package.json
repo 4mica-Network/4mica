@@ -50,7 +50,7 @@
     "check:exports": "turbo run check:exports",
     "changeset": "changeset",
     "version-packages": "changeset version && pnpm --filter @4mica/cli run gen:snapshot",
-    "release": "turbo run build --filter=@4mica/sdk* --filter=@4mica/cli --filter=@4mica/quote --filter=@4mica/x402 && changeset publish",
+    "release": "turbo run build --filter=@4mica/sdk* --filter=@4mica/cli --filter=@4mica/quote --filter=@4mica/x402 --filter=@4mica/mpp && changeset publish",
     "prepare": "husky"
   },
   "devDependencies": {

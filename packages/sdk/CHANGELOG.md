@@ -1,5 +1,46 @@
 # @4mica/sdk
 
+## 2.7.0
+
+### Minor Changes
+
+- 63f57f4: The MPP payment method is now named `clearing`. It was `credit`.
+
+  `@4mica/mpp` sends `method="clearing"` in challenges and receipts, and exports
+  `clearing` from `@4mica/mpp/server` and `@4mica/mpp/client` in place of
+  `credit`. Replace `credit.charge(...)` with `clearing.charge(...)`.
+
+  `@4mica/sdk` adds `MPP_METHOD_CLEARING` and pays a challenge under either name,
+  so a buyer on this version still pays a seller that has not been updated.
+  `4mica fetch` and `4mica mcp call` do the same. A seller on this version is
+  not payable by `@4mica/sdk` 2.6.0 or `@4mica/cli` 0.9.1 and earlier.
+
+  The x402 scheme name, `4mica-credit`, is unchanged.
+
+## 2.6.0
+
+### Minor Changes
+
+- 35d775c: `client.fetch` and `client.callTool` pay Machine Payments Protocol sellers that
+  offer the `credit` method, under the same spend limits as x402. `protocols`
+  now defaults to `["x402", "mpp"]`; pass `["x402"]` to keep to x402.
+
+  `MppFlow` signs a `credit` charge for a challenge, and `parseChallenges`,
+  `serializeCredential`, `parseReceipt` and `creditReqId` read and write the
+  `Payment` headers for code that sends requests another way.
+
+  A custom `PaymentProtocol` now names its transports in `transports`, with one
+  for `http` and one for `mcp`.
+
+### Patch Changes
+
+- 5942534: A sponsored withdrawal, claim or payment that the facilitator already
+  submitted is no longer sent a second time, self-funded. On withdrawals,
+  `settlement_pending`, `invalid_transaction_state` and `duplicate_in_flight`
+  used to start the self-funded fallback, and on claims and payments
+  `duplicate_in_flight` did. Each now surfaces as a `FacilitatorRejectedError`,
+  as it does in the Python SDK.
+
 ## 2.5.0
 
 ### Minor Changes

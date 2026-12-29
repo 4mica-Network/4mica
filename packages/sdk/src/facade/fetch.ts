@@ -8,14 +8,12 @@ import type {
   PaymentTransport,
 } from "@/facade/protocols/types";
 import { assetRef, type NetworkSession } from "@/facade/session";
-import { httpTransport } from "@/facade/transports/http";
 import {
   asksPayment,
   type McpAnswer,
   type McpToolCall,
   type McpToolClient,
   type McpToolResult,
-  mcpTransport,
 } from "@/facade/transports/mcp";
 import { recoverRefusedPayment } from "@/x402/recovery";
 
@@ -136,26 +134,26 @@ export interface FetchContext extends PayingContext {
 /** Sends `call`; if the answer asks for payment, pays it and sends the call again. */
 export async function withPayment<Call, Answer extends object>(
   ctx: PayingContext,
-  transport: PaymentTransport<Call, Answer>,
+  transportOf: (protocol: PaymentProtocol) => PaymentTransport<Call, Answer>,
   call: Call,
   send: (call: Call) => Promise<Answer>,
   resource: string,
 ): Promise<Answer> {
   const answer = await send(call);
-  const required = await transport.required(answer);
-  if (required === undefined) {
-    return answer;
-  }
 
   const options: {
     protocol: PaymentProtocol;
+    transport: PaymentTransport<Call, Answer>;
     terms: PaymentTerms;
     session: NetworkSession;
   }[] = [];
   for (const protocol of ctx.protocols) {
+    const transport = transportOf(protocol);
+    const required = await transport.required(answer);
+    if (required === undefined) continue;
     for (const terms of protocol.terms(required)) {
       const session = ctx.sessionFor(terms.network);
-      if (session) options.push({ protocol, terms, session });
+      if (session) options.push({ protocol, transport, terms, session });
     }
   }
   if (options.length === 0) {
@@ -163,7 +161,7 @@ export async function withPayment<Call, Answer extends object>(
   }
 
   let refusal: SpendLimitError | undefined;
-  for (const { protocol, terms, session } of options) {
+  for (const { protocol, transport, terms, session } of options) {
     const reservation = await ctx.limiter.reserve(session, terms, resource);
     if (reservation instanceof SpendLimitError) {
       refusal ??= reservation;
@@ -237,7 +235,7 @@ export function payingFetch(
   const request = new Request(input, init);
   return withPayment(
     ctx,
-    httpTransport,
+    (protocol) => protocol.transports.http,
     request,
     // Cloned, so the body is still there for the paid retry.
     (r) => ctx.fetchFn(r.clone()),
@@ -260,7 +258,7 @@ export async function payingMcpCall(
   };
   const answer = await withPayment(
     ctx,
-    mcpTransport,
+    (protocol) => protocol.transports.mcp,
     call,
     send,
     `tool ${call.name}`,

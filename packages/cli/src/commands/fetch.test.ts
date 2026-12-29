@@ -118,6 +118,85 @@ describe("fetch", () => {
     });
   });
 
+  describe("a payment over MPP", () => {
+    const request = Buffer.from(
+      JSON.stringify({
+        amount: "100000",
+        currency: "0xToken",
+        methodDetails: { chainId: 84532 },
+        recipient: SELLER,
+      }),
+    ).toString("base64url");
+    const receipt = {
+      method: "clearing",
+      reference: "0xcycle:0x1",
+      status: "success",
+      timestamp: "2026-01-01T00:00:00.000Z",
+      guarantee: { receipt: "0xreceipt", signature: "0xsignature" },
+    };
+    const paid = (header: string) =>
+      new Response('{"report":1}', { headers: { "Payment-Receipt": header } });
+
+    beforeEach(() => {
+      server.mockImplementation(
+        async () =>
+          new Response(null, {
+            status: 402,
+            headers: {
+              "WWW-Authenticate":
+                'Payment id="one", realm="api.example.com", method="clearing", ' +
+                `intent="charge", request="${request}"`,
+            },
+          }),
+      );
+      client.paymentFor.mockReturnValue({ ...payment, protocol: "mpp" });
+    });
+
+    it("returns the seller's receipt with what was paid", async () => {
+      client.fetch.mockResolvedValue(
+        paid(Buffer.from(JSON.stringify(receipt)).toString("base64url")),
+      );
+      const { json } = await runCommand(Fetch, [URL_, "--json"]);
+      expect(json).toMatchObject({
+        status: 200,
+        payment: {
+          protocol: "mpp",
+          settled: true,
+          receipt: {
+            method: "clearing",
+            reference: "0xcycle:0x1",
+            status: "success",
+            timestamp: "2026-01-01T00:00:00.000Z",
+            guarantee: { receipt: "0xreceipt", signature: "0xsignature" },
+          },
+        },
+      });
+    });
+
+    it("leaves out a guarantee that is not a receipt and a signature", async () => {
+      client.fetch.mockResolvedValue(
+        paid(
+          Buffer.from(
+            JSON.stringify({ ...receipt, guarantee: { receipt: {} } }),
+          ).toString("base64url"),
+        ),
+      );
+      const { json } = await runCommand(Fetch, [URL_, "--json"]);
+      const { payment } = json as { payment: { receipt: object } };
+      expect(payment.receipt).toMatchObject({ method: "clearing" });
+      expect(payment.receipt).not.toHaveProperty("guarantee");
+    });
+
+    it("leaves out a receipt it cannot read", async () => {
+      client.fetch.mockResolvedValue(paid("not-a-receipt"));
+      const { json } = await runCommand(Fetch, [URL_, "--json"]);
+      expect(json).toMatchObject({ payment: { protocol: "mpp" } });
+      expect((json as { payment: object }).payment).not.toHaveProperty(
+        "receipt",
+      );
+    });
+  });
+
   it("needs no wallet or core for a url that charges nothing", async () => {
     server.mockImplementation(async () => new Response("free"));
     const { json } = await runCommand(Fetch, [URL_, "--json"]);
@@ -413,6 +492,43 @@ describe("fetch", () => {
       );
       const { json } = await runCommand(Fetch, [URL_, "--dry-run", "--json"]);
       pinJson("fetch", json, "dry run");
+      expect(json).toEqual({
+        dryRun: true,
+        status: 402,
+        offers: [
+          {
+            network: "eip155:84532",
+            asset: "0xToken",
+            amountRaw: "100000",
+            payTo: SELLER,
+          },
+        ],
+      });
+      expect(withSession).not.toHaveBeenCalled();
+    });
+
+    it("shows what a url charges over MPP's credit method", async () => {
+      const request = Buffer.from(
+        JSON.stringify({
+          amount: "100000",
+          currency: "0xToken",
+          methodDetails: { chainId: 84532 },
+          recipient: SELLER,
+        }),
+      ).toString("base64url");
+      const offer = (method: string) =>
+        `Payment id="${method}", realm="api.example.com", method="${method}", ` +
+        `intent="charge", request="${request}"`;
+      globalThis.fetch = vi.fn(
+        async () =>
+          new Response(null, {
+            status: 402,
+            headers: {
+              "WWW-Authenticate": `${offer("tempo")}, ${offer("clearing")}`,
+            },
+          }),
+      );
+      const { json } = await runCommand(Fetch, [URL_, "--dry-run", "--json"]);
       expect(json).toEqual({
         dryRun: true,
         status: 402,

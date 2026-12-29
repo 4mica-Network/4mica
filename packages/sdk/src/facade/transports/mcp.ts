@@ -1,4 +1,11 @@
 import type { PaymentTransport } from "@/facade/protocols/types";
+import {
+  challengeFromObject,
+  MPP_CREDENTIAL_META,
+  MPP_PAYMENT_REQUIRED_META,
+  MPP_RECEIPT_META,
+  type MppChallenge,
+} from "@/mpp";
 import { isRecord } from "@/serde";
 
 /** The tool to call and its arguments. */
@@ -27,7 +34,7 @@ export interface McpPaymentError {
 
 export type McpAnswer = McpToolResult | McpPaymentError;
 
-const PAYMENT_REQUIRED_CODES = new Set([402, -32042]);
+const PAYMENT_REQUIRED_CODES = new Set([402, -32042, -32043]);
 
 export const asksPayment = (
   error: unknown,
@@ -65,6 +72,44 @@ export const mcpTransport: PaymentTransport<McpToolCall, McpAnswer> = {
 
   report: (answer) =>
     "error" in answer ? undefined : answer._meta?.["x402/payment-response"],
+
+  delivered: (answer) => !("error" in answer) && !answer.isError,
+};
+
+const MPP_REFUSED = /^MCP error -3204[23]: /;
+
+function mppRequired(data: unknown) {
+  if (!isRecord(data) || !Array.isArray(data.challenges)) return undefined;
+  return {
+    challenges: data.challenges.flatMap((raw): MppChallenge[] => {
+      const challenge = challengeFromObject(raw);
+      return challenge ? [challenge] : [];
+    }),
+    problem: isRecord(data.problem) ? data.problem : undefined,
+  };
+}
+
+export const mppMcpTransport: PaymentTransport<McpToolCall, McpAnswer> = {
+  async required(answer) {
+    if ("error" in answer) {
+      return mppRequired(answer.error.data) ?? { challenges: [] };
+    }
+    const asked = mppRequired(answer._meta?.[MPP_PAYMENT_REQUIRED_META]);
+    if (asked || !answer.isError) return asked;
+    const [first] = answer.content;
+    const text = isRecord(first) ? first.text : undefined;
+    return typeof text === "string" && MPP_REFUSED.test(text)
+      ? { challenges: [], problem: { detail: text } }
+      : undefined;
+  },
+
+  attach: (call, payment) => ({
+    ...call,
+    _meta: { ...call._meta, [MPP_CREDENTIAL_META]: payment },
+  }),
+
+  report: (answer) =>
+    "error" in answer ? undefined : answer._meta?.[MPP_RECEIPT_META],
 
   delivered: (answer) => !("error" in answer) && !answer.isError,
 };

@@ -1,5 +1,57 @@
 # @4mica/cli
 
+## 0.9.2
+
+### Patch Changes
+
+- 63f57f4: The MPP payment method is now named `clearing`. It was `credit`.
+
+  `@4mica/mpp` sends `method="clearing"` in challenges and receipts, and exports
+  `clearing` from `@4mica/mpp/server` and `@4mica/mpp/client` in place of
+  `credit`. Replace `credit.charge(...)` with `clearing.charge(...)`.
+
+  `@4mica/sdk` adds `MPP_METHOD_CLEARING` and pays a challenge under either name,
+  so a buyer on this version still pays a seller that has not been updated.
+  `4mica fetch` and `4mica mcp call` do the same. A seller on this version is
+  not payable by `@4mica/sdk` 2.6.0 or `@4mica/cli` 0.9.1 and earlier.
+
+  The x402 scheme name, `4mica-credit`, is unchanged.
+
+- Updated dependencies [63f57f4]
+  - @4mica/sdk@2.7.0
+
+## 0.9.1
+
+### Patch Changes
+
+- 68e8800: `4mica fetch --json` now includes the signed guarantee of an MPP payment, as
+  `payment.receipt.guarantee`. It has the form `4mica guarantees verify` reads,
+  so a receipt can be checked without decoding the `Payment-Receipt` header.
+
+  The checklist after `wallets create` and `init` no longer names an amount to
+  deposit: it read `4mica deposit 10 --asset USDC` whatever the wallet held, and
+  now reads `4mica deposit <amount> --asset USDC`.
+
+## 0.9.0
+
+### Minor Changes
+
+- 35d775c: `4mica fetch`, for urls and for MCP tools, and `4mica proxy` pay Machine
+  Payments Protocol sellers that offer the `credit` method. `--dry-run` lists
+  their offers next to x402 ones.
+
+  `4mica fetch --json` adds the seller's receipt to `payment.receipt` when a
+  request was paid over MPP.
+
+### Patch Changes
+
+- 6b7a434: `4mica auth login` no longer sends one last poll in the final millisecond
+  before the code expires. That poll had no time to be answered, so a sign-in it
+  redeemed could be reported as lost.
+- Updated dependencies [35d775c]
+- Updated dependencies [5942534]
+  - @4mica/sdk@2.6.0
+
 ## 0.8.0
 
 ### Minor Changes

@@ -840,6 +840,8 @@ export class Permit2AllowanceRequiredError extends SponsorshipError {
 /** Thrown for x402 flow issues (invalid scheme, settlement errors, etc.). */
 export class X402Error extends FourMicaError {}
 
+export class MppError extends FourMicaError {}
+
 // --- amounts and assets -------------------------------------------------
 
 export interface ListedToken {

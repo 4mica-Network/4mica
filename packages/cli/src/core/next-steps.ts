@@ -31,6 +31,6 @@ export const fundingSteps = (address?: string): Step[] => [
   {
     done: false,
     step: "deposit collateral",
-    command: "4mica deposit 10 --asset USDC",
+    command: "4mica deposit <amount> --asset USDC",
   },
 ];

@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 #
-# The stack the x402 packages' end-to-end tests run against, and the runner for
-# those tests. Shared by `typescript/x402` and `python/x402`: both read the env
-# file this writes, so neither hardcodes an address, key or URL.
+# The stack the x402 and mpp packages' end-to-end tests run against, and the
+# runner for those tests. Shared by `typescript/x402`, `typescript/mpp` and
+# `python/x402`: each reads the env file this writes, so none hardcodes an
+# address, key or URL.
 #
 # Core and the facilitator come up through scripts/dev-stack.sh, which in turn
 # delegates core to 4mica-core's `make dev-up`. On top of that this:
@@ -14,13 +15,13 @@
 #   2. gives each package's payer native ETH collateral, once.
 #   3. writes .dev/x402-e2e.env with what the tests read.
 #
-# Each package pays from its own anvil account, so the two suites never share a
+# Each package pays from its own anvil account, so the suites never share a
 # payer's uncheckpointed count and can run side by side.
 #
 # Usage:
 #   apps/facilitator/packages/e2e/stack.sh up        # core, facilitator, payers, env file
-#   apps/facilitator/packages/e2e/stack.sh test      # up, then both packages' e2e tests
-#   apps/facilitator/packages/e2e/stack.sh test ts   # ...or one of them: ts | py
+#   apps/facilitator/packages/e2e/stack.sh test      # up, then every package's e2e tests
+#   apps/facilitator/packages/e2e/stack.sh test ts   # ...or one of them: ts | py | mpp
 #   apps/facilitator/packages/e2e/stack.sh down      # stop the facilitator and core
 
 set -euo pipefail
@@ -44,10 +45,11 @@ MAX_UNCHECKPOINTED="${E2E_MAX_UNCHECKPOINTED:-3}"
 NATIVE_ASSET=0x0000000000000000000000000000000000000000
 COLLATERAL=1ether
 
-# anvil accounts 2 (paid), 3 (TypeScript payer) and 4 (Python payer).
+# anvil accounts 2 (paid), 3 (TypeScript payer), 4 (Python payer) and 5 (MPP payer).
 PAY_TO_KEY=0x5de4111afa1a4b94908f83103eb1f1706367c2e68ca870fc3fb9a804cdab365a
 TS_PAYER_KEY=0x7c852118294e51e653712a81e05800f419141751be58f605c371e15141b007a6
 PY_PAYER_KEY=0x47e179ec197488593b187f80a00eb0da91f1b9d0b13f8733639f19c30a34926a
+MPP_PAYER_KEY=0x8b3a350cf5c34c9194ca85829a2df0ec3153be0318b5e2d3348e872092edffba
 
 log()  { printf '\033[1;34m==>\033[0m %s\n' "$*"; }
 ok()   { printf '\033[1;32m ✔\033[0m %s\n' "$*"; }
@@ -116,6 +118,7 @@ E2E_PAY_TO=$(cast wallet address --private-key "$PAY_TO_KEY")
 E2E_MAX_UNCHECKPOINTED=$MAX_UNCHECKPOINTED
 E2E_TS_PAYER_KEY=$TS_PAYER_KEY
 E2E_PY_PAYER_KEY=$PY_PAYER_KEY
+E2E_MPP_PAYER_KEY=$MPP_PAYER_KEY
 EOF
   ok "wrote $ENV_FILE"
 }
@@ -127,6 +130,7 @@ cmd_up() {
   "$DEV_STACK" facilitator
   fund_payer "$TS_PAYER_KEY"
   fund_payer "$PY_PAYER_KEY"
+  fund_payer "$MPP_PAYER_KEY"
   write_env
 }
 
@@ -136,6 +140,15 @@ test_ts() {
     cd "$REPO_ROOT"
     pnpm turbo run build --filter=@4mica/x402 --output-logs=errors-only
     pnpm --filter @4mica/x402 test:e2e
+  )
+}
+
+test_mpp() {
+  log "MPP e2e…"
+  (
+    cd "$REPO_ROOT"
+    pnpm turbo run build --filter=@4mica/mpp --output-logs=errors-only
+    pnpm --filter @4mica/mpp test:e2e
   )
 }
 
@@ -160,8 +173,9 @@ cmd_test() {
   case "${1:-all}" in
     ts) test_ts ;;
     py) test_py ;;
-    all) test_ts; test_py ;;
-    *) die "unknown suite: $1 (use ts | py)" ;;
+    mpp) test_mpp ;;
+    all) test_ts; test_mpp; test_py ;;
+    *) die "unknown suite: $1 (use ts | py | mpp)" ;;
   esac
 }
 
@@ -170,5 +184,5 @@ case "${1:-up}" in
   test) shift; cmd_test "${1:-all}" ;;
   env)  write_env ;;
   down) "$DEV_STACK" down ;;
-  *) die "unknown command: $1 (use up | test [ts|py] | env | down)" ;;
+  *) die "unknown command: $1 (use up | test [ts|py|mpp] | env | down)" ;;
 esac

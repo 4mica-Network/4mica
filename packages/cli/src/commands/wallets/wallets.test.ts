@@ -48,14 +48,16 @@ describe("wallets", () => {
   });
 
   it("says what a new wallet still needs", async () => {
-    const created = await run<{ nextSteps: { step: string }[] }>(
-      WalletsCreate,
-      [],
-    );
+    const created = await run<{
+      nextSteps: { step: string; command: string }[];
+    }>(WalletsCreate, []);
     expect(created.nextSteps.map((s) => s.step)).toEqual([
       "fund the wallet",
       "deposit collateral",
     ]);
+    expect(created.nextSteps[1]?.command).toBe(
+      "4mica deposit <amount> --asset USDC",
+    );
   });
 
   it("refuses to switch to a wallet that does not exist", async () => {
