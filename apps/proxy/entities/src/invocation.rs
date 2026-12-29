@@ -21,6 +21,8 @@ pub struct Model {
     pub latency_ms: Option<i32>,
     pub created_at: DateTimeWithTimeZone,
     pub finished_at: Option<DateTimeWithTimeZone>,
+    /// Set when the seller reports the cost. Null if the provider returned it.
+    pub cost_reported_at: Option<DateTimeWithTimeZone>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, EnumIter, DeriveActiveEnum)]

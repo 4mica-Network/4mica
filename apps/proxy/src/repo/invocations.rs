@@ -1,8 +1,9 @@
 use chrono::Utc;
 use entities::invocation::{self, InvocationStatus};
+use entities::{account, credential};
 use sea_orm::ActiveValue::{Set, Unchanged};
-use sea_orm::sea_query::OnConflict;
-use sea_orm::{ActiveModelTrait, ConnectionTrait, DbErr, EntityTrait};
+use sea_orm::sea_query::{Expr, OnConflict};
+use sea_orm::{ActiveModelTrait, ColumnTrait, ConnectionTrait, DbErr, EntityTrait, QueryFilter};
 
 pub struct NewInvocation<'a> {
     pub id: &'a str,
@@ -58,4 +59,46 @@ pub async fn finish<C: ConnectionTrait>(conn: &C, id: &str, outcome: Outcome) ->
     .update(conn)
     .await?;
     Ok(())
+}
+
+/// Returns `None` if the call was refused before an account was picked.
+pub async fn find_with_account<C: ConnectionTrait>(
+    conn: &C,
+    id: &str,
+) -> Result<Option<(invocation::Model, account::Model)>, DbErr> {
+    let Some(call) = invocation::Entity::find_by_id(id.to_owned())
+        .one(conn)
+        .await?
+    else {
+        return Ok(None);
+    };
+    let Some(credential_id) = call.credential_id else {
+        return Ok(None);
+    };
+    let served = credential::Entity::find_by_id(credential_id)
+        .find_also_related(account::Entity)
+        .one(conn)
+        .await?;
+    Ok(served.and_then(|(_, account)| Some((call, account?))))
+}
+
+/// Returns false if the call failed or its cost was already reported.
+pub async fn report_cost<C: ConnectionTrait>(
+    conn: &C,
+    id: &str,
+    credits: i64,
+) -> Result<bool, DbErr> {
+    let updated = invocation::Entity::update_many()
+        .col_expr(invocation::Column::Cost, Expr::value(credits))
+        .col_expr(
+            invocation::Column::CostReportedAt,
+            Expr::current_timestamp(),
+        )
+        .filter(invocation::Column::Id.eq(id))
+        .filter(invocation::Column::Status.eq(InvocationStatus::Succeeded))
+        .filter(invocation::Column::CostReportedAt.is_null())
+        .exec(conn)
+        .await?
+        .rows_affected;
+    Ok(updated == 1)
 }

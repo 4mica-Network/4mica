@@ -1,4 +1,5 @@
 mod firecrawl;
+mod x;
 
 use std::collections::HashMap;
 use std::time::Duration;
@@ -51,6 +52,9 @@ pub struct Route {
     pub path_prefix: &'static str,
     /// Key into the account's `limits.rates`.
     pub bucket: &'static str,
+    /// JSON pointer to a more specific bucket in the request body, such as an MCP tool's name.
+    /// `bucket` is used if the account has no limits for it.
+    pub bucket_field: Option<&'static str>,
     /// Key into the account's `limits.concurrency`.
     pub class: Option<&'static str>,
     /// Overrides the provider's `cost_field`; `Some(None)` means this route reports no cost.
@@ -71,11 +75,23 @@ impl Route {
             method,
             path_prefix,
             bucket,
+            bucket_field: None,
             class,
             cost_field: None,
             job: None,
             free: false,
         }
+    }
+
+    pub fn bucket_field(mut self, pointer: &'static str) -> Self {
+        self.bucket_field = Some(pointer);
+        self
+    }
+
+    pub fn requested_bucket(&self, body: &[u8]) -> Option<String> {
+        let pointer = self.bucket_field?;
+        let body: Value = serde_json::from_slice(body).ok()?;
+        Some(body.pointer(pointer)?.as_str()?.to_owned())
     }
 
     pub fn starts_job(mut self) -> Self {
@@ -115,6 +131,18 @@ impl Provider {
             .find(|r| r.method == method && path.starts_with(r.path_prefix))
     }
 
+    /// True if the provider does not return a cost for this route.
+    pub fn seller_reports_cost(&self, method: &str, path: &str) -> bool {
+        let Ok(method) = method.parse() else {
+            return false;
+        };
+        self.route_for(&method, path).is_some_and(|route| {
+            route.cost_field.unwrap_or(self.cost_field).is_none()
+                && !route.free
+                && route.job.is_none()
+        })
+    }
+
     pub fn authorize(&self, request: RequestBuilder, key: &str) -> RequestBuilder {
         match self.auth {
             Auth::Bearer => request.bearer_auth(key),
@@ -152,7 +180,7 @@ impl Provider {
 pub type Providers = HashMap<&'static str, Provider>;
 
 pub fn all() -> Providers {
-    [firecrawl::firecrawl()]
+    [firecrawl::firecrawl(), x::x()]
         .into_iter()
         .map(|p| (p.id, p))
         .collect()
@@ -211,6 +239,29 @@ mod tests {
         assert_eq!(cost(Method::GET, "/v1/jobs/42", both), None);
         assert_eq!(cost(Method::POST, "/v1/jobs", b"{}"), None);
         assert_eq!(cost(Method::POST, "/v1/jobs", b"not json"), None);
+    }
+
+    #[test]
+    fn a_tool_call_names_its_bucket_in_the_body() {
+        let x = x::x();
+        let route = x.route_for(&Method::POST, "/mcp").unwrap();
+        let bucket = |body: &str| route.requested_bucket(body.as_bytes());
+        assert_eq!(
+            bucket(r#"{ "method": "tools/call", "params": { "name": "search" } }"#),
+            Some("search".into())
+        );
+        assert_eq!(bucket(r#"{ "method": "tools/list" }"#), None);
+        assert_eq!(bucket("not json"), None);
+    }
+
+    #[test]
+    fn a_seller_reports_only_costs_the_provider_does_not() {
+        let p = provider();
+        assert!(!p.seller_reports_cost("POST", "/v1/pages"));
+        assert!(p.seller_reports_cost("GET", "/v1/jobs/42"));
+        assert!(!p.seller_reports_cost("GET", "/v1/other"));
+        assert!(x::x().seller_reports_cost("POST", "/mcp"));
+        assert!(!firecrawl::firecrawl().seller_reports_cost("GET", "/v2/crawl/42"));
     }
 
     #[test]

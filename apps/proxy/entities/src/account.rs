@@ -22,11 +22,12 @@ pub struct Model {
     pub created_at: DateTimeWithTimeZone,
 }
 
-/// The plan's limits. Rate buckets and concurrency classes are named by the provider's routes.
+/// The plan's limits. The provider's routes name the rate buckets and the concurrency classes.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, FromJsonQueryResult)]
 pub struct Limits {
+    /// A call must pass every limit in its bucket's list.
     #[serde(default)]
-    pub rates: HashMap<String, Rate>,
+    pub rates: HashMap<String, Vec<Rate>>,
     #[serde(default)]
     pub concurrency: HashMap<String, u32>,
     pub monthly_quota: Option<u64>,

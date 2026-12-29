@@ -28,7 +28,8 @@ use crate::repo::{credentials, sellers};
 /// reserved from quota up front.
 pub const MAX_COST_HEADER: &str = "x-max-cost";
 /// Response: what the call actually cost, in micro-USD at the price of the account that served it.
-/// Absent when the call never reached the provider.
+/// Missing if the call did not reach the provider. If the provider returns no cost, this is the full
+/// cap.
 pub const COST_HEADER: &str = "x-proxy-cost";
 /// Response to a job follow-up: the job's final cost in micro-USD once it has settled. It replaces
 /// what the starting call charged.
@@ -109,10 +110,12 @@ async fn forward(
         ));
     }
 
+    let requested_bucket = route.requested_bucket(&body);
     let demand = Demand {
         payer,
         lease_id: invocation_id,
         bucket: route.bucket,
+        requested_bucket: requested_bucket.as_deref(),
         class: route.class,
         budget: max_cost,
         lease_ttl: provider.timeout + Duration::from_secs(5),
@@ -286,7 +289,7 @@ async fn settle_job(
 }
 
 /// Resolves the seller from its bearer token.
-async fn authenticate(app: &App, headers: &HeaderMap) -> Result<i64, ApiError> {
+pub async fn authenticate(app: &App, headers: &HeaderMap) -> Result<i64, ApiError> {
     let unauthorized = || {
         ApiError::new(
             StatusCode::UNAUTHORIZED,
@@ -371,21 +374,23 @@ async fn lease_credential(
         )
         .await?;
     picked.map_err(|refusal| match refusal {
-        Refusal::PayerRateLimited => ApiError::new(
+        Refusal::PayerRateLimited { retry_after } => ApiError::new(
             StatusCode::TOO_MANY_REQUESTS,
             "payer_rate_limited",
             "too many requests from this payer",
-        ),
+        )
+        .retry_after(retry_after),
         Refusal::BudgetTooLow => ApiError::new(
             StatusCode::BAD_REQUEST,
             "budget_too_low",
             format!("{MAX_COST_HEADER} buys less than one credit"),
         ),
-        Refusal::Exhausted => ApiError::new(
+        Refusal::Exhausted { retry_after } => ApiError::new(
             StatusCode::TOO_MANY_REQUESTS,
             "capacity_exhausted",
             "no capacity available for this endpoint right now",
-        ),
+        )
+        .retry_after(retry_after),
     })
 }
 
@@ -520,16 +525,23 @@ pub struct ApiError {
     status: StatusCode,
     code: &'static str,
     message: String,
+    retry_after: Option<Duration>,
 }
 
 impl ApiError {
     /// An error with a stable machine-readable code.
-    fn new(status: StatusCode, code: &'static str, message: impl Into<String>) -> Self {
+    pub fn new(status: StatusCode, code: &'static str, message: impl Into<String>) -> Self {
         Self {
             status,
             code,
             message: message.into(),
+            retry_after: None,
         }
+    }
+
+    fn retry_after(mut self, wait: Option<Duration>) -> Self {
+        self.retry_after = wait;
+        self
     }
 
     /// Logs the cause and returns a 500 that does not leak it.
@@ -558,11 +570,18 @@ impl From<redis::RedisError> for ApiError {
 }
 
 impl IntoResponse for ApiError {
-    /// Renders as `{ "code", "message" }` with the error's status.
+    /// Renders as `{ "code", "message" }`, with `retry_after` in seconds if it is known.
     fn into_response(self) -> Response {
+        let mut body = json!({ "code": self.code, "message": self.message });
+        let Some(wait) = self.retry_after else {
+            return (self.status, Json(body)).into_response();
+        };
+        let seconds = wait.as_millis().div_ceil(1000) as u64;
+        body["retry_after"] = seconds.into();
         (
             self.status,
-            Json(json!({ "code": self.code, "message": self.message })),
+            [(RETRY_AFTER, HeaderValue::from(seconds))],
+            Json(body),
         )
             .into_response()
     }

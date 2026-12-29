@@ -40,10 +40,10 @@ fn scrapes_per_day(max: u32) -> Limits {
     Limits {
         rates: [(
             "scrape".into(),
-            Rate {
+            vec![Rate {
                 max,
                 per_secs: 86_400,
-            },
+            }],
         )]
         .into(),
         ..Limits::default()
@@ -101,6 +101,7 @@ async fn call(
         payer,
         lease_id: &lease_id,
         bucket: "scrape",
+        requested_bucket: None,
         class,
         budget: 1_000,
         lease_ttl: Duration::from_secs(60),
@@ -142,7 +143,7 @@ fn tally(results: &[Picked]) -> (HashMap<i64, usize>, usize) {
     for result in results {
         match result {
             Ok((credential, _)) => *served.entry(*credential).or_default() += 1,
-            Err(Refusal::Exhausted) => exhausted += 1,
+            Err(Refusal::Exhausted { .. }) => exhausted += 1,
             Err(refusal) => panic!("unexpected {refusal:?}"),
         }
     }
@@ -271,6 +272,7 @@ async fn a_cooling_or_keyless_credential_is_skipped() {
         payer: "p",
         lease_id: "l",
         bucket: "scrape",
+        requested_bucket: None,
         class: None,
         budget: 1_000,
         lease_ttl: Duration::from_secs(60),
@@ -310,6 +312,7 @@ async fn a_busy_payer_is_refused_without_trying_other_credentials() {
                 payer: &payer,
                 lease_id: "l",
                 bucket: "scrape",
+                requested_bucket: None,
                 class: None,
                 budget: 1_000,
                 lease_ttl: Duration::from_secs(60),
@@ -330,16 +333,16 @@ async fn a_busy_payer_is_refused_without_trying_other_credentials() {
         refusals.push(pick(busy.clone()).await);
     }
 
-    assert_eq!(
-        refusals,
-        [
-            Ok(()),
-            Ok(()),
-            Ok(()),
-            Err(Refusal::PayerRateLimited),
-            Err(Refusal::PayerRateLimited)
-        ]
-    );
+    assert_eq!(refusals[..3], [Ok(()), Ok(()), Ok(())]);
+    for refusal in &refusals[3..] {
+        let Err(Refusal::PayerRateLimited {
+            retry_after: Some(wait),
+        }) = refusal
+        else {
+            panic!("unexpected {refusal:?}");
+        };
+        assert!(*wait <= Duration::from_secs(60));
+    }
     assert_eq!(pick(format!("payer-{}", fresh_id())).await, Ok(()));
 }
 
@@ -356,6 +359,7 @@ async fn pick_for(
         payer: &payer,
         lease_id: &lease_id,
         bucket: "scrape",
+        requested_bucket: None,
         class: None,
         budget,
         lease_ttl: Duration::from_secs(60),
@@ -396,10 +400,12 @@ async fn a_budget_under_one_credit_is_refused_but_a_free_follow_up_is_not() {
         .cool_down(id, Duration::from_secs(60))
         .await
         .unwrap();
-    assert_eq!(
+    assert!(matches!(
         pick_for(&capacity, vec![plan.clone()], 1_000, false).await,
-        Err(Refusal::Exhausted)
-    );
+        Err(Refusal::Exhausted {
+            retry_after: Some(_)
+        })
+    ));
     assert_eq!(pick_for(&capacity, vec![plan], 0, true).await, Ok(id));
 }
 
@@ -412,10 +418,10 @@ async fn an_account_with_a_zero_second_window_is_skipped() {
         Limits {
             rates: [(
                 "scrape".into(),
-                Rate {
+                vec![Rate {
                     max: 5,
                     per_secs: 0,
-                },
+                }],
             )]
             .into(),
             ..Limits::default()
@@ -426,4 +432,44 @@ async fn an_account_with_a_zero_second_window_is_skipped() {
         pick_for(&capacity, vec![broken, paid.clone()], 1_000, false).await,
         Ok(paid.0.id)
     );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs Valkey: set TEST_VALKEY_URL to a spare database"]
+async fn every_limit_of_a_bucket_applies_and_a_refused_call_uses_none() {
+    let capacity = connect().await;
+    let (_, account) = plan(
+        0,
+        Limits {
+            rates: [(
+                "scrape".into(),
+                vec![
+                    Rate {
+                        max: 2,
+                        per_secs: 900,
+                    },
+                    Rate {
+                        max: 1,
+                        per_secs: 1,
+                    },
+                ],
+            )]
+            .into(),
+            ..Limits::default()
+        },
+    );
+    let candidates = vec![(plan(0, Limits::default()).0, account)];
+    let pick = || pick_for(&capacity, candidates.clone(), 1_000, false);
+    let wait = |refusal| match refusal {
+        Err(Refusal::Exhausted {
+            retry_after: Some(wait),
+        }) => wait,
+        other => panic!("unexpected {other:?}"),
+    };
+
+    assert!(pick().await.is_ok());
+    assert!(wait(pick().await) <= Duration::from_secs(1));
+    tokio::time::sleep(Duration::from_millis(1_100)).await;
+    assert!(pick().await.is_ok());
+    assert!(wait(pick().await) > Duration::from_secs(890));
 }

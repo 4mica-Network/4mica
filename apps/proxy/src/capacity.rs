@@ -38,6 +38,8 @@ pub struct Demand<'a> {
     /// Names the call's concurrency slots; the invocation id.
     pub lease_id: &'a str,
     pub bucket: &'a str,
+    /// Used instead of `bucket` if the account has limits for it.
+    pub requested_bucket: Option<&'a str>,
     pub class: Option<&'a str>,
     /// The most the call may cost, in micro-USD.
     pub budget: u64,
@@ -51,10 +53,22 @@ pub struct Demand<'a> {
 /// Why no credential could take a call.
 #[derive(Debug, PartialEq)]
 pub enum Refusal {
-    PayerRateLimited,
+    PayerRateLimited {
+        retry_after: Option<Duration>,
+    },
     /// The budget buys less than one credit on every account.
     BudgetTooLow,
-    Exhausted,
+    /// `retry_after` is `None` if no limit will free up at a known time.
+    Exhausted {
+        retry_after: Option<Duration>,
+    },
+}
+
+/// The first check that failed, and when to try it again if that is known.
+#[derive(Debug, PartialEq)]
+pub struct FailedCheck {
+    pub index: usize,
+    pub retry_after: Option<Duration>,
 }
 
 pub struct Lease {
@@ -106,10 +120,9 @@ pub struct Capacity {
     acquire: Script,
 }
 
-pub fn payer_check(provider: &str, payer: &str, per_minute: u32, now: DateTime<Utc>) -> Check {
-    let minute = now.timestamp_millis() / 60_000;
+pub fn payer_check(provider: &str, payer: &str, per_minute: u32) -> Check {
     Check::Rate {
-        key: format!("proxy:payer:{provider}:{payer}:{minute}"),
+        key: format!("proxy:payer:{provider}:{payer}"),
         max: per_minute,
         window_ms: 60_000,
     }
@@ -133,14 +146,16 @@ pub fn credential_checks(
         });
     }
 
-    if let Some(rate) = limits.rates.get(demand.bucket) {
-        let window_ms = rate.per_secs * 1000;
-        let window = now.timestamp_millis() as u64 / window_ms;
-        checks.push(Check::Rate {
-            key: format!("proxy:rate:{account}:{}:{window}", demand.bucket),
+    let buckets = demand.requested_bucket.into_iter().chain([demand.bucket]);
+    if let Some((bucket, rates)) = buckets
+        .filter_map(|bucket| Some((bucket, limits.rates.get(bucket)?)))
+        .next()
+    {
+        checks.extend(rates.iter().map(|rate| Check::Rate {
+            key: format!("proxy:rate:{account}:{bucket}:{}", rate.per_secs),
             max: rate.max,
-            window_ms,
-        });
+            window_ms: rate.per_secs * 1000,
+        }));
     }
     if let Some(&max) = demand.class.and_then(|c| limits.concurrency.get(c)) {
         checks.push(Check::Concurrency {
@@ -200,6 +215,7 @@ impl Capacity {
 
         // Stable, so accounts at the same price keep their random order.
         candidates.sort_by(|a, b| a.price.compare(&b.price));
+        let mut soonest: Option<Duration> = None;
         for candidate in candidates {
             if !candidate.affordable(demand) {
                 continue;
@@ -214,19 +230,20 @@ impl Capacity {
                 error!(credential = credential.id, env = %credential.key_env, "credential key is not set");
                 continue;
             };
-            if account.limits.rates.values().any(|rate| rate.per_secs == 0) {
+            if account
+                .limits
+                .rates
+                .values()
+                .flatten()
+                .any(|rate| rate.per_secs == 0)
+            {
                 error!(
                     account = account.id,
                     "a rate limit has a zero-second window"
                 );
                 continue;
             }
-            let mut checks = vec![payer_check(
-                provider.id,
-                demand.payer,
-                payer_per_minute,
-                now,
-            )];
+            let mut checks = vec![payer_check(provider.id, demand.payer, payer_per_minute)];
             checks.extend(credential_checks(
                 credential.id,
                 &account,
@@ -243,20 +260,27 @@ impl Capacity {
                         lease,
                     }));
                 }
-                Err(0) => return Ok(Err(Refusal::PayerRateLimited)),
-                Err(_) => continue,
+                Err(FailedCheck {
+                    index: 0,
+                    retry_after,
+                }) => return Ok(Err(Refusal::PayerRateLimited { retry_after })),
+                Err(FailedCheck { retry_after, .. }) => {
+                    soonest = soonest.into_iter().chain(retry_after).min();
+                }
             }
         }
-        Ok(Err(Refusal::Exhausted))
+        Ok(Err(Refusal::Exhausted {
+            retry_after: soonest,
+        }))
     }
 
-    /// Applies every check atomically, or none. `Err(i)` is the index of the first check that failed.
+    /// Applies every check atomically, or none.
     pub async fn acquire(
         &self,
         checks: &[Check],
         lease_id: &str,
         now: DateTime<Utc>,
-    ) -> redis::RedisResult<Result<Lease, usize>> {
+    ) -> redis::RedisResult<Result<Lease, FailedCheck>> {
         let mut invocation = self.acquire.prepare_invoke();
         invocation.arg(now.timestamp_millis()).arg(lease_id);
         for check in checks {
@@ -275,9 +299,13 @@ impl Capacity {
             invocation.key(key).arg(kind).arg(a).arg(b);
         }
 
-        let failed: usize = invocation.invoke_async(&mut self.conn.clone()).await?;
+        let (failed, wait_ms): (usize, u64) =
+            invocation.invoke_async(&mut self.conn.clone()).await?;
         if failed > 0 {
-            return Ok(Err(failed - 1));
+            return Ok(Err(FailedCheck {
+                index: failed - 1,
+                retry_after: (wait_ms > 0).then(|| Duration::from_millis(wait_ms)),
+            }));
         }
         Ok(Ok(Lease {
             id: lease_id.to_owned(),
@@ -348,6 +376,7 @@ mod tests {
             payer: "payer",
             lease_id: "lease",
             bucket: "scrape",
+            requested_bucket: None,
             class: Some("browser"),
             budget: 10_000,
             lease_ttl: Duration::from_secs(35),
@@ -415,16 +444,15 @@ mod tests {
         let limits = Limits {
             rates: [(
                 "scrape".into(),
-                Rate {
+                vec![Rate {
                     max: 500,
                     per_secs: 60,
-                },
+                }],
             )]
             .into(),
             concurrency: [("browser".into(), 25)].into(),
             monthly_quota: Some(100_000),
         };
-        let window = now.timestamp_millis() / 60_000;
         assert_eq!(
             credential_checks(7, &account(limits), &demand(), 5, now),
             vec![
@@ -432,7 +460,7 @@ mod tests {
                     key: "proxy:cooldown:7".into()
                 },
                 Check::Rate {
-                    key: format!("proxy:rate:3:scrape:{window}"),
+                    key: "proxy:rate:3:scrape:60".into(),
                     max: 500,
                     window_ms: 60_000
                 },
@@ -448,5 +476,44 @@ mod tests {
                 },
             ]
         );
+    }
+
+    #[test]
+    fn a_requested_bucket_replaces_the_routes_only_if_it_has_limits() {
+        let rate = |max, per_secs| Rate { max, per_secs };
+        let account = account(Limits {
+            rates: [
+                ("mcp".into(), vec![rate(60, 60)]),
+                ("search".into(), vec![rate(300, 900), rate(1, 1)]),
+            ]
+            .into(),
+            ..Limits::default()
+        });
+        let keys = |requested_bucket| {
+            let demand = Demand {
+                bucket: "mcp",
+                requested_bucket,
+                ..demand()
+            };
+            credential_checks(7, &account, &demand, 5, Utc::now())
+                .into_iter()
+                .filter_map(|check| match check {
+                    Check::Rate { key, max, .. } => Some((key, max)),
+                    _ => None,
+                })
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            keys(Some("search")),
+            vec![
+                ("proxy:rate:3:search:900".into(), 300),
+                ("proxy:rate:3:search:1".into(), 1)
+            ]
+        );
+        assert_eq!(
+            keys(Some("new_tool")),
+            vec![("proxy:rate:3:mcp:60".into(), 60)]
+        );
+        assert_eq!(keys(None), vec![("proxy:rate:3:mcp:60".into(), 60)]);
     }
 }
