@@ -29,6 +29,7 @@ fn provider() -> Arc<Provider> {
         auth: Auth::Bearer,
         timeout: Duration::from_secs(5),
         cost_field: None,
+        success_field: None,
         credit_price: 1_000,
         jobs: None,
         routes: vec![],

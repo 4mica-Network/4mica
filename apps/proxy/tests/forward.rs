@@ -30,6 +30,7 @@ fn fake(base_url: String) -> Provider {
         auth: Auth::Bearer,
         timeout: Duration::from_secs(5),
         cost_field: Some("/creditsUsed"),
+        success_field: None,
         credit_price: 1,
         jobs: Some(Jobs {
             id_field: "/id",

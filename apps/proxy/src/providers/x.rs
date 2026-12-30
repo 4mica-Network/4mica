@@ -12,6 +12,7 @@ pub fn x() -> Provider {
         auth: Auth::Bearer,
         timeout: Duration::from_secs(60),
         cost_field: None,
+        success_field: None,
         // 1 credit = 1 micro-USD.
         credit_price: 1,
         jobs: None,

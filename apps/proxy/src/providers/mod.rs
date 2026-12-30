@@ -16,6 +16,9 @@ pub struct Provider {
     /// JSON pointer to the cost the provider reports in its response body, if it reports one.
     /// Routes can override it.
     pub cost_field: Option<&'static str>,
+    /// JSON pointer to a boolean in the response body. If it is false, the call cost nothing unless the
+    /// response reports a cost.
+    pub success_field: Option<&'static str>,
     /// Micro-USD per credit where an account's own price per credit is unknown: it sizes calls on a
     /// free plan and prices a paid plan with no monthly quota.
     pub credit_price: u64,
@@ -59,6 +62,8 @@ pub struct Route {
     pub class: Option<&'static str>,
     /// Overrides the provider's `cost_field`; `Some(None)` means this route reports no cost.
     pub cost_field: Option<Option<&'static str>>,
+    /// Credits a successful call costs if the response does not report a cost.
+    pub flat_cost: Option<u64>,
     pub job: Option<JobRole>,
     /// Costs nothing: takes no quota and needs no budget.
     pub free: bool,
@@ -78,6 +83,7 @@ impl Route {
             bucket_field: None,
             class,
             cost_field: None,
+            flat_cost: None,
             job: None,
             free: false,
         }
@@ -121,6 +127,11 @@ impl Route {
         self.cost_field = Some(pointer);
         self
     }
+
+    pub fn flat_cost(mut self, credits: u64) -> Self {
+        self.flat_cost = Some(credits);
+        self
+    }
 }
 
 impl Provider {
@@ -152,10 +163,12 @@ impl Provider {
 
     pub fn reported_cost(&self, route: &Route, response: &[u8]) -> Option<u64> {
         let pointer = route.cost_field.unwrap_or(self.cost_field)?;
-        serde_json::from_slice::<Value>(response)
-            .ok()?
-            .pointer(pointer)?
-            .as_u64()
+        let body: Value = serde_json::from_slice(response).ok()?;
+        let cost = body.pointer(pointer).and_then(Value::as_u64);
+        cost.or_else(|| {
+            let succeeded = body.pointer(self.success_field?)?.as_bool()?;
+            (!succeeded).then_some(0)
+        })
     }
 
     pub fn started_job_id(&self, response: &[u8]) -> Option<String> {
@@ -197,6 +210,7 @@ mod tests {
             auth: Auth::Bearer,
             timeout: Duration::from_secs(1),
             cost_field: Some("/usage/credits"),
+            success_field: Some("/ok"),
             credit_price: 1,
             jobs: Some(Jobs {
                 id_field: "/id",
@@ -239,6 +253,19 @@ mod tests {
         assert_eq!(cost(Method::GET, "/v1/jobs/42", both), None);
         assert_eq!(cost(Method::POST, "/v1/jobs", b"{}"), None);
         assert_eq!(cost(Method::POST, "/v1/jobs", b"not json"), None);
+    }
+
+    #[test]
+    fn a_failure_in_the_body_costs_nothing_unless_it_reports_a_cost() {
+        let p = provider();
+        let route = p.route_for(&Method::POST, "/v1/jobs").unwrap();
+        let cost = |body: &[u8]| p.reported_cost(route, body);
+        assert_eq!(cost(br#"{ "ok": false }"#), Some(0));
+        assert_eq!(
+            cost(br#"{ "ok": false, "usage": { "credits": 5 } }"#),
+            Some(5)
+        );
+        assert_eq!(cost(br#"{ "ok": true }"#), None);
     }
 
     #[test]

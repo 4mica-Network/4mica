@@ -403,8 +403,8 @@ struct Done {
     cost: u64,
 }
 
-/// Calls the provider; cost in credits is its report, else `max_credits` on success or unknown
-/// outcome and 0 on failure.
+/// Calls the provider. If it reports no cost, a success costs the route's `flat_cost` or
+/// `max_credits`, an unknown outcome costs `max_credits`, and a failure costs 0.
 async fn send(
     app: &App,
     provider: &Provider,
@@ -496,7 +496,10 @@ async fn send(
                 cost: reported.unwrap_or(0),
             };
         }
-        _ if status.is_success() => (InvocationStatus::Succeeded, reported.unwrap_or(max_credits)),
+        _ if status.is_success() => (
+            InvocationStatus::Succeeded,
+            reported.or(route.flat_cost).unwrap_or(max_credits),
+        ),
         _ => (InvocationStatus::Failed, reported.unwrap_or(0)),
     };
 
