@@ -13,6 +13,7 @@ pub fn firecrawl() -> Provider {
         // Firecrawl accepts request timeouts up to 300 s.
         timeout: Duration::from_secs(330),
         cost_field: Some("/creditsUsed"),
+        success_field: Some("/success"),
         // $0.002.
         credit_price: 2_000,
         jobs: Some(Jobs {
@@ -23,7 +24,7 @@ pub fn firecrawl() -> Provider {
         routes: vec![
             Route::new(Method::POST, "/v2/scrape", "scrape", Some("browser"))
                 .cost_field(Some("/data/metadata/creditsUsed")),
-            Route::new(Method::POST, "/v2/map", "map", None),
+            Route::new(Method::POST, "/v2/map", "map", None).flat_cost(1),
             Route::new(Method::POST, "/v2/search", "search", None),
             Route::new(Method::POST, "/v2/crawl", "crawl", None).starts_job(),
             Route::new(Method::POST, "/v2/batch/scrape", "crawl", None).starts_job(),

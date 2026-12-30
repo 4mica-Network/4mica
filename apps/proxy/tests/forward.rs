@@ -30,6 +30,7 @@ fn fake(base_url: String) -> Provider {
         auth: Auth::Bearer,
         timeout: Duration::from_secs(5),
         cost_field: Some("/creditsUsed"),
+        success_field: None,
         credit_price: 1,
         jobs: Some(Jobs {
             id_field: "/id",
@@ -41,6 +42,7 @@ fn fake(base_url: String) -> Provider {
             Route::new(Method::GET, "/v1/jobs/", "jobs", None)
                 .follows_job()
                 .free(),
+            Route::new(Method::POST, "/v1/unpriced", "unpriced", None).cost_field(None),
             Route::new(Method::POST, "/v1/", "echo", Some("slot")),
         ],
     }
@@ -85,6 +87,7 @@ async fn forwards_and_enforces_capacity() {
                 "/v1/jobs/{id}",
                 get(|| async { Json(json!({ "status": "completed", "creditsUsed": 1 })) }),
             )
+            .route("/v1/unpriced", post(|| async { "no cost here" }))
             .route(
                 "/v1/busy",
                 post(|| async {
@@ -119,10 +122,10 @@ async fn forwards_and_enforces_capacity() {
         limits: Set(Limits {
             rates: [(
                 "echo".into(),
-                Rate {
+                vec![Rate {
                     max: 3,
                     per_secs: 60,
-                },
+                }],
             )]
             .into(),
             concurrency: [("slot".into(), 5)].into(),
@@ -251,6 +254,47 @@ async fn forwards_and_enforces_capacity() {
         StatusCode::NOT_FOUND
     );
 
+    let unpriced = call("/v1/unpriced", "r").await.unwrap();
+    assert_eq!(unpriced.headers()["x-proxy-cost"], "200");
+    let report = |id: &str, token: &str| {
+        http.post(format!("{proxy}/invocations/{id}-{run}/cost"))
+            .bearer_auth(token)
+            .header("content-type", "application/json")
+            .body(r#"{ "cost": 500 }"#)
+            .send()
+    };
+    assert_eq!(
+        report("r", "wrong").await.unwrap().status(),
+        StatusCode::UNAUTHORIZED
+    );
+    let other = format!("other-{run}");
+    seller::ActiveModel {
+        name: Set(other.clone()),
+        token_hash: Set(hex::encode(Sha256::digest(other.as_bytes()))),
+        ..Default::default()
+    }
+    .insert(&db)
+    .await
+    .unwrap();
+    assert_eq!(
+        report("r", &other).await.unwrap().status(),
+        StatusCode::NOT_FOUND
+    );
+    // The reported cost (500) can be higher than the cap (200).
+    assert_eq!(
+        report("r", &token).await.unwrap().status(),
+        StatusCode::NO_CONTENT
+    );
+    assert_eq!(
+        report("r", &token).await.unwrap().status(),
+        StatusCode::CONFLICT
+    );
+    // The provider returned a cost for this call, so the seller can't report one.
+    assert_eq!(
+        report("a", &token).await.unwrap().status(),
+        StatusCode::CONFLICT
+    );
+
     let busy = call("/v1/busy", "b").await.unwrap();
     assert_eq!(busy.status(), StatusCode::TOO_MANY_REQUESTS);
     assert_eq!(busy.headers()["x-proxy-cost"], "0");
@@ -259,15 +303,20 @@ async fn forwards_and_enforces_capacity() {
     let cooling = call("/v1/echo", "c").await.unwrap();
     assert_eq!(cooling.status(), StatusCode::TOO_MANY_REQUESTS);
     assert!(!cooling.headers().contains_key("x-proxy-cost"));
-    assert_eq!(
-        serde_json::from_str::<Value>(&cooling.text().await.unwrap()).unwrap()["code"],
-        "capacity_exhausted"
-    );
+    let retry_after = cooling.headers()["retry-after"]
+        .to_str()
+        .unwrap()
+        .to_owned();
+    let refusal: Value = serde_json::from_str(&cooling.text().await.unwrap()).unwrap();
+    assert_eq!(refusal["code"], "capacity_exhausted");
+    assert_eq!(refusal["retry_after"].to_string(), retry_after);
 
     let statuses: Vec<(InvocationStatus, Option<i64>)> = invocation::Entity::find()
         .select_only()
         .columns([invocation::Column::Status, invocation::Column::Cost])
-        .filter(invocation::Column::Id.is_in(["a", "b", "c", "j"].map(|id| format!("{id}-{run}"))))
+        .filter(
+            invocation::Column::Id.is_in(["a", "b", "c", "j", "r"].map(|id| format!("{id}-{run}"))),
+        )
         .order_by_asc(invocation::Column::Id)
         .into_tuple()
         .all(&db)
@@ -280,6 +329,7 @@ async fn forwards_and_enforces_capacity() {
             (InvocationStatus::Rejected, Some(0)),
             (InvocationStatus::Rejected, None),
             (InvocationStatus::Succeeded, Some(1)),
+            (InvocationStatus::Succeeded, Some(5)),
         ]
     );
 
@@ -297,6 +347,6 @@ async fn forwards_and_enforces_capacity() {
         .query_async(&mut conn)
         .await
         .unwrap();
-    // 1 for the echo, and the job's reserved 2 corrected to its final 1.
-    assert_eq!(used, 2);
+    // echo 1 + job 1 (reserved 2) + reported cost 5.
+    assert_eq!(used, 7);
 }

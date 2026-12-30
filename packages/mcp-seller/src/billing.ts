@@ -6,6 +6,7 @@ import {
   x402ResourceServer,
 } from "@4mica/x402/server";
 import type { SettleResponse } from "@x402/core/types";
+import { MCP_PAYMENT_RESPONSE_META_KEY } from "@x402/mcp";
 import { getAddress, isAddress } from "viem";
 import type { Config } from "./config.js";
 
@@ -36,9 +37,11 @@ export class FourMicaBilling implements Billing {
     private readonly facilitator: FourMicaFacilitatorClient,
     private readonly perDollar: PaymentRequirements,
     private readonly refunder: FourMicaPayer,
+    private readonly name: string,
   ) {}
 
-  static async create(config: Config): Promise<FourMicaBilling> {
+  /** `name` is used in the refund's resource url: `mcp://<name>/refund`. */
+  static async create(name: string, config: Config): Promise<FourMicaBilling> {
     const coreUrls = config.CORE_URL
       ? { [config.network]: config.CORE_URL }
       : undefined;
@@ -60,7 +63,7 @@ export class FourMicaBilling implements Billing {
       networks: [config.network],
       ...(coreUrls ? { coreUrls } : {}),
     });
-    return new FourMicaBilling(server, facilitator, perDollar, refunder);
+    return new FourMicaBilling(server, facilitator, perDollar, refunder, name);
   }
 
   amount(micros: number): string {
@@ -81,7 +84,7 @@ export class FourMicaBilling implements Billing {
     return {
       x402Version: 2,
       resource: {
-        url: "mcp://firecrawl/refund",
+        url: `mcp://${this.name}/refund`,
         description: "unused cap",
         mimeType: "",
       },
@@ -115,7 +118,7 @@ export async function perDollarRequirements(
     network,
     payTo,
     price: "$1",
-    // A scrape may take Firecrawl's full 300 s.
+    // Firecrawl's scrape is the slowest call. It can take 300 s.
     maxTimeoutSeconds: 600,
     extra: { paymentFlow: "upfront", ...(coreUrl ? { rpcUrl: coreUrl } : {}) },
   });
@@ -157,4 +160,14 @@ export function payerOf(
   return typeof address === "string" && isAddress(address)
     ? getAddress(address)
     : undefined;
+}
+
+/** True if the buyer paid, even if the call failed after that. */
+export function isCharged(result: {
+  _meta?: Record<string, unknown>;
+}): boolean {
+  const settlement = result._meta?.[MCP_PAYMENT_RESPONSE_META_KEY] as
+    | SettleResponse
+    | undefined;
+  return settlement?.success === true;
 }

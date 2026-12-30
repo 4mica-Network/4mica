@@ -1,19 +1,19 @@
+import {
+  type Billing,
+  type CallProxy,
+  describeCharge,
+  isCharged,
+  payerOf,
+  Refunds,
+} from "@4mica/mcp-seller";
 import type { PaymentRequirements } from "@4mica/x402";
 import {
   McpServer,
   type ToolCallback,
 } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { ZodRawShapeCompat } from "@modelcontextprotocol/sdk/server/zod-compat.js";
-import type { SettleResponse } from "@x402/core/types";
-import {
-  createPaymentWrapper,
-  createToolResourceUrl,
-  MCP_PAYMENT_RESPONSE_META_KEY,
-} from "@x402/mcp";
-import { type Billing, payerOf } from "./billing.js";
+import { createPaymentWrapper, createToolResourceUrl } from "@x402/mcp";
 import { type Job, Jobs } from "./jobs.js";
-import type { CallProxy } from "./proxy.js";
-import { Refunds } from "./refunds.js";
 import { JOB_INPUT, type JobTool, type PaidTool, TOOLS } from "./tools.js";
 
 interface TextResult {
@@ -129,7 +129,8 @@ export class FirecrawlSeller {
     used: string,
     result: TextResult,
   ): Promise<TextResult> {
-    result.content.push(text(await this.refunds.pay({ cap, buyer, used })));
+    const charge = await this.refunds.pay({ cap, buyer, used });
+    result.content.push(text(describeCharge(charge)));
     return result;
   }
 
@@ -182,7 +183,8 @@ export class FirecrawlSeller {
     if (response.jobCost !== undefined && this.jobs.claimRefund(job)) {
       const used = this.billing.amount(response.jobCost);
       const { cap, buyer } = job;
-      result.content.push(text(await this.refunds.pay({ cap, buyer, used })));
+      const charge = await this.refunds.pay({ cap, buyer, used });
+      result.content.push(text(describeCharge(charge)));
     }
     return result;
   }
@@ -194,14 +196,6 @@ const failure = (message: string): TextResult => ({
   isError: true,
   content: [text(message)],
 });
-
-/** Whether the cap was settled, even if the call then failed. */
-function isCharged(result: TextResult): boolean {
-  const settlement = result._meta?.[MCP_PAYMENT_RESPONSE_META_KEY] as
-    | SettleResponse
-    | undefined;
-  return settlement?.success === true;
-}
 
 function jobId(body: string): string | undefined {
   try {

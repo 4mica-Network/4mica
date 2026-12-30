@@ -53,9 +53,9 @@ this repo, Docker, and Foundry):
 
 ```bash
 pnpm turbo build --filter=@4mica/firecrawl-seller^...
-FIRECRAWL_API_KEY=fc-... apps/firecrawl-seller/stack.sh up   # core, facilitator, Valkey, proxy, funded wallets, seller
-apps/firecrawl-seller/stack.sh buyer                         # scrapes, crawls, polls until the refund
-apps/firecrawl-seller/stack.sh down
+FIRECRAWL_KEY_1=fc-... scripts/seller-stack.sh firecrawl up   # core, facilitator, Valkey, proxy, funded wallets, seller
+scripts/seller-stack.sh firecrawl buyer                       # scrapes, crawls, polls until the refund
+scripts/seller-stack.sh firecrawl down
 ```
 
 Against your own proxy and a hosted facilitator:

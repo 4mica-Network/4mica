@@ -37,11 +37,22 @@ impl CreditPrice {
 
     /// The most credits `budget` micro-USD can pay for; a free plan counts them at the default price.
     pub fn credits_within(&self, budget: u64) -> u64 {
-        let (micros, credits) = match self.micros {
+        let (price, credits) = self.sizing();
+        (budget as u128 * credits / price) as u64
+    }
+
+    /// Returns `(micros, credits)`. Uses the default price for a free plan, to avoid dividing by zero.
+    fn sizing(&self) -> (u128, u128) {
+        match self.micros {
             0 => (self.default, 1),
             micros => (micros, self.credits),
-        };
-        (budget as u128 * credits / micros) as u64
+        }
+    }
+
+    /// Converts micro-USD to credits, rounded up.
+    pub fn credits_for(&self, micros: u64) -> u64 {
+        let (price, credits) = self.sizing();
+        u64::try_from((micros as u128 * credits).div_ceil(price)).unwrap_or(u64::MAX)
     }
 
     /// Orders cheaper credits first.
@@ -93,6 +104,22 @@ mod tests {
         let metered = plan(1_600, None);
         assert_eq!(metered.cost(3), 6_000);
         assert_eq!(metered.credits_within(10_000), 5);
+    }
+
+    #[test]
+    fn a_pay_per_use_account_counts_in_micro_dollars() {
+        let metered = plan(5_000, Some(50_000_000));
+        assert_eq!(metered.credits_within(300_000), 300_000);
+        assert_eq!(metered.credits_for(150_000), 150_000);
+        assert_eq!(metered.cost(150_000), 150_000);
+    }
+
+    #[test]
+    fn a_reported_cost_rounds_up_to_whole_credits() {
+        let hobby = plan(1_600, Some(3_000));
+        assert_eq!(hobby.credits_for(5_333), 1);
+        assert_eq!(hobby.credits_for(5_334), 2);
+        assert_eq!(hobby.credits_for(0), 0);
     }
 
     #[test]
